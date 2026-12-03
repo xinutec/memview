@@ -1114,14 +1114,14 @@ not how important it is.
   back leaves the app. `Sheets` (`@xinutec/ui-scaffold`) gives each sheet a history entry to spend,
   and takes it back when the sheet is closed by hand; a step that outlives its
   panel is a back press spent on nothing, which reads as a frozen phone.
-- ⚠ **A cold launch lands inside a session with no history behind it**, because
-  the shell reopens on the page it remembers — right, and it means `canGoBack` is
-  false, so back closed the app rather than going up to the list. `onBackAtRoot`
-  is the shell's hook for exactly this, and `hasExtraBackTargets` is what keeps
-  the callback enabled long enough to reach it. The escape uses
-  `location.replace`, not `loadUrl`: an entry of its own would make back at the
-  list return to the session, and back there come here again, with no way out of
-  the app at all.
+- **A cold launch lands inside a session with no history behind it**, because
+  the shell reopens on the page it remembers. Back from there goes up the route
+  table (a workflow to its session, a session to the list) through the shared
+  path every app uses: `@xinutec/ui-scaffold` puts up beneath the first screen
+  and answers `xinutecUpBeneath`, and the shell calls `history.back()`. The
+  console had its own Kotlin escape to the list until 2026-12-03; it skipped the
+  session a workflow belongs to, and as a fallback it would have hidden the
+  shared path breaking.
 - ⚠ **The layout harness serves a prebuilt bundle and does not build it.**
   `e2e/harness.mjs` points at `dist/console-build/browser`, so a Playwright run
   after an edit measures the _previous_ build. Three ablations in a row came back
