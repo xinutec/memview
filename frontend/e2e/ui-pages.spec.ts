@@ -17,6 +17,7 @@ import type {
 // The fleet-shared harness, published as @xinutec/ui-harness (source repo
 // ~/Code/ui-harness). Ships compiled JS, so it loads straight from node_modules.
 import {
+  expectBackGoesUp,
   expectIconFontLoaded,
   expectCleanLayout,
   expectCanvasLegible,
@@ -531,6 +532,10 @@ const SCROLLERS: Readonly<Record<string, string[]>> = {
 for (const { route, url } of screens(ROUTES.routes, {
   name: 'project_health_verified_core_lean',
 })) {
+  test(`back from ${route} as the first screen goes up`, async ({ page }) => {
+    await mockApi(page);
+    await expectBackGoesUp(page, url);
+  });
   test(`${route} lays out cleanly @ phone width`, async ({ page }, testInfo) => {
     await mockApi(page);
     await page.goto(url);
