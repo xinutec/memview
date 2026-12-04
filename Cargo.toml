@@ -20,7 +20,7 @@
 # because this comment's predecessor in the Dockerfile did not stop it happening
 # twice.
 [workspace]
-members = ["bash-oracle", "console", "reader"]
+members = ["bash-oracle", "console", "reader", "tui"]
 
 [package]
 # Adding src/bin/memory-lint.rs made `cargo run` ambiguous, which silently broke

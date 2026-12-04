@@ -1,0 +1,32 @@
+[package]
+name = "console-tui"
+version = "0.1.0"
+edition = "2024"
+
+# The console in a terminal: a client of the runner, as the phone's page is. It
+# asks the runner over its desk socket and starts nothing itself.
+#
+# A member of its own, so the runner's binary links no terminal code. It links
+# the `console` library for one thing, the wire types: what the runner writes is
+# read into the types it was written from, and no second copy of them is kept
+# here. See ../docs/agent-console.md, *The text client*.
+
+[dependencies]
+console = { path = "../console" }
+# The terminal, through ratatui's own re-export of crossterm, so the two can
+# never be two versions.
+ratatui = { version = "0.30", default-features = false, features = ["crossterm"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
+# As the console's own: no aws-lc, which wants cmake and a C toolchain.
+reqwest = { version = "0.13", default-features = false, features = ["json"] }
+# Only to name a crypto provider. The workspace's reqwest is built without one
+# (the console's choice, see its manifest), and refuses to make a client until
+# one is installed, although this client only ever speaks plain HTTP to loopback.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+anyhow = "1"
+
+[dev-dependencies]
+serde_json = "1"
+
+[lints]
+workspace = true

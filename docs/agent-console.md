@@ -1767,6 +1767,46 @@ the run is going, and paged back on request.
 Both screens are read through the session that launched the run, and only run
 and agent ids of the harness's shape become paths.
 
+## The text client
+
+`tui/` — the console in a terminal, `console-tui`. A second client of the
+runner, beside the phone's page: it asks the desk socket (`CONSOLE_DESK_ADDR`),
+so it runs on the Mac, in a terminal there or over ssh, and starts nothing
+itself.
+
+- **It reads the runner's own types.** `tui` links the `console` library for
+  the wire types and keeps no copy of them: `Timed`, `Event` and `Overview`
+  derive `Deserialize`, and `every_kind_of_event_reads_back_as_it_was_written`
+  (`console/tests/suite/protocol.rs`) holds what is written to what is read,
+  one sample of every kind. One field is one-way by design: an ask's raw
+  `input` is never written, so a client reads it empty.
+- **A member of its own**, so the runner's binary links no terminal code.
+- **One loop, in toxxi's shape** (`TokTok/rs-toxcore-c`, `toxxi/`): everything
+  that happens is a `Msg`; `update(&mut Model, Msg)` changes the model and
+  returns what to do as `Cmd`s, doing no IO; `draw(&mut Frame, &Model)` draws
+  and changes nothing. `main.rs` alone touches the terminal, the clock and the
+  runner. So every test is a model, some messages, and either the commands
+  that came back or the screen as text on ratatui's test backend, at a fixed
+  moment.
+- **Where it parts from toxxi**, each from reading it: the view cannot change
+  the model; a message says whether the screen changed, and only then is it
+  drawn; the channel into the loop is bounded.
+- **The list is the phone's list**: the same ranks in the same order
+  (`Rank`), and the cursor is held by session id, so a list ranked again keeps
+  it on the session.
+
+| file        | what it owns                                                |
+| ----------- | ----------------------------------------------------------- |
+| `msg.rs`    | `Msg` in, `Cmd` out, and `Step`: the commands and "redraw"   |
+| `model.rs`  | what the client knows: the ranked rows, the cursor          |
+| `update.rs` | what each message changes                                   |
+| `view.rs`   | the model, drawn                                            |
+| `client.rs` | HTTP to the runner, one function per route                  |
+| `main.rs`   | the terminal, the key thread, the tick, carrying out `Cmd`s |
+
+So far it lists the sessions. A conversation, sending and answering are not
+built.
+
 ## What a command will change, before it runs
 
 Every `Bash` call on this Mac passes through one Claude Code hook,

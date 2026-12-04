@@ -34,6 +34,7 @@
             ./bash-oracle
             ./console
             ./reader
+            ./tui
             ./src
             # ⚠ One FILE, not the frontend. `console/tests/suite/parse.rs` compares the
             # runner's output against this golden, and without it the read
