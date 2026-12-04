@@ -1,7 +1,7 @@
 //! What happens, and what is to be done about it.
 
 use console::api::Overview;
-use console::protocol::{Reply, Timed};
+use console::protocol::{Commands, Reply, Timed};
 use ratatui::crossterm::event::KeyEvent;
 use serde::Deserialize;
 
@@ -49,6 +49,10 @@ pub enum Msg {
         outcome: Result<(), String>,
     },
     Decided(Result<(), String>),
+    /// The cursor has rested since the move numbered.
+    Rested(u64),
+    /// What the session named can be told, when it has said.
+    Commands(String, Option<Box<Commands>>),
 }
 
 /// What `update` asks for. Carried out by `main.rs`.
@@ -63,6 +67,15 @@ pub enum Cmd {
         session: String,
         after: Option<u64>,
     },
+    /// Say [`Msg::Rested`] with this number once the cursor has had time to
+    /// move again.
+    Rest {
+        moved: u64,
+    },
+    /// What a session can be told: its slash commands and their values.
+    Commands {
+        session: String,
+    },
     /// The page of a conversation before a byte offset.
     Earlier {
         session: String,
@@ -71,8 +84,6 @@ pub enum Cmd {
     Send {
         session: String,
         text: String,
-        /// The message's own id.
-        message: String,
     },
     /// Answer a question a session is blocked on.
     Decide {

@@ -1,12 +1,14 @@
 //! What the client knows.
 
+use crate::completion::{Suggestion, suggest};
 use crate::input::Input;
 use crate::lines::{card, laid};
 use crate::msg::Page;
 use crate::transcript::{Entry, Noted, Tool, Zone, fold, pending};
 use console::api::Overview;
-use console::protocol::{Annotation, Answer, Event, Reply};
+use console::protocol::{Annotation, Answer, Commands, Event, Reply};
 use console::session::{Summary, Waiting};
+use console::usage::Reading;
 use ratatui::text::Line;
 use std::collections::HashMap;
 
@@ -98,20 +100,96 @@ pub struct Talk {
     pub asking_earlier: bool,
     /// The entries as lines of the pane's width.
     pub lines: Vec<Line<'static>>,
-    /// The width `lines` was laid out for, unless they are stale.
+    /// What `lines` was laid out for: the width, and calls folded or not.
     laid_for: Option<(usize, bool)>,
+    /// What has changed since: entries at the end, or a page before them.
+    grown: Option<Grown>,
     /// How many lines above the end the pane shows. Zero follows the end.
     pub up: usize,
+    /// The answer being made to the open question.
+    pub answer: Answering,
+    /// What the session can be told, once it has said.
+    pub commands: Option<Commands>,
+}
+
+/// Where a conversation grew since its lines were laid out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Grown {
+    Below,
+    Above,
+}
+
+/// What the box under a conversation is for while a question waits.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum Writing {
+    /// Nothing is typed: the keys pick, allow and refuse.
+    #[default]
+    Nothing,
+    /// The note on the question being picked for.
+    Note,
+    /// A message to the session, in place of an answer.
+    Message,
+}
+
+/// An answer to the open question, as far as it has been made. Dropped whole
+/// when the question is answered or another comes. `asked` is how many
+/// questions the ask puts together.
+#[derive(Debug, Default)]
+pub struct Answering {
     /// The options picked so far, by question.
     pub picks: Vec<Vec<usize>>,
-    /// Which of the questions asked together is being picked for.
-    pub question: usize,
     /// What was typed about each question, beside or in place of a pick.
     pub notes: Vec<String>,
-    /// Typing the note on the question being picked for.
-    pub noting: bool,
-    /// Typing a message while a question waits, in place of answering it.
-    pub typing: bool,
+    /// Which of the questions asked together is being picked for.
+    pub question: usize,
+    pub writing: Writing,
+}
+
+impl Answering {
+    /// Go on to the question after this one, where there is one.
+    fn next(&mut self, asked: usize) {
+        self.question = (self.question + 1).min(asked.saturating_sub(1));
+    }
+
+    /// Move among the questions asked together.
+    pub fn turn(&mut self, by: isize, asked: usize) {
+        let to = self.question.saturating_add_signed(by);
+        self.question = to.min(asked.saturating_sub(1));
+    }
+
+    /// Pick `option` for the question in hand, or take the pick back. One
+    /// that takes a single answer is done with, and the next is in hand.
+    pub fn pick(&mut self, option: usize, several: bool, asked: usize) {
+        if self.picks.len() <= self.question {
+            self.picks.resize(self.question + 1, Vec::new());
+        }
+        let picked = &mut self.picks[self.question];
+        match picked.iter().position(|held| *held == option) {
+            Some(held) => {
+                picked.remove(held);
+            }
+            None if several => picked.push(option),
+            None => {
+                *picked = vec![option];
+                self.next(asked);
+            }
+        }
+    }
+
+    /// The note already on the question in hand.
+    pub fn noted(&self) -> &str {
+        self.notes.get(self.question).map_or("", String::as_str)
+    }
+
+    /// Keep `words` as the note on the question in hand, and go on.
+    pub fn note(&mut self, words: &str, asked: usize) {
+        if self.notes.len() <= self.question {
+            self.notes.resize(self.question + 1, String::new());
+        }
+        self.notes[self.question] = words.trim().to_string();
+        self.writing = Writing::Nothing;
+        self.next(asked);
+    }
 }
 
 impl Talk {
@@ -120,24 +198,11 @@ impl Talk {
         pending(&self.entries)
     }
 
-    /// Drop what was picked and noted: the question is answered, or another
-    /// has come.
-    pub fn forget_answer(&mut self) {
-        self.picks.clear();
-        self.notes.clear();
-        self.question = 0;
-        self.noting = false;
-    }
-
     /// How many questions the open ask puts together.
     pub fn asked(&self) -> usize {
         self.ask()
             .and_then(|tool| tool.ask.as_ref())
             .map_or(0, |ask| ask.questions.len())
-    }
-
-    fn stale(&mut self) {
-        self.laid_for = None;
     }
 }
 
@@ -148,6 +213,10 @@ pub struct Model {
     /// The session the cursor is on, by id: a list that is ranked again keeps
     /// its cursor on the session, not the line.
     pub selected: Option<String>,
+    /// How much of the subscription is spent, once any reading has arrived.
+    pub usage: Option<Reading>,
+    /// What is typed on the list: the rows shown are those whose name holds it.
+    pub filter: String,
     /// Why the last asking failed, until one succeeds.
     pub trouble: Option<String>,
     /// What the last thing done came to, when it failed, until the next key.
@@ -165,25 +234,31 @@ pub struct Model {
     /// The terminal's size, in columns and rows.
     pub size: (u16, u16),
     pub zone: Zone,
+    /// Whether the terminal draws any colour, and not only its sixteen.
+    pub rich: bool,
     /// Whether runs of tool calls are drawn call by call.
     pub expanded: bool,
     pub help: bool,
-    /// What message ids are made from, with how many have been.
-    seed: u64,
-    sent: u64,
+    /// How many times the cursor has moved on the list: what a rest is told
+    /// apart by.
+    pub moved: u64,
+    /// Which of the rows offered for what is typed the cursor is on.
+    pub offered: usize,
 }
 
 impl Default for Model {
     fn default() -> Self {
-        Self::new(Zone::System, 0)
+        Self::new(Zone::System)
     }
 }
 
 impl Model {
-    pub fn new(zone: Zone, seed: u64) -> Self {
+    pub fn new(zone: Zone) -> Self {
         Self {
             rows: Vec::new(),
             selected: None,
+            usage: None,
+            filter: String::new(),
             trouble: None,
             said: None,
             listed: false,
@@ -194,15 +269,17 @@ impl Model {
             input: Input::default(),
             size: (80, 24),
             zone,
+            rich: false,
             expanded: false,
             help: false,
-            seed,
-            sent: 0,
+            moved: 0,
+            offered: 0,
         }
     }
 
     /// The runner's sessions, ranked.
     pub fn list(&mut self, overview: Overview) {
+        self.usage = overview.usage;
         let mut rows: Vec<Row> = overview
             .sessions
             .into_iter()
@@ -216,25 +293,42 @@ impl Model {
         self.listed = true;
         self.trouble = None;
         if self.cursor().is_none() {
-            self.selected = self.rows.first().map(|row| row.session.id.clone());
+            self.step(0);
         }
     }
 
-    /// The line the cursor is on.
-    pub fn cursor(&self) -> Option<usize> {
-        let selected = self.selected.as_ref()?;
-        self.rows.iter().position(|row| &row.session.id == selected)
+    /// The rows the list shows: all of them, or with something typed on the
+    /// list those whose name holds it, whatever the case.
+    pub fn listed(&self) -> Vec<&Row> {
+        let wanted = self.filter.to_lowercase();
+        self.rows
+            .iter()
+            .filter(|row| row.title().to_lowercase().contains(&wanted))
+            .collect()
     }
 
-    /// Move the cursor by `lines`, stopping at either end.
+    /// The line the cursor is on, among those the list shows.
+    pub fn cursor(&self) -> Option<usize> {
+        let selected = self.selected.as_ref()?;
+        self.listed()
+            .iter()
+            .position(|row| &row.session.id == selected)
+    }
+
+    /// Move the cursor by `lines` among the rows shown, stopping at either
+    /// end. A cursor on a row no longer shown goes to the first that is.
     pub fn step(&mut self, lines: isize) -> bool {
-        let Some(last) = self.rows.len().checked_sub(1) else {
+        let shown = self.listed();
+        let Some(last) = shown.len().checked_sub(1) else {
             return false;
         };
-        let from = self.cursor().unwrap_or(0);
-        let to = from.saturating_add_signed(lines).min(last);
-        let moved = self.cursor() != Some(to);
-        self.selected = self.rows.get(to).map(|row| row.session.id.clone());
+        let to = match self.cursor() {
+            Some(from) => from.saturating_add_signed(lines).min(last),
+            None => 0,
+        };
+        let id = shown.get(to).map(|row| row.session.id.clone());
+        let moved = self.selected != id;
+        self.selected = id;
         moved
     }
 
@@ -252,6 +346,21 @@ impl Model {
         self.talks.get_mut(self.open.as_ref()?)
     }
 
+    /// What is offered for what is typed: nothing while a question is being
+    /// answered or noted, or outside a conversation.
+    pub fn suggestions(&self) -> Vec<Suggestion> {
+        match self.talk() {
+            Some(talk)
+                if self.focus == Focus::Talk
+                    && talk.answer.writing != Writing::Note
+                    && !self.answering() =>
+            {
+                suggest(&self.input.text, talk.commands.as_ref())
+            }
+            _ => Vec::new(),
+        }
+    }
+
     /// How many columns the conversation's text has.
     pub fn talk_width(&self) -> usize {
         usize::from(self.size.0.saturating_sub(LIST_WIDTH + 2))
@@ -260,23 +369,17 @@ impl Model {
     /// Whether the keys answer a question, as opposed to typing.
     pub fn answering(&self) -> bool {
         self.talk()
-            .is_some_and(|talk| !talk.typing && !talk.noting && talk.ask().is_some())
+            .is_some_and(|talk| talk.answer.writing == Writing::Nothing && talk.ask().is_some())
     }
 
     /// What is under the conversation: the question to answer, else nothing,
     /// and the input box draws itself.
     pub fn card(&self) -> Option<Vec<Line<'static>>> {
         let talk = self.talk()?;
-        if talk.typing || talk.noting {
+        if talk.answer.writing != Writing::Nothing {
             return None;
         }
-        let mut lines = card(
-            talk.ask()?,
-            &talk.picks,
-            &talk.notes,
-            talk.question,
-            self.talk_width(),
-        );
+        let mut lines = card(talk.ask()?, &talk.answer, self.talk_width());
         lines.truncate(BOTTOM_MOST);
         Some(lines)
     }
@@ -296,13 +399,21 @@ impl Model {
     }
 
     /// Lay the open conversation out again, where it or the pane has changed.
+    /// Before drawing and before scrolling, not after each message: a stream
+    /// replaying a conversation says hundreds of things between two drawings.
     pub fn arrange(&mut self) {
         let (width, expanded, zone) = (self.talk_width(), self.expanded, self.zone);
         if let Some(talk) = self.talk_mut()
-            && talk.laid_for != Some((width, expanded))
+            && (talk.grown.is_some() || talk.laid_for != Some((width, expanded)))
         {
+            let before = talk.lines.len();
             talk.lines = laid(&talk.entries, &talk.waiting, width, expanded, zone);
             talk.laid_for = Some((width, expanded));
+            // Somebody reading back keeps their place while more is said
+            // under it: the pane is as many lines further from the end.
+            if talk.grown.take() == Some(Grown::Below) && talk.up > 0 {
+                talk.up += talk.lines.len().saturating_sub(before);
+            }
         }
         let height = self.talk_height();
         if let Some(talk) = self.talk_mut() {
@@ -328,6 +439,7 @@ impl Model {
             Streamed::Reset => {
                 *talk = Talk {
                     following: true,
+                    commands: talk.commands.take(),
                     ..Talk::default()
                 };
             }
@@ -342,16 +454,15 @@ impl Model {
                     Event::Joined { from, .. } if !talk.live => talk.from = *from,
                     Event::Messages { messages, .. } => talk.waiting = messages.clone(),
                     Event::Answered { .. } | Event::Ask { .. } => {
-                        talk.forget_answer();
+                        talk.answer = Answering::default();
                     }
                     _ => {}
                 }
                 fold(&mut talk.entries, *timed, zone);
                 if talk.ask().is_none() {
-                    talk.typing = false;
-                    talk.noting = false;
+                    talk.answer.writing = Writing::Nothing;
                 }
-                talk.stale();
+                talk.grown.get_or_insert(Grown::Below);
             }
         }
     }
@@ -383,27 +494,7 @@ impl Model {
         older.append(&mut talk.entries);
         talk.entries = older;
         talk.from = page.from;
-        talk.stale();
-    }
-
-    /// The id for the next message: a uuid, made from the seed and a count.
-    pub fn message_id(&mut self) -> String {
-        self.sent += 1;
-        // SplitMix64, twice, for the sixteen bytes.
-        let mut state = self.seed ^ self.sent.wrapping_mul(0x9E37_79B9_7F4A_7C15);
-        let mut next = || {
-            state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
-            let mut z = state;
-            z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-            z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-            z ^ (z >> 31)
-        };
-        let mut bytes = [0u8; 16];
-        bytes[..8].copy_from_slice(&next().to_le_bytes());
-        bytes[8..].copy_from_slice(&next().to_le_bytes());
-        uuid::Builder::from_random_bytes(bytes)
-            .into_uuid()
-            .to_string()
+        talk.grown = Some(Grown::Above);
     }
 
     /// The answer the picks and notes so far make. A question with nothing
@@ -414,13 +505,14 @@ impl Model {
         let ask = talk.ask()?.ask.as_ref()?;
         let mut reply = Reply::default();
         for (at, question) in ask.questions.iter().enumerate() {
-            if let Some(note) = talk.notes.get(at).filter(|note| !note.is_empty()) {
+            if let Some(note) = talk.answer.notes.get(at).filter(|note| !note.is_empty()) {
                 let notes = Some(note.clone());
                 reply
                     .annotations
                     .insert(question.question.clone(), Annotation { notes });
             }
-            let Some(picked) = talk.picks.get(at).filter(|picked| !picked.is_empty()) else {
+            let picked = talk.answer.picks.get(at);
+            let Some(picked) = picked.filter(|picked| !picked.is_empty()) else {
                 continue;
             };
             let labels: Vec<String> = picked

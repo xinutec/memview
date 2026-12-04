@@ -1,14 +1,15 @@
 //! What each message changes. No IO here: what is to be done is returned.
 
-use crate::model::{Focus, Model};
+use crate::model::{Answering, Focus, Model, Talk, Writing};
 use crate::msg::{Cmd, Msg, Step, Streamed};
 use console::protocol::Reply;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
-pub fn update(model: &mut Model, msg: Msg) -> Step {
-    let step = changed(model, msg);
-    model.arrange();
-    step
+fn quit() -> Step {
+    Step {
+        cmds: vec![Cmd::Quit],
+        redraw: false,
+    }
 }
 
 fn redraw() -> Step {
@@ -22,7 +23,7 @@ fn then(cmds: Vec<Cmd>) -> Step {
     Step { cmds, redraw: true }
 }
 
-fn changed(model: &mut Model, msg: Msg) -> Step {
+pub fn update(model: &mut Model, msg: Msg) -> Step {
     match msg {
         Msg::Key(key) => key_pressed(model, key),
         Msg::Paste(text) => {
@@ -33,8 +34,14 @@ fn changed(model: &mut Model, msg: Msg) -> Step {
                 Step::default()
             }
         }
+        // The first list puts its first session's conversation on screen.
         Msg::Listed(Ok(overview)) => {
             model.list(*overview);
+            if model.open.is_none() {
+                let mut step = show(model);
+                step.redraw = true;
+                return step;
+            }
             redraw()
         }
         Msg::Listed(Err(why)) => {
@@ -105,6 +112,15 @@ fn changed(model: &mut Model, msg: Msg) -> Step {
             model.said = Some(format!("not sent: {why}"));
             redraw()
         }
+        Msg::Commands(id, commands) => {
+            if let Some(talk) = model.talks.get_mut(&id) {
+                talk.commands = commands.map(|commands| *commands);
+            }
+            redraw()
+        }
+        // Rested since the last move, and not since an earlier one.
+        Msg::Rested(moved) if moved == model.moved => show(model),
+        Msg::Rested(_) => Step::default(),
         Msg::Decided(Err(why)) => {
             model.said = Some(format!("not answered: {why}"));
             redraw()
@@ -112,27 +128,43 @@ fn changed(model: &mut Model, msg: Msg) -> Step {
     }
 }
 
-/// Put the session the cursor is on on screen and follow it.
-fn open(model: &mut Model) -> Step {
+/// Put the conversation of the session under the cursor on screen and follow
+/// it: the pane beside the list always shows the session the cursor is on.
+fn show(model: &mut Model) -> Step {
     let Some(id) = model.selected.clone() else {
         return Step::default();
     };
-    model.focus = Focus::Talk;
     let changed = model.show(&id);
     let talk = model.talks.entry(id.clone()).or_default();
     if !changed && talk.following {
         return redraw();
     }
     talk.following = true;
-    then(vec![Cmd::Open {
-        session: id,
+    let mut cmds = vec![Cmd::Open {
+        session: id.clone(),
         after: talk.seen,
-    }])
+    }];
+    if talk.commands.is_none() {
+        cmds.push(Cmd::Commands { session: id });
+    }
+    then(cmds)
+}
+
+/// Move the keys to the conversation of the session under the cursor, the
+/// search put away: the whole list is back, the cursor on the session gone to.
+fn open(model: &mut Model) -> Step {
+    if model.cursor().is_none() {
+        return Step::default();
+    }
+    model.filter.clear();
+    model.focus = Focus::Talk;
+    show(model)
 }
 
 /// Scroll the conversation by `lines`, up when positive, and ask for the page
 /// before what is held once the top is reached.
 fn scroll(model: &mut Model, lines: isize) -> Step {
+    model.arrange();
     let height = model.talk_height();
     let Some(id) = model.open.clone() else {
         return Step::default();
@@ -157,16 +189,16 @@ fn key_pressed(model: &mut Model, key: KeyEvent) -> Step {
     if key.kind == KeyEventKind::Release {
         return Step::default();
     }
-    let quit = Step {
-        cmds: vec![Cmd::Quit],
-        redraw: false,
-    };
+    let control = key.modifiers.contains(KeyModifiers::CONTROL);
+    // From anywhere, whatever is typed.
+    if control && key.code == KeyCode::Char('q') {
+        return quit();
+    }
     let had_said = model.said.take().is_some();
     if model.help {
         model.help = false;
         return redraw();
     }
-    let control = key.modifiers.contains(KeyModifiers::CONTROL);
     let page = isize::try_from(model.talk_height().saturating_sub(2).max(1)).unwrap_or(1);
     let mut step = match key.code {
         KeyCode::F(1) => {
@@ -187,37 +219,64 @@ fn key_pressed(model: &mut Model, key: KeyEvent) -> Step {
             model.step(-1);
             open(model)
         }
-        _ if model.focus == Focus::List => list_key(model, key, quit),
+        _ if model.focus == Focus::List => list_key(model, key),
         _ if model.answering() => answer_key(model, key),
-        _ => typing_key(model, key, quit),
+        _ => typing_key(model, key),
     };
     step.redraw |= had_said;
     step
 }
 
-fn list_key(model: &mut Model, key: KeyEvent, quit: Step) -> Step {
-    let moved = |redraw| Step {
-        cmds: Vec::new(),
-        redraw,
-    };
-    match key.code {
-        KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => quit,
-        KeyCode::Char('q') => quit,
-        KeyCode::Char('?') => {
-            model.help = true;
-            redraw()
+fn list_key(model: &mut Model, key: KeyEvent) -> Step {
+    // The cursor moved: the list says so at once, and the conversation beside
+    // it follows once the cursor rests, so that going down the list draws the
+    // list alone. Over ssh the big pane is what is slow to draw.
+    let moved = |model: &mut Model, by: isize| {
+        if !model.step(by) {
+            return Step::default();
         }
-        KeyCode::Down | KeyCode::Char('j') => moved(model.step(1)),
-        KeyCode::Up | KeyCode::Char('k') => moved(model.step(-1)),
-        KeyCode::Home | KeyCode::Char('g') => moved(model.step(isize::MIN)),
-        KeyCode::End | KeyCode::Char('G') => moved(model.step(isize::MAX)),
-        KeyCode::Enter | KeyCode::Right | KeyCode::Char('l') | KeyCode::Tab => open(model),
-        KeyCode::Char('t') => {
-            model.expanded = !model.expanded;
-            redraw()
+        model.moved += 1;
+        then(vec![Cmd::Rest { moved: model.moved }])
+    };
+    let control = key.modifiers.contains(KeyModifiers::CONTROL);
+    match key.code {
+        KeyCode::Char('c') if control => quit(),
+        KeyCode::Down => moved(model, 1),
+        KeyCode::Up => moved(model, -1),
+        KeyCode::Home => moved(model, isize::MIN),
+        KeyCode::End => moved(model, isize::MAX),
+        KeyCode::Enter | KeyCode::Right | KeyCode::Tab => open(model),
+        // What is typed on the list searches it: no letter is a command. The
+        // cursor stays on its session while that still shows, else goes to
+        // the first that does.
+        KeyCode::Char(c) if !control => {
+            model.filter.push(c);
+            narrowed(model)
+        }
+        KeyCode::Backspace if !model.filter.is_empty() => {
+            model.filter.pop();
+            narrowed(model)
+        }
+        KeyCode::Esc if !model.filter.is_empty() => {
+            model.filter.clear();
+            narrowed(model)
         }
         _ => Step::default(),
     }
+}
+
+/// The search on the list changed: the cursor is on a row that shows, and
+/// the conversation beside the list follows it once it rests.
+fn narrowed(model: &mut Model) -> Step {
+    if model.cursor().is_none() {
+        model.step(0);
+    }
+    if model.cursor().is_none() {
+        // Nothing has that name: an empty list, and the pane as it was.
+        return redraw();
+    }
+    model.moved += 1;
+    then(vec![Cmd::Rest { moved: model.moved }])
 }
 
 /// Answer the open question with `reply`, allowed or refused.
@@ -225,17 +284,17 @@ fn decide(model: &mut Model, allow: bool, reply: Reply) -> Step {
     let Some(session) = model.open.clone() else {
         return Step::default();
     };
-    let Some(ask) = model
-        .talk()
-        .and_then(|talk| talk.ask())
+    let Some(talk) = model.talk_mut() else {
+        return Step::default();
+    };
+    let Some(ask) = talk
+        .ask()
         .and_then(|tool| tool.ask.as_ref())
         .map(|ask| ask.id.clone())
     else {
         return Step::default();
     };
-    if let Some(talk) = model.talk_mut() {
-        talk.forget_answer();
-    }
+    talk.answer = Answering::default();
     then(vec![Cmd::Decide {
         session,
         ask,
@@ -244,106 +303,63 @@ fn decide(model: &mut Model, allow: bool, reply: Reply) -> Step {
     }])
 }
 
+/// Keys while a question waits and nothing is being typed.
 fn answer_key(model: &mut Model, key: KeyEvent) -> Step {
-    let choosing = model
-        .talk()
-        .and_then(|talk| talk.ask())
-        .and_then(|tool| tool.ask.as_ref())
-        .is_some_and(|ask| !ask.questions.is_empty());
+    let Some(talk) = model.talk_mut() else {
+        return Step::default();
+    };
+    let asked = talk.asked();
+    let choosing = asked > 0;
     match key.code {
-        KeyCode::Esc => {
-            model.focus = Focus::List;
-            redraw()
-        }
+        KeyCode::Esc => model.focus = Focus::List,
         // On a choice, words are an answer to it: a note on the question. On
         // a permission there is nothing to note, and they are a message.
-        KeyCode::Tab | KeyCode::Char('i') => {
-            let held = model.talk_mut().and_then(|talk| {
-                if !choosing {
-                    talk.typing = true;
-                    return None;
-                }
-                talk.noting = true;
-                talk.notes.get(talk.question).cloned()
-            });
-            if let Some(note) = held
-                && model.input.is_empty()
-            {
-                model.input.insert_str(&note);
-            }
-            redraw()
+        KeyCode::Tab if choosing => {
+            talk.answer.writing = Writing::Note;
+            let noted = talk.answer.noted().to_string();
+            model.input.take();
+            model.input.insert_str(&noted);
         }
-        KeyCode::Char('n') => decide(model, false, Reply::default()),
-        KeyCode::Char('y') if !choosing => decide(model, true, Reply::default()),
-        KeyCode::Left | KeyCode::Right if choosing => {
-            let Some(talk) = model.talk_mut() else {
-                return Step::default();
-            };
-            let asked = talk
-                .ask()
-                .and_then(|tool| tool.ask.as_ref())
-                .map_or(0, |ask| ask.questions.len());
-            let by = if key.code == KeyCode::Left { -1 } else { 1 };
-            talk.question = talk
-                .question
-                .saturating_add_signed(by)
-                .min(asked.saturating_sub(1));
-            redraw()
-        }
+        KeyCode::Tab => talk.answer.writing = Writing::Message,
+        KeyCode::Char('n') => return decide(model, false, Reply::default()),
+        KeyCode::Char('y') if !choosing => return decide(model, true, Reply::default()),
+        KeyCode::Left if choosing => talk.answer.turn(-1, asked),
+        KeyCode::Right if choosing => talk.answer.turn(1, asked),
         KeyCode::Char(digit @ '1'..='9') if choosing => {
             let option = digit as usize - '1' as usize;
-            let Some(talk) = model.talk_mut() else {
-                return Step::default();
-            };
-            let at = talk.question;
-            let Some((asked, several, options)) = talk
+            let question = talk
                 .ask()
                 .and_then(|tool| tool.ask.as_ref())
-                .and_then(|ask| {
-                    let question = ask.questions.get(at)?;
-                    Some((
-                        ask.questions.len(),
-                        question.multi_select,
-                        question.options.len(),
-                    ))
-                })
+                .and_then(|ask| ask.questions.get(talk.answer.question));
+            let Some((several, options)) =
+                question.map(|question| (question.multi_select, question.options.len()))
             else {
                 return Step::default();
             };
             if option >= options {
                 return Step::default();
             }
-            if talk.picks.len() <= at {
-                talk.picks.resize(at + 1, Vec::new());
-            }
-            let picked = &mut talk.picks[at];
-            match picked.iter().position(|held| *held == option) {
-                Some(held) => {
-                    picked.remove(held);
-                }
-                None if several => picked.push(option),
-                None => {
-                    *picked = vec![option];
-                    // One answer to this one: on to the next asked with it.
-                    talk.question = (at + 1).min(asked - 1);
-                }
-            }
-            redraw()
+            talk.answer.pick(option, several, asked);
         }
-        // Whatever is picked is the answer: a question may be left without one.
-        KeyCode::Enter if choosing => match model.answer() {
-            Some(reply) => decide(model, true, reply),
-            None => Step::default(),
-        },
-        _ => Step::default(),
+        // Whatever is picked or noted is the answer: a question may be left
+        // without one.
+        KeyCode::Enter if choosing => {
+            return match model.answer() {
+                Some(reply) => decide(model, true, reply),
+                None => Step::default(),
+            };
+        }
+        _ => return Step::default(),
     }
+    redraw()
 }
 
 /// Keys while a note on a question is typed: Enter keeps it and goes on to
 /// the next question, Esc drops what was typed. `None` for any other key,
 /// which edits the note as it would a message.
 fn noting_key(model: &mut Model, key: KeyEvent) -> Option<Step> {
-    if !model.talk().is_some_and(|talk| talk.noting) {
+    let noting = |talk: &Talk| talk.answer.writing == Writing::Note;
+    if !model.talk().is_some_and(noting) {
         return None;
     }
     let keep = match key.code {
@@ -353,36 +369,65 @@ fn noting_key(model: &mut Model, key: KeyEvent) -> Option<Step> {
     };
     let typed = model.input.take();
     let talk = model.talk_mut()?;
-    talk.noting = false;
     if keep {
-        let at = talk.question;
-        if talk.notes.len() <= at {
-            talk.notes.resize(at + 1, String::new());
-        }
-        talk.notes[at] = typed.trim().to_string();
-        talk.question = (at + 1).min(talk.asked().saturating_sub(1));
+        let asked = talk.asked();
+        talk.answer.note(&typed, asked);
+    } else {
+        talk.answer.writing = Writing::Nothing;
     }
     Some(redraw())
 }
 
-fn typing_key(model: &mut Model, key: KeyEvent, quit: Step) -> Step {
+fn typing_key(model: &mut Model, key: KeyEvent) -> Step {
     if let Some(step) = noting_key(model, key) {
         return step;
     }
     let control = key.modifiers.contains(KeyModifiers::CONTROL);
     let alt = key.modifiers.contains(KeyModifiers::ALT);
+    // What is offered for what is typed: the arrows move among the rows, and
+    // Tab takes the one the cursor is on.
+    let rows = model.suggestions();
+    if !rows.is_empty() {
+        let last = rows.len() - 1;
+        match key.code {
+            KeyCode::Down => {
+                model.offered = (model.offered + 1).min(last);
+                return redraw();
+            }
+            KeyCode::Up => {
+                model.offered = model.offered.saturating_sub(1);
+                return redraw();
+            }
+            KeyCode::Tab => {
+                if let Some(fill) = rows
+                    .get(model.offered.min(last))
+                    .and_then(|row| row.fill.as_ref())
+                {
+                    model.input.take();
+                    model.input.insert_str(fill);
+                }
+                model.offered = 0;
+                return redraw();
+            }
+            _ => {}
+        }
+    }
+    // Any other key changes what is typed, and so what is offered.
+    model.offered = 0;
     let input = &mut model.input;
     match key.code {
         KeyCode::Char('c') if control => {
             if input.is_empty() {
-                return quit;
+                return quit();
             }
             input.take();
         }
         KeyCode::Esc => {
             // Back to the question, where one waits; else to the list.
             match model.talk_mut() {
-                Some(talk) if talk.typing => talk.typing = false,
+                Some(talk) if talk.answer.writing == Writing::Message => {
+                    talk.answer.writing = Writing::Nothing;
+                }
                 _ => model.focus = Focus::List,
             }
         }
@@ -396,17 +441,12 @@ fn typing_key(model: &mut Model, key: KeyEvent, quit: Step) -> Step {
                 return Step::default();
             }
             let text = input.take();
-            let message = model.message_id();
             // Sent while a question waits, the question is what shows again.
             if let Some(talk) = model.talk_mut() {
                 talk.up = 0;
-                talk.typing = false;
+                talk.answer.writing = Writing::Nothing;
             }
-            return then(vec![Cmd::Send {
-                session,
-                text,
-                message,
-            }]);
+            return then(vec![Cmd::Send { session, text }]);
         }
         KeyCode::Char('a') if control => input.home(),
         KeyCode::Char('e') if control => input.end(),

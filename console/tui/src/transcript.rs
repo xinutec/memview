@@ -25,6 +25,23 @@ impl Zone {
         })
     }
 
+    /// The moment a local day's `hour` o'clock is, in epoch milliseconds.
+    pub fn moment(self, day: chrono::NaiveDate, hour: u32) -> Option<i64> {
+        use chrono::TimeZone;
+        let at = day.and_hms_opt(hour, 0, 0)?;
+        let found = match self {
+            Self::System => Local
+                .from_local_datetime(&at)
+                .earliest()?
+                .timestamp_millis(),
+            Self::Fixed(offset) => offset
+                .from_local_datetime(&at)
+                .earliest()?
+                .timestamp_millis(),
+        };
+        Some(found)
+    }
+
     /// `14:05`.
     pub fn clock(self, ms: i64) -> String {
         self.local(ms).map_or_else(String::new, |at| {

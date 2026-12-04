@@ -1769,7 +1769,7 @@ and agent ids of the harness's shape become paths.
 
 ## The text client
 
-`tui/` — the console in a terminal: `console-tui`, on PATH from home-manager
+`console/tui/` — the console in a terminal: `console-tui`, on PATH from home-manager
 (the flake's package of that name). A second client of the
 runner, beside the phone's page: it asks the desk socket (`CONSOLE_DESK_ADDR`),
 so it runs on the Mac, in a terminal there or over ssh, and starts nothing
@@ -1796,17 +1796,45 @@ itself.
   (`Rank`), and the cursor is held by session id, so a list ranked again keeps
   it on the session.
 
-| file        | what it owns                                                |
-| ----------- | ----------------------------------------------------------- |
-| `msg.rs`    | `Msg` in, `Cmd` out, and `Step`: the commands and "redraw"   |
-| `model.rs`  | what the client knows: the ranked rows, the cursor          |
-| `update.rs` | what each message changes                                   |
-| `view.rs`   | the model, drawn                                            |
-| `client.rs` | HTTP to the runner, one function per route                  |
-| `main.rs`   | the terminal, the key thread, the tick, carrying out `Cmd`s |
+| file            | what it owns                                                       |
+| --------------- | ------------------------------------------------------------------ |
+| `msg.rs`        | `Msg` in, `Cmd` out, and `Step`: the commands and "redraw"          |
+| `model.rs`      | what the client knows: the rows, the conversations, an answer       |
+| `update.rs`     | what each message changes; every key                               |
+| `view.rs`       | the model, drawn                                                   |
+| `transcript.rs` | `fold`: events into entries — the phone's `transcript.ts`, again    |
+| `lines.rs`      | entries into lines of the pane's width; the question card           |
+| `markdown.rs`   | the model's words: wrapping, emphasis, lists, tables               |
+| `input.rs`      | the line being typed, wrapped at words around its cursor            |
+| `completion.rs` | what a `/` offers — the phone's `completion.ts`, again              |
+| `usage.rs`      | the usage bars and their pace — the phone's strip, again            |
+| `heat.rs`       | an age and a fullness as a colour — the phone's ramps, again        |
+| `client.rs`     | HTTP to the runner, one function per route, and the event stream    |
+| `main.rs`       | the terminal, the key thread, the tick, carrying out `Cmd`s         |
 
-So far it lists the sessions. A conversation, sending and answering are not
-built.
+What it does: the list with the usage bars over it, searched by typing; the
+conversation of the session under the cursor beside it, read live and back by
+page; a message typed and sent; a permission allowed or refused and a choice
+picked or answered in words; a session's slash commands and their values
+offered as they are typed.
+
+- **The pane beside the list is always the conversation of the session under
+  the cursor**, and follows the cursor once it has rested 300ms: going down the
+  list then draws the list alone, which is what an ssh connection can keep up
+  with.
+- **No letter is a command where words can be typed.** On the list, typing
+  searches it; quitting is Ctrl-Q.
+- **Words typed on a choice are its answer**: `annotations[q].notes`, the
+  field that combines with a pick (*Answering a question*, above). Sent as a
+  message they left the question unanswered and its card hidden.
+- **The conversation is laid out before a drawing, not after a message.** A
+  stream replaying one says hundreds of things between two drawings.
+- **Five of these files are the phone's rules written a second time.** Nothing
+  holds the two to each other yet: a fixture both suites read is the missing
+  piece, for the fold first.
+
+Not built: starting, resuming and stopping a session; the permission mode;
+background tasks; workflows; pictures; a call's whole output.
 
 ## What a command will change, before it runs
 

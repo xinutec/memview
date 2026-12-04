@@ -93,33 +93,65 @@ impl Input {
         std::mem::take(&mut self.text)
     }
 
-    /// The text as lines of `width` columns behind a two-column prompt, and
-    /// where the cursor is among them: column, line.
+    /// The text as lines that fit `width` columns behind a two-column prompt
+    /// with the cursor after them, and where the cursor is: column, line.
+    /// A line breaks before the word that does not fit; a word longer than a
+    /// line is cut where the line ends.
     pub fn shown(&self, width: usize) -> (Vec<String>, (usize, usize)) {
-        let room = width.saturating_sub(2).max(1);
+        // A column is kept free after the last character of a line, for the
+        // cursor to stand in: without it the cursor of a full line stood on
+        // the pane's border.
+        let room = width.saturating_sub(3).max(1);
+        let wide = |c: char| unicode_width::UnicodeWidthChar::width(c).unwrap_or(0);
         let mut lines = vec![String::new()];
-        let mut cursor = (0, 0);
-        let mut seen = 0;
+        // Where each character stands, column and line, in the order typed;
+        // and where in its line the word being typed began, with its index
+        // here.
+        let mut stands: Vec<(usize, usize)> = Vec::new();
+        let mut word: Option<(usize, usize)> = None;
         for c in self.text.chars() {
-            if seen == self.at {
-                cursor = (lines.last().map_or(0, |line| line.width()), lines.len() - 1);
-            }
-            seen += c.len_utf8();
             if c == '\n' {
+                stands.push((lines.last().map_or(0, |line| line.width()), lines.len() - 1));
                 lines.push(String::new());
+                word = None;
                 continue;
             }
-            let wide = unicode_width::UnicodeWidthChar::width(c).unwrap_or(0);
-            if lines.last().is_some_and(|line| line.width() + wide > room) {
-                lines.push(String::new());
+            let line = lines.len() - 1;
+            let used = lines[line].width();
+            if used + wide(c) > room {
+                match word {
+                    // The word began after something else on this line: it
+                    // goes to the next line whole.
+                    Some((from, first)) if from > 0 && c != ' ' => {
+                        let moved = lines[line].split_off(from);
+                        let trimmed = lines[line].trim_end().len();
+                        lines[line].truncate(trimmed);
+                        let mut column = 0;
+                        for (at, moved_char) in moved.chars().enumerate() {
+                            stands[first + at] = (column, line + 1);
+                            column += wide(moved_char);
+                        }
+                        lines.push(moved);
+                        word = Some((0, first));
+                    }
+                    _ => {
+                        lines.push(String::new());
+                        word = None;
+                    }
+                }
             }
-            if let Some(line) = lines.last_mut() {
-                line.push(c);
+            let line = lines.len() - 1;
+            if c == ' ' {
+                word = None;
+            } else if word.is_none() {
+                word = Some((lines[line].len(), stands.len()));
             }
+            stands.push((lines[line].width(), line));
+            lines[line].push(c);
         }
-        if seen == self.at {
-            cursor = (lines.last().map_or(0, |line| line.width()), lines.len() - 1);
-        }
+        let before = self.text[..self.at].chars().count();
+        let end = (lines.last().map_or(0, |line| line.width()), lines.len() - 1);
+        let cursor = stands.get(before).copied().unwrap_or(end);
         (lines, cursor)
     }
 }

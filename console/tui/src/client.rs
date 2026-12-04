@@ -3,7 +3,7 @@
 use crate::msg::{Msg, Page, Streamed};
 use anyhow::{Context, Result, bail};
 use console::api::Overview;
-use console::protocol::{Reply, Timed};
+use console::protocol::{Commands, Reply, Timed};
 use tokio::sync::mpsc;
 
 /// The client every request is made with.
@@ -36,6 +36,21 @@ pub async fn overview(http: &reqwest::Client, desk: &str) -> Result<Overview> {
         .json::<Overview>()
         .await
         .context("reading the session list")
+}
+
+/// What a session can be told, once it has said: `None` before then.
+pub async fn commands(
+    http: &reqwest::Client,
+    desk: &str,
+    session: &str,
+) -> Result<Option<Commands>> {
+    let url = format!("http://{desk}/api/sessions/{session}/commands");
+    let reply = http.get(&url).send().await.context("asking for commands")?;
+    answered(reply)
+        .await?
+        .json::<Option<Commands>>()
+        .await
+        .context("reading the commands")
 }
 
 /// The page of a conversation before a byte offset.

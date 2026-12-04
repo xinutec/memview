@@ -34,7 +34,7 @@
             ./bash-oracle
             ./console
             ./reader
-            ./tui
+            ./console/tui
             ./src
             # ⚠ One FILE, not the frontend. `console/tests/suite/parse.rs` compares the
             # runner's output against this golden, and without it the read
@@ -105,7 +105,7 @@
           doCheck = false;
           meta.mainProgram = "memory-find";
         };
-        # The console in a terminal (`tui/`), for every shell on this Mac. Not
+        # The console in a terminal (`console/tui/`), for every shell on this Mac. Not
         # `console`: that is the runner's own binary, installed off PATH as
         # `agent-console` by `scripts/console-upgrade.sh`.
         console-tui = pkgs.rustPlatform.buildRustPackage {

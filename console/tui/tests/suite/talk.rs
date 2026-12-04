@@ -5,16 +5,22 @@ use chrono::FixedOffset;
 use console::api::Overview;
 use console::protocol::{Answer, Timed};
 use console_tui::client::frames;
-use console_tui::lines::wrap;
+use console_tui::markdown::wrap;
 use console_tui::model::{Focus, Model};
 use console_tui::msg::{Cmd, Msg, Page, Step, Streamed};
 use console_tui::transcript::{Entry, Zone, fold};
-use console_tui::update::update;
 use console_tui::view::draw;
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use serde_json::{Value, json};
+
+/// One message, and the conversation laid out as it is before a drawing.
+fn update(model: &mut Model, msg: Msg) -> Step {
+    let step = console_tui::update::update(model, msg);
+    model.arrange();
+    step
+}
 
 // dev-lint: allow-comment-history the date is the value: tests draw this moment
 /// 2026-12-04 12:00:00 UTC, in epoch milliseconds.
@@ -52,18 +58,27 @@ fn opened() -> Model {
         }],
     }))
     .expect("reads");
-    let mut model = Model::new(utc(), 7);
+    let mut model = Model::new(utc());
     update(&mut model, Msg::Resized(90, 16));
     update(&mut model, Msg::Tick(NOON as u64));
-    update(&mut model, Msg::Listed(Ok(Box::new(overview))));
-    let step = key(&mut model, KeyCode::Enter);
+    // Listed, the first session's conversation is on screen: its stream is
+    // followed, and what it can be told is asked for.
+    let step = update(&mut model, Msg::Listed(Ok(Box::new(overview))));
     assert_eq!(
         step.cmds,
-        [Cmd::Open {
-            session: ID.to_string(),
-            after: None
-        }]
+        [
+            Cmd::Open {
+                session: ID.to_string(),
+                after: None
+            },
+            Cmd::Commands {
+                session: ID.to_string()
+            }
+        ]
     );
+    // Enter moves the keys to it and asks for nothing more.
+    assert_eq!(key(&mut model, KeyCode::Enter).cmds, []);
+    assert_eq!(model.focus, Focus::Talk);
     update(&mut model, Msg::Stream(ID.to_string(), Streamed::Reset));
     model
 }
@@ -185,33 +200,24 @@ fn a_conversation_is_drawn_with_its_calls_folded() {
 }
 
 #[test]
-fn what_is_typed_is_sent_under_an_id_of_its_own_and_comes_back_when_it_fails() {
+fn what_is_typed_is_sent_and_comes_back_when_it_fails() {
     let mut model = opened();
     exchange(&mut model);
     typed(&mut model, "ship it");
     assert!(drawn(&model).contains("│> ship it"));
     let step = key(&mut model, KeyCode::Enter);
-    let [
-        Cmd::Send {
-            session,
-            text,
-            message,
-        },
-    ] = step.cmds.as_slice()
-    else {
-        panic!("expected a send, got {:?}", step.cmds);
-    };
-    assert_eq!((session.as_str(), text.as_str()), (ID, "ship it"));
-    assert_eq!(message.len(), 36, "a uuid: {message}");
+    assert_eq!(
+        step.cmds,
+        [Cmd::Send {
+            session: ID.to_string(),
+            text: "ship it".to_string()
+        }]
+    );
     assert!(model.input.is_empty());
     // Nothing typed sends nothing.
     assert_eq!(key(&mut model, KeyCode::Enter).cmds, []);
-    // A second message has another id.
     typed(&mut model, "again");
-    let again = key(&mut model, KeyCode::Enter);
-    assert!(
-        matches!(again.cmds.as_slice(), [Cmd::Send { message: other, .. }] if other != message)
-    );
+    key(&mut model, KeyCode::Enter);
     // Refused, the words go back in the box and the last line says why.
     update(
         &mut model,
@@ -646,29 +652,229 @@ fn a_table_is_drawn_in_columns_and_narrowed_to_fit() {
 }
 
 #[test]
-fn a_run_with_a_call_still_running_stays_open_and_shows_what_calls_returned() {
+fn a_run_keeps_its_count_and_shows_only_the_call_running_now() {
     let mut model = opened();
+    let call = |id: &str, what: &str| {
+        json!({"at": NOON, "kind": "tool", "id": id, "name": "Bash",
+               "does": {"kind": "bash", "command": "make", "description": what}})
+    };
+    let returned = |id: &str| json!({"at": NOON, "kind": "tool_result", "id": id, "ok": true, "detail": "ok\n", "image": false});
     let events = [
-        json!({"at": NOON, "kind": "tool", "id": "t1", "name": "Bash",
-               "does": {"kind": "bash", "command": "make", "description": "Build"}}),
-        json!({"at": NOON, "kind": "tool_result", "id": "t1", "ok": true, "detail": "built in 3s\nmore\n", "image": false}),
-        json!({"at": NOON, "kind": "tool", "id": "t2", "name": "Bash",
-               "does": {"kind": "bash", "command": "make test", "description": "Test"}}),
+        call("t1", "Build"),
+        returned("t1"),
+        call("t2", "Test"),
+        returned("t2"),
+        call("t3", "Deploy"),
     ];
     for (seq, event) in events.into_iter().enumerate() {
         update(&mut model, said(seq as u64 + 1, event));
     }
+    // One line for the run, counting all three, and under it the one running.
     let screen = drawn(&model);
-    assert!(screen.contains("✓ Bash Build"), "{screen}");
-    assert!(screen.contains("  built in 3s…"), "{screen}");
-    assert!(screen.contains("… Bash Test"), "{screen}");
-    // Returned, the run folds.
+    assert!(screen.contains("│▸ 3 calls · 1 running  "), "{screen}");
+    assert!(screen.contains("│… Bash Deploy"), "{screen}");
+    assert!(!screen.contains("Bash Build"), "{screen}");
+    assert!(!screen.contains("Bash Test"), "{screen}");
+    // Returned, it folds into the line with the rest.
+    update(&mut model, said(6, returned("t3")));
+    let screen = drawn(&model);
+    assert!(screen.contains("│▸ 3 calls · Bash Deploy"), "{screen}");
+    assert!(!screen.contains("│✓ Bash Deploy"), "{screen}");
+    // A call alone is drawn as itself, with what it returned.
+    let mut alone = opened();
+    update(&mut alone, said(1, call("t1", "Build")));
+    update(&mut alone, said(2, returned("t1")));
+    let screen = drawn(&alone);
+    assert!(screen.contains("│✓ Bash Build"), "{screen}");
+    assert!(screen.contains("│  ok"), "{screen}");
+}
+
+#[test]
+fn a_list_item_hangs_under_its_first_word() {
+    let mut model = opened();
+    update(&mut model, Msg::Resized(62, 16));
+    let text = "- the first item is long enough to wrap\n  - a nested one\n12. the twelfth, which also wraps round";
+    update(
+        &mut model,
+        said(1, json!({"at": NOON, "kind": "text", "text": text})),
+    );
+    update(&mut model, Msg::Stream(ID.to_string(), Streamed::CaughtUp));
+    let screen = drawn(&model);
+    for line in [
+        "│• the first item is long",
+        "│  enough to wrap",
+        "│  • a nested one",
+        "│12. the twelfth, which also",
+        "│    wraps round",
+    ] {
+        assert!(screen.contains(line), "{line}\n{screen}");
+    }
+}
+
+#[test]
+fn an_edit_shows_the_lines_it_takes_out_and_puts_in() {
+    let mut model = opened();
+    let edit = json!({"kind": "edit", "path": "/repo/src/a.rs", "everywhere": false,
+        "before": "fn a() {\n    old();\n    kept();\n}\n",
+        "after": "fn a() {\n    new();\n    newer();\n    kept();\n}\n"});
     update(
         &mut model,
         said(
-            4,
-            json!({"at": NOON, "kind": "tool_result", "id": "t2", "ok": true, "detail": "", "image": false}),
+            1,
+            json!({"at": NOON, "kind": "tool", "id": "t1", "name": "Edit", "does": edit}),
         ),
     );
-    assert!(drawn(&model).contains("▸ 2 calls · Bash Test"));
+    let screen = drawn(&model);
+    // Only what differs: the lines shared at either end are left out.
+    assert!(screen.contains("… Edit /repo/src/a.rs"), "{screen}");
+    assert!(screen.contains("  -     old();"), "{screen}");
+    assert!(screen.contains("  +     new();"), "{screen}");
+    assert!(screen.contains("  +     newer();"), "{screen}");
+    assert!(!screen.contains("kept();"), "{screen}");
+    // And in the card that asks leave to make it.
+    update(
+        &mut model,
+        said(
+            2,
+            json!({"at": NOON, "kind": "ask", "id": "a1", "call": "t1", "tool": "Edit", "does": edit}),
+        ),
+    );
+    let screen = drawn(&model);
+    assert!(screen.contains("? Edit wants to run"), "{screen}");
+    assert!(screen.contains("  /repo/src/a.rs"), "{screen}");
+}
+
+/// What a session said it can be told, as the runner writes it.
+fn commands() -> Msg {
+    let commands = serde_json::from_value(json!({
+        "commands": [
+            {"name": "clear", "description": "Start over", "aliases": ["reset"]},
+            {"name": "compact", "description": "Summarise the conversation so far",
+             "argument_hint": "[instructions]"},
+            {"name": "config", "description": "Open the settings"},
+            {"name": "effort", "description": "How hard to think", "argument_hint": "<low|medium|high>"},
+        ],
+        "models": [], "output_styles": [],
+    }))
+    .expect("reads as the runner's own type");
+    Msg::Commands(ID.to_string(), Some(Box::new(commands)))
+}
+
+#[test]
+fn a_slash_offers_the_sessions_commands_and_tab_takes_one() {
+    let mut model = opened();
+    update(&mut model, commands());
+    typed(&mut model, "/co");
+    let screen = drawn(&model);
+    // The two the prefix names, the first under the cursor; what each takes
+    // beside its name and what it is at the right.
+    assert!(
+        screen.contains("│> /compact  [instructions]  Summarise the conversation …│"),
+        "{screen}"
+    );
+    assert!(
+        screen.contains("│  /config                              Open the settings│"),
+        "{screen}"
+    );
+    assert!(!screen.contains("/clear"), "{screen}");
+    // Down moves to the second, and Tab takes it whole: it takes nothing more.
+    key(&mut model, KeyCode::Down);
+    key(&mut model, KeyCode::Tab);
+    assert_eq!(model.input.text, "/config");
+    assert!(model.suggestions().is_empty());
+    // Typed on, a command's values are offered, and Tab takes one of them.
+    model.input.take();
+    typed(&mut model, "/effort m");
+    assert!(drawn(&model).contains("│> medium"));
+    key(&mut model, KeyCode::Tab);
+    assert_eq!(model.input.text, "/effort medium");
+    // What is not a command is offered nothing, and Tab types nothing.
+    model.input.take();
+    typed(&mut model, "hello");
+    assert!(model.suggestions().is_empty());
+    // An alias finds its command.
+    model.input.take();
+    typed(&mut model, "/res");
+    assert!(drawn(&model).contains("> /clear"));
+}
+
+#[test]
+fn the_cursor_of_a_full_line_stays_inside_the_box() {
+    let mut model = opened();
+    // The pane is 58 columns: a two-column prompt, and the cursor's own.
+    let width = model.talk_width();
+    for typed_so_far in 0..(2 * width) {
+        let (lines, (column, line)) = model.input.shown(width);
+        assert!(
+            2 + column < width,
+            "after {typed_so_far} characters the cursor is at column {} of {width}",
+            2 + column
+        );
+        assert!(lines.iter().all(|shown| 2 + shown.chars().count() < width));
+        assert!(line < lines.len());
+        key(&mut model, KeyCode::Char('x'));
+    }
+    // And the box grew to hold what was typed.
+    assert!(model.bottom_height() >= 2);
+}
+
+#[test]
+fn what_is_typed_breaks_before_the_word_that_does_not_fit() {
+    use console_tui::input::Input;
+    let mut input = Input::default();
+    // Thirteen columns: a two-column prompt, the cursor's, and ten of text.
+    input.insert_str("one two three four");
+    let (lines, cursor) = input.shown(13);
+    assert_eq!(lines, ["one two", "three four"]);
+    assert_eq!(cursor, (10, 1));
+    // The cursor inside a word that moved down goes with it.
+    for _ in 0..7 {
+        input.left();
+    }
+    assert_eq!(input.shown(13).1, (3, 1));
+    // A word longer than a line is cut where the line ends, and a line the
+    // person broke stays broken.
+    let mut long = Input::default();
+    long.insert_str("abcdefghijklmno\nx");
+    assert_eq!(long.shown(13).0, ["abcdefghij", "klmno", "x"]);
+}
+
+/// Found in review: with the pane scrolled back, each thing the session said
+/// slid the text under the reader.
+#[test]
+fn somebody_reading_back_keeps_their_place_while_more_is_said() {
+    let mut model = opened();
+    for n in 0..30 {
+        update(
+            &mut model,
+            said(
+                n + 1,
+                json!({"at": NOON, "kind": "prompt", "text": format!("message {n}")}),
+            ),
+        );
+    }
+    update(&mut model, Msg::Stream(ID.to_string(), Streamed::CaughtUp));
+    key(&mut model, KeyCode::PageUp);
+    let before = drawn(&model);
+    let top = |screen: &str| screen.lines().nth(1).map(str::to_string);
+    update(
+        &mut model,
+        said(
+            40,
+            json!({"at": NOON, "kind": "text", "text": "one\n\ntwo\n\nthree"}),
+        ),
+    );
+    let after = drawn(&model);
+    assert_eq!(top(&before), top(&after));
+    // Said so on the rule, with how much there now is below.
+    assert!(after.contains("more "), "{after}");
+    // At the end, the pane follows what is said.
+    for _ in 0..20 {
+        key(&mut model, KeyCode::PageDown);
+    }
+    update(
+        &mut model,
+        said(41, json!({"at": NOON, "kind": "text", "text": " and four"})),
+    );
+    assert!(drawn(&model).contains("three and four"));
 }

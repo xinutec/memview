@@ -19,7 +19,7 @@ stub=$(mktemp -d)
 trap 'rm -rf "$stub"' EXIT
 
 cp Cargo.toml Cargo.lock "$stub/"
-for crate in console reader bash-oracle tui; do
+for crate in console reader bash-oracle console/tui; do
   mkdir -p "$stub/$crate/src"
   cp "$crate/Cargo.toml" "$stub/$crate/"
 done
@@ -33,7 +33,7 @@ echo 'fn main() {}' > "$stub/console/src/main.rs"
 echo '' > "$stub/console/src/lib.rs"
 echo '' > "$stub/reader/src/lib.rs"
 echo '' > "$stub/bash-oracle/src/lib.rs"
-echo '' > "$stub/tui/src/lib.rs"
+echo '' > "$stub/console/tui/src/lib.rs"
 
 if ! out=$(cd "$stub" && cargo metadata --no-deps --format-version 1 --offline 2>&1); then
   echo "The manifests do not parse without their sources, so the image build fails:"

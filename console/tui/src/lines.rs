@@ -1,217 +1,45 @@
-//! The transcript as lines of a given width: what the conversation pane shows.
+//! The transcript as lines of a given width: what the conversation pane shows,
+//! and the question under it.
 
+use crate::markdown::{dim, head, said, wrap};
+use crate::model::Answering;
 use crate::transcript::{Entry, Noted, Tool, Zone};
 use console::session::{Stands, Waiting};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
+use unicode_width::UnicodeWidthStr;
 
 /// How many tool calls in a row fold into one line.
 const A_RUN: usize = 2;
 
-/// `text` in lines of at most `width` columns, broken at spaces where it can be.
-pub fn wrap(text: &str, width: usize) -> Vec<String> {
-    let width = width.max(1);
-    let mut out = Vec::new();
-    for paragraph in text.split('\n') {
-        let mut line = String::new();
-        let mut used = 0;
-        for word in paragraph.split_inclusive(' ') {
-            let wide = word.width();
-            if used + word.trim_end().width() > width && used > 0 {
-                out.push(std::mem::take(&mut line).trim_end().to_string());
-                used = 0;
-            }
-            if wide <= width {
-                line.push_str(word);
-                used += wide;
-                continue;
-            }
-            // A word longer than the line: cut where the line ends.
-            for c in word.chars() {
-                let w = c.width().unwrap_or(0);
-                if used + w > width {
-                    out.push(std::mem::take(&mut line));
-                    used = 0;
-                }
-                line.push(c);
-                used += w;
-            }
+/// What an edit changes: the lines it takes out and the lines it puts in,
+/// without those the two texts share at either end, at most `most` of them.
+pub fn diff(before: &str, after: &str, width: usize, most: usize) -> Vec<Line<'static>> {
+    let (old, new): (Vec<&str>, Vec<&str>) = (before.lines().collect(), after.lines().collect());
+    let same_start = old.iter().zip(&new).take_while(|(a, b)| a == b).count();
+    let same_end = old[same_start..]
+        .iter()
+        .rev()
+        .zip(new[same_start..].iter().rev())
+        .take_while(|(a, b)| a == b)
+        .count();
+    let gone = &old[same_start..old.len() - same_end];
+    let come = &new[same_start..new.len() - same_end];
+    let mut out: Vec<Line<'static>> = Vec::new();
+    for (sign, lines, colour) in [("-", gone, Color::Red), ("+", come, Color::Green)] {
+        for line in lines {
+            out.push(Line::styled(
+                format!("  {sign} {}", head(line, width.saturating_sub(4))),
+                Style::new().fg(colour),
+            ));
         }
-        out.push(line.trim_end().to_string());
+    }
+    if out.len() > most {
+        let more = out.len() - most;
+        out.truncate(most);
+        out.push(Line::styled(format!("  … {more} more lines"), dim()));
     }
     out
-}
-
-/// The first line of `text`, in at most `width` columns.
-fn head(text: &str, width: usize) -> String {
-    let first = text.lines().next().unwrap_or("");
-    if first.width() <= width && !text.contains('\n') {
-        return first.to_string();
-    }
-    let mut kept = String::new();
-    for c in first.chars() {
-        if kept.width() + c.width().unwrap_or(0) + 1 > width {
-            break;
-        }
-        kept.push(c);
-    }
-    format!("{kept}…")
-}
-
-fn dim() -> Style {
-    Style::new().fg(Color::DarkGray)
-}
-
-/// One line of the model's words with its emphasis drawn: `**bold**` bold and
-/// `` `code` `` in the colour of code, the marks themselves left out.
-fn emphasised(line: &str, base: Style) -> Line<'static> {
-    let code = Style::new().fg(Color::Cyan);
-    let mut spans = Vec::new();
-    let (mut bold, mut coded) = (false, false);
-    let mut text = String::new();
-    let mut flush = |text: &mut String, bold: bool, coded: bool| {
-        if !text.is_empty() {
-            let style = match (coded, bold) {
-                (true, _) => code,
-                (false, true) => base.add_modifier(Modifier::BOLD),
-                (false, false) => base,
-            };
-            spans.push(Span::styled(std::mem::take(text), style));
-        }
-    };
-    let mut chars = line.chars().peekable();
-    while let Some(c) = chars.next() {
-        match c {
-            '`' => {
-                flush(&mut text, bold, coded);
-                coded = !coded;
-            }
-            '*' if !coded && chars.peek() == Some(&'*') => {
-                chars.next();
-                flush(&mut text, bold, coded);
-                bold = !bold;
-            }
-            c => text.push(c),
-        }
-    }
-    flush(&mut text, bold, coded);
-    Line::from(spans)
-}
-
-/// `text` without the marks of emphasis, as a table's cell is drawn.
-fn plain(text: &str) -> String {
-    text.replace("**", "").replace('`', "")
-}
-
-/// The cells of one row of a table, when the line is one.
-fn cells(line: &str) -> Option<Vec<String>> {
-    let inner = line.trim().strip_prefix('|')?;
-    let inner = inner.strip_suffix('|').unwrap_or(inner);
-    Some(inner.split('|').map(|cell| plain(cell.trim())).collect())
-}
-
-/// Whether a row is the rule between a table's head and its body: `|---|:--|`.
-fn is_rule(row: &[String]) -> bool {
-    row.iter()
-        .all(|cell| !cell.is_empty() && cell.chars().all(|c| matches!(c, '-' | ':' | ' ')))
-}
-
-/// A table as aligned columns: each as wide as its widest cell, the widest
-/// narrowed until the row fits and its cells wrapped; the head bold over a rule.
-fn table(rows: &[Vec<String>], width: usize, out: &mut Vec<Line<'static>>) {
-    let columns = rows.iter().map(Vec::len).max().unwrap_or(0);
-    if columns == 0 {
-        return;
-    }
-    let mut widths = vec![1usize; columns];
-    for row in rows.iter().filter(|row| !is_rule(row)) {
-        for (at, cell) in row.iter().enumerate() {
-            widths[at] = widths[at].max(cell.width());
-        }
-    }
-    // Three columns between cells: a space, a bar, a space.
-    let room = width.saturating_sub(3 * (columns - 1)).max(columns);
-    while widths.iter().sum::<usize>() > room {
-        let Some(widest) = widths.iter_mut().max() else {
-            break;
-        };
-        if *widest <= 1 {
-            break;
-        }
-        *widest -= 1;
-    }
-    let ruled = rows.get(1).is_some_and(|row| is_rule(row));
-    for (at, row) in rows.iter().enumerate() {
-        if is_rule(row) {
-            let bars: Vec<String> = widths.iter().map(|wide| "─".repeat(*wide)).collect();
-            out.push(Line::styled(bars.join("─┼─"), dim()));
-            continue;
-        }
-        let wrapped: Vec<Vec<String>> = widths
-            .iter()
-            .enumerate()
-            .map(|(column, wide)| wrap(row.get(column).map_or("", String::as_str), *wide))
-            .collect();
-        let tall = wrapped.iter().map(Vec::len).max().unwrap_or(1);
-        let style = if at == 0 && ruled {
-            Style::new().add_modifier(Modifier::BOLD)
-        } else {
-            Style::new()
-        };
-        for line in 0..tall {
-            let mut spans = Vec::new();
-            for (column, wide) in widths.iter().enumerate() {
-                if column > 0 {
-                    spans.push(Span::styled(" │ ", dim()));
-                }
-                let text = wrapped[column].get(line).map_or("", String::as_str);
-                let pad = " ".repeat(wide.saturating_sub(text.width()));
-                spans.push(Span::styled(format!("{text}{pad}"), style));
-            }
-            out.push(Line::from(spans));
-        }
-    }
-}
-
-/// The model's words: headings bold, fenced code set apart, tables aligned.
-fn said(text: &str, width: usize, out: &mut Vec<Line<'static>>) {
-    let mut fenced = false;
-    let mut rows: Vec<Vec<String>> = Vec::new();
-    for paragraph in text.trim_end().split('\n') {
-        // Rows gather until a line that is not one, then are drawn together.
-        if !fenced && let Some(row) = cells(paragraph) {
-            rows.push(row);
-            continue;
-        }
-        if !rows.is_empty() {
-            table(&std::mem::take(&mut rows), width, out);
-        }
-        if paragraph.trim_start().starts_with("```") {
-            fenced = !fenced;
-            continue;
-        }
-        let style = if fenced {
-            Style::new().fg(Color::Cyan)
-        } else if paragraph.starts_with('#') {
-            Style::new().add_modifier(Modifier::BOLD)
-        } else {
-            Style::new()
-        };
-        let (indent, room) = if fenced {
-            ("  ", width.saturating_sub(2))
-        } else {
-            ("", width)
-        };
-        for line in wrap(paragraph, room) {
-            out.push(if fenced {
-                Line::styled(format!("{indent}{line}"), style)
-            } else {
-                emphasised(&line, style)
-            });
-        }
-    }
-    table(&rows, width, out);
 }
 
 /// What the person said, behind a bar.
@@ -263,6 +91,10 @@ fn called(tool: &Tool, width: usize, out: &mut Vec<Line<'static>>) {
         ));
     }
     out.push(Line::from(spans));
+    if let console::call::Call::Edit { before, after, .. } = &tool.does {
+        out.extend(diff(before, after, width, 12));
+        return;
+    }
     // The first line of what it returned, as the phone shows under a call.
     let returned = tool.detail.trim();
     if !returned.is_empty() {
@@ -278,8 +110,9 @@ fn called(tool: &Tool, width: usize, out: &mut Vec<Line<'static>>) {
     }
 }
 
-/// A run of calls as one line: how many, and how they went.
-fn run(tools: &[&Tool], width: usize, out: &mut Vec<Line<'static>>) {
+/// A run of calls as one line: how many, how they went, and the last of
+/// them — unless that one is still running and is drawn under the line.
+fn run(tools: &[&Tool], width: usize, last_under: bool, out: &mut Vec<Line<'static>>) {
     let failed = tools.iter().filter(|tool| tool.ok == Some(false)).count();
     let running = tools
         .iter()
@@ -292,7 +125,7 @@ fn run(tools: &[&Tool], width: usize, out: &mut Vec<Line<'static>>) {
     if running > 0 {
         text.push_str(&format!(" · {running} running"));
     }
-    if let Some(last) = tools.last() {
+    if let Some(last) = tools.last().filter(|_| !last_under) {
         let room = width.saturating_sub(text.width() + 3 + last.tool.width() + 1);
         text.push_str(&format!(" · {} {}", last.tool, head(&last.text, room)));
     }
@@ -339,13 +172,17 @@ pub fn laid(
                     _ => None,
                 })
                 .collect();
-            // A run with a call still running stays open: the newest calls
-            // are the ones being made now.
+            // The run is one line whose count grows. While its newest call is
+            // still running that call is drawn under it, since it is what is
+            // being done now; the ones before it stay folded.
             let running = tools
-                .iter()
-                .any(|tool| tool.ok.is_none() && !tool.unrecorded);
-            if tools.len() >= A_RUN && !expanded && !running {
-                run(&tools, width, &mut out);
+                .last()
+                .filter(|tool| tool.ok.is_none() && !tool.unrecorded);
+            if tools.len() >= A_RUN && !expanded {
+                run(&tools, width, running.is_some(), &mut out);
+                if let Some(now) = running {
+                    called(now, width, &mut out);
+                }
             } else {
                 for tool in tools {
                     called(tool, width, &mut out);
@@ -414,41 +251,43 @@ pub fn laid(
 
 /// A question the session is blocked on, as the box under the conversation
 /// shows it: what is asked, the choices, and the keys.
-pub fn card(
-    tool: &Tool,
-    picks: &[Vec<usize>],
-    notes: &[String],
-    question: usize,
-    width: usize,
-) -> Vec<Line<'static>> {
+pub fn card(tool: &Tool, answer: &Answering, width: usize) -> Vec<Line<'static>> {
     let ask_style = Style::new().fg(Color::Yellow).add_modifier(Modifier::BOLD);
     let mut out = Vec::new();
     let questions = tool
         .ask
         .as_ref()
         .map_or(&[][..], |ask| ask.questions.as_slice());
+    let (picks, notes, question) = (&answer.picks, &answer.notes, answer.question);
     let Some(asked) = questions.get(question) else {
         // A permission: what the call would do.
         out.push(Line::styled(
             format!("? {} wants to run", tool.tool),
             ask_style,
         ));
-        let what = match &tool.does {
+        match &tool.does {
             console::call::Call::Edit {
                 path,
                 before,
                 after,
                 ..
-            } => format!(
-                "{path}\n- {}\n+ {}",
-                head(before, width),
-                head(after, width)
-            ),
-            console::call::Call::Bash { command, .. } => command.clone(),
-            _ => tool.text.clone(),
-        };
-        for line in wrap(&what, width.saturating_sub(2)).into_iter().take(8) {
-            out.push(Line::raw(format!("  {line}")));
+            } => {
+                out.push(Line::raw(format!(
+                    "  {}",
+                    head(path, width.saturating_sub(2))
+                )));
+                out.extend(diff(before, after, width, 8));
+            }
+            does => {
+                // The command itself, not what the session says it is for.
+                let what = match does {
+                    console::call::Call::Bash { command, .. } => command.as_str(),
+                    _ => tool.text.as_str(),
+                };
+                for line in wrap(what, width.saturating_sub(2)).into_iter().take(8) {
+                    out.push(Line::raw(format!("  {line}")));
+                }
+            }
         }
         out.push(Line::styled(
             "y allow · n refuse · Tab type a message instead",

@@ -52,18 +52,18 @@ COPY Cargo.toml Cargo.lock ./
 COPY console/Cargo.toml console/
 COPY reader/Cargo.toml reader/
 COPY bash-oracle/Cargo.toml bash-oracle/
-COPY tui/Cargo.toml tui/
+COPY console/tui/Cargo.toml console/tui/
 # The console's stub needs a main.rs as well as a lib.rs: its manifest names a
 # `default-run`, and a manifest whose default target does not exist fails to
 # parse — before any of this compiles, and with an error that names the manifest
 # rather than the missing file. `reader` declares no targets at all, so an empty
 # lib.rs is the whole of it and its five src/bin/* are simply not discovered.
-RUN mkdir -p src console/src reader/src bash-oracle/src tui/src \
+RUN mkdir -p src console/src reader/src bash-oracle/src console/tui/src \
     && echo 'fn main() {}' > src/main.rs && echo '' > src/lib.rs \
     && echo '' > console/src/lib.rs && echo 'fn main() {}' > console/src/main.rs \
     && echo '' > reader/src/lib.rs \
     && echo '' > bash-oracle/src/lib.rs \
-    && echo '' > tui/src/lib.rs \
+    && echo '' > console/tui/src/lib.rs \
     && cargo build --release --bin memview && rm -rf src
 COPY src/ src/
 # ⚠ **reader's REAL source, unlike the console's.** The viewer links it

@@ -7,10 +7,14 @@
 //! terminal, the clock or the runner.
 
 pub mod client;
+pub mod completion;
+pub mod heat;
 pub mod input;
 pub mod lines;
+pub mod markdown;
 pub mod model;
 pub mod msg;
 pub mod transcript;
 pub mod update;
+pub mod usage;
 pub mod view;

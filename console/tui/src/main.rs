@@ -18,6 +18,10 @@ use ratatui::crossterm::execute;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::sync::mpsc;
 
+/// How long the cursor rests on a session before its conversation is drawn:
+/// longer than a held key repeats, shorter than a wait.
+const REST: Duration = Duration::from_millis(300);
+
 /// How often the runner is asked for its sessions, and ages are drawn again.
 const TICK: Duration = Duration::from_secs(2);
 
@@ -70,7 +74,10 @@ async fn main() -> Result<()> {
 
     let mut terminal = ratatui::init();
     execute!(std::io::stdout(), EnableBracketedPaste)?;
-    let mut model = Model::new(Zone::System, now());
+    let mut model = Model::new(Zone::System);
+    // The convention terminals announce any-colour support by.
+    model.rich =
+        std::env::var("COLORTERM").is_ok_and(|said| matches!(said.as_str(), "truecolor" | "24bit"));
     if let Ok(size) = terminal.size() {
         model.size = (size.width, size.height);
     }
@@ -117,6 +124,24 @@ async fn main() -> Result<()> {
                             http, desk, session, after, back,
                         )));
                     }
+                    Cmd::Rest { moved } => {
+                        tokio::spawn(async move {
+                            tokio::time::sleep(REST).await;
+                            tell(&back, Msg::Rested(moved)).await;
+                        });
+                    }
+                    Cmd::Commands { session } => {
+                        tokio::spawn(async move {
+                            // Unanswered, there is nothing to complete from, and
+                            // the next opening asks again.
+                            let commands = client::commands(&http, &desk, &session)
+                                .await
+                                .ok()
+                                .flatten()
+                                .map(Box::new);
+                            tell(&back, Msg::Commands(session, commands)).await;
+                        });
+                    }
                     Cmd::Earlier { session, before } => {
                         tokio::spawn(async move {
                             let page = client::earlier(&http, &desk, &session, before)
@@ -125,11 +150,10 @@ async fn main() -> Result<()> {
                             tell(&back, Msg::Earlier(session, page)).await;
                         });
                     }
-                    Cmd::Send {
-                        session,
-                        text,
-                        message,
-                    } => {
+                    Cmd::Send { session, text } => {
+                        // The message's own id, by which the runner tells a
+                        // retry from a second message.
+                        let message = uuid::Uuid::new_v4().to_string();
                         tokio::spawn(async move {
                             let outcome = client::send(&http, &desk, &session, &text, &message)
                                 .await
@@ -154,8 +178,11 @@ async fn main() -> Result<()> {
                 }
             }
         }
-        if redraw && let Err(why) = terminal.draw(|frame| draw(frame, &model)) {
-            break Err(why.into());
+        if redraw {
+            model.arrange();
+            if let Err(why) = terminal.draw(|frame| draw(frame, &model)) {
+                break Err(why.into());
+            }
         }
     };
     let pasted = execute!(std::io::stdout(), DisableBracketedPaste);
