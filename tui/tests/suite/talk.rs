@@ -544,3 +544,131 @@ fn a_question_may_be_left_without_an_answer_and_gone_back_to() {
         Some(&Answer::One("Whole".to_string()))
     );
 }
+
+/// Found by use: words typed on the second of two questions went to the
+/// session as a message, the question stayed unanswered, and its card stayed
+/// hidden. Words on a choice are its answer, a note the session reads with it.
+#[test]
+fn words_typed_on_a_choice_are_its_answer_and_not_a_message() {
+    let mut model = opened();
+    update(
+        &mut model,
+        said(
+            1,
+            json!({"at": NOON, "kind": "ask", "id": "a4", "tool": "AskUserQuestion",
+            "does": {"kind": "question", "questions": [
+                {"question": "Which fix?", "header": "Fix", "multiSelect": false,
+                 "options": [{"label": "Small", "description": ""},
+                             {"label": "Whole", "description": ""}]},
+                {"question": "Which hosts?", "header": "Hosts", "multiSelect": true,
+                 "options": [{"label": "isis", "description": ""}]},
+            ]}}),
+        ),
+    );
+    key(&mut model, KeyCode::Char('1'));
+    key(&mut model, KeyCode::Tab);
+    typed(&mut model, "none of these");
+    assert!(drawn(&model).contains("your answer in words"));
+    // Enter keeps the words; nothing is sent to the session yet.
+    assert_eq!(key(&mut model, KeyCode::Enter).cmds, []);
+    assert!(model.input.is_empty());
+    let screen = drawn(&model);
+    assert!(screen.contains("? Which hosts? (2 of 2)"), "{screen}");
+    assert!(screen.contains("✎ none of these"), "{screen}");
+    let step = key(&mut model, KeyCode::Enter);
+    let [Cmd::Decide { allow, reply, .. }] = step.cmds.as_slice() else {
+        panic!("expected a decision, got {:?}", step.cmds);
+    };
+    assert!(*allow);
+    assert_eq!(
+        reply.answers.get("Which fix?"),
+        Some(&Answer::One("Small".to_string()))
+    );
+    assert!(!reply.answers.contains_key("Which hosts?"));
+    assert_eq!(
+        reply
+            .annotations
+            .get("Which hosts?")
+            .and_then(|noted| noted.notes.as_deref()),
+        Some("none of these")
+    );
+}
+
+#[test]
+fn a_message_sent_while_a_permission_waits_leaves_the_question_showing() {
+    let mut model = opened();
+    update(
+        &mut model,
+        said(
+            1,
+            json!({"at": NOON, "kind": "ask", "id": "a1", "tool": "Bash",
+                   "does": {"kind": "bash", "command": "ls"}}),
+        ),
+    );
+    key(&mut model, KeyCode::Tab);
+    assert!(drawn(&model).contains("a message, not an answer"));
+    typed(&mut model, "wait");
+    let step = key(&mut model, KeyCode::Enter);
+    assert!(matches!(step.cmds.as_slice(), [Cmd::Send { .. }]));
+    assert!(model.answering());
+    assert!(drawn(&model).contains("? Bash wants to run"));
+}
+
+#[test]
+fn a_table_is_drawn_in_columns_and_narrowed_to_fit() {
+    let mut model = opened();
+    let text = "Results:\n\n| | Before | After |\n|---|---|---|\n| Certain findings still diverging | 5 | 3 |\n| Refused calls now **predicted** whole | 25 | 74 |\n\nDone.";
+    update(
+        &mut model,
+        said(1, json!({"at": NOON, "kind": "text", "text": text})),
+    );
+    update(&mut model, Msg::Stream(ID.to_string(), Streamed::CaughtUp));
+    let screen = drawn(&model);
+    for line in [
+        "│                                  │ Before │ After",
+        "│──────────────────────────────────┼────────┼──────",
+        "│Certain findings still diverging  │ 5      │ 3",
+        "│Refused calls now predicted whole │ 25     │ 74",
+    ] {
+        assert!(screen.contains(line), "{line}\n{screen}");
+    }
+    // Narrower than the table, the widest column gives way and its cells wrap.
+    update(&mut model, Msg::Resized(62, 16));
+    let screen = drawn(&model);
+    assert!(
+        screen.contains("│Certain       │ 5      │ 3    │"),
+        "{screen}"
+    );
+    assert!(
+        screen.contains("│findings      │        │      │"),
+        "{screen}"
+    );
+}
+
+#[test]
+fn a_run_with_a_call_still_running_stays_open_and_shows_what_calls_returned() {
+    let mut model = opened();
+    let events = [
+        json!({"at": NOON, "kind": "tool", "id": "t1", "name": "Bash",
+               "does": {"kind": "bash", "command": "make", "description": "Build"}}),
+        json!({"at": NOON, "kind": "tool_result", "id": "t1", "ok": true, "detail": "built in 3s\nmore\n", "image": false}),
+        json!({"at": NOON, "kind": "tool", "id": "t2", "name": "Bash",
+               "does": {"kind": "bash", "command": "make test", "description": "Test"}}),
+    ];
+    for (seq, event) in events.into_iter().enumerate() {
+        update(&mut model, said(seq as u64 + 1, event));
+    }
+    let screen = drawn(&model);
+    assert!(screen.contains("✓ Bash Build"), "{screen}");
+    assert!(screen.contains("  built in 3s…"), "{screen}");
+    assert!(screen.contains("… Bash Test"), "{screen}");
+    // Returned, the run folds.
+    update(
+        &mut model,
+        said(
+            4,
+            json!({"at": NOON, "kind": "tool_result", "id": "t2", "ok": true, "detail": "", "image": false}),
+        ),
+    );
+    assert!(drawn(&model).contains("▸ 2 calls · Bash Test"));
+}

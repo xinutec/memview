@@ -196,7 +196,11 @@ fn conversation(frame: &mut Frame, area: Rect, model: &Model, talk: &Talk) {
     padded.extend(shown);
     frame.render_widget(Paragraph::new(padded), lines);
 
-    let note = if !talk.live {
+    let note = if talk.noting {
+        " your answer in words · Enter keep · Esc drop ".to_string()
+    } else if talk.typing {
+        " a message, not an answer · Esc back to the question ".to_string()
+    } else if !talk.live {
         " reading… ".to_string()
     } else if talk.asking_earlier {
         " reading earlier… ".to_string()
@@ -277,7 +281,10 @@ const KEYS: &[(&str, &str)] = &[
     ("Ctrl-T", "tool calls one by one, or folded"),
     ("y  n", "allow or refuse what a session asks"),
     ("1-9  Enter", "pick an answer, send it"),
-    ("Tab", "type a message while a question waits"),
+    (
+        "Tab",
+        "write an answer in words; on a permission, a message",
+    ),
     ("Ctrl-C", "clear what is typed; quit when empty"),
     ("q", "quit, from the list"),
 ];

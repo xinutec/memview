@@ -99,10 +99,94 @@ fn emphasised(line: &str, base: Style) -> Line<'static> {
     Line::from(spans)
 }
 
-/// The model's words: headings bold, fenced code set apart.
+/// `text` without the marks of emphasis, as a table's cell is drawn.
+fn plain(text: &str) -> String {
+    text.replace("**", "").replace('`', "")
+}
+
+/// The cells of one row of a table, when the line is one.
+fn cells(line: &str) -> Option<Vec<String>> {
+    let inner = line.trim().strip_prefix('|')?;
+    let inner = inner.strip_suffix('|').unwrap_or(inner);
+    Some(inner.split('|').map(|cell| plain(cell.trim())).collect())
+}
+
+/// Whether a row is the rule between a table's head and its body: `|---|:--|`.
+fn is_rule(row: &[String]) -> bool {
+    row.iter()
+        .all(|cell| !cell.is_empty() && cell.chars().all(|c| matches!(c, '-' | ':' | ' ')))
+}
+
+/// A table as aligned columns: each as wide as its widest cell, the widest
+/// narrowed until the row fits and its cells wrapped; the head bold over a rule.
+fn table(rows: &[Vec<String>], width: usize, out: &mut Vec<Line<'static>>) {
+    let columns = rows.iter().map(Vec::len).max().unwrap_or(0);
+    if columns == 0 {
+        return;
+    }
+    let mut widths = vec![1usize; columns];
+    for row in rows.iter().filter(|row| !is_rule(row)) {
+        for (at, cell) in row.iter().enumerate() {
+            widths[at] = widths[at].max(cell.width());
+        }
+    }
+    // Three columns between cells: a space, a bar, a space.
+    let room = width.saturating_sub(3 * (columns - 1)).max(columns);
+    while widths.iter().sum::<usize>() > room {
+        let Some(widest) = widths.iter_mut().max() else {
+            break;
+        };
+        if *widest <= 1 {
+            break;
+        }
+        *widest -= 1;
+    }
+    let ruled = rows.get(1).is_some_and(|row| is_rule(row));
+    for (at, row) in rows.iter().enumerate() {
+        if is_rule(row) {
+            let bars: Vec<String> = widths.iter().map(|wide| "─".repeat(*wide)).collect();
+            out.push(Line::styled(bars.join("─┼─"), dim()));
+            continue;
+        }
+        let wrapped: Vec<Vec<String>> = widths
+            .iter()
+            .enumerate()
+            .map(|(column, wide)| wrap(row.get(column).map_or("", String::as_str), *wide))
+            .collect();
+        let tall = wrapped.iter().map(Vec::len).max().unwrap_or(1);
+        let style = if at == 0 && ruled {
+            Style::new().add_modifier(Modifier::BOLD)
+        } else {
+            Style::new()
+        };
+        for line in 0..tall {
+            let mut spans = Vec::new();
+            for (column, wide) in widths.iter().enumerate() {
+                if column > 0 {
+                    spans.push(Span::styled(" │ ", dim()));
+                }
+                let text = wrapped[column].get(line).map_or("", String::as_str);
+                let pad = " ".repeat(wide.saturating_sub(text.width()));
+                spans.push(Span::styled(format!("{text}{pad}"), style));
+            }
+            out.push(Line::from(spans));
+        }
+    }
+}
+
+/// The model's words: headings bold, fenced code set apart, tables aligned.
 fn said(text: &str, width: usize, out: &mut Vec<Line<'static>>) {
     let mut fenced = false;
+    let mut rows: Vec<Vec<String>> = Vec::new();
     for paragraph in text.trim_end().split('\n') {
+        // Rows gather until a line that is not one, then are drawn together.
+        if !fenced && let Some(row) = cells(paragraph) {
+            rows.push(row);
+            continue;
+        }
+        if !rows.is_empty() {
+            table(&std::mem::take(&mut rows), width, out);
+        }
         if paragraph.trim_start().starts_with("```") {
             fenced = !fenced;
             continue;
@@ -127,6 +211,7 @@ fn said(text: &str, width: usize, out: &mut Vec<Line<'static>>) {
             });
         }
     }
+    table(&rows, width, out);
 }
 
 /// What the person said, behind a bar.
@@ -178,14 +263,18 @@ fn called(tool: &Tool, width: usize, out: &mut Vec<Line<'static>>) {
         ));
     }
     out.push(Line::from(spans));
-    if tool.ok == Some(false) {
-        let why = tool.detail.trim();
-        if !why.is_empty() {
-            out.push(Line::styled(
-                format!("  {}", head(why, width.saturating_sub(2))),
-                Style::new().fg(Color::Red),
-            ));
-        }
+    // The first line of what it returned, as the phone shows under a call.
+    let returned = tool.detail.trim();
+    if !returned.is_empty() {
+        let style = if tool.ok == Some(false) {
+            Style::new().fg(Color::Red)
+        } else {
+            dim()
+        };
+        out.push(Line::styled(
+            format!("  {}", head(returned, width.saturating_sub(2))),
+            style,
+        ));
     }
 }
 
@@ -250,7 +339,12 @@ pub fn laid(
                     _ => None,
                 })
                 .collect();
-            if tools.len() >= A_RUN && !expanded {
+            // A run with a call still running stays open: the newest calls
+            // are the ones being made now.
+            let running = tools
+                .iter()
+                .any(|tool| tool.ok.is_none() && !tool.unrecorded);
+            if tools.len() >= A_RUN && !expanded && !running {
                 run(&tools, width, &mut out);
             } else {
                 for tool in tools {
@@ -323,6 +417,7 @@ pub fn laid(
 pub fn card(
     tool: &Tool,
     picks: &[Vec<usize>],
+    notes: &[String],
     question: usize,
     width: usize,
 ) -> Vec<Line<'static>> {
@@ -392,13 +487,19 @@ pub fn card(
     } else {
         "1-9 pick"
     };
+    if let Some(note) = notes.get(question).filter(|note| !note.is_empty()) {
+        out.push(Line::styled(
+            format!("✎ {}", head(note, width.saturating_sub(2))),
+            Style::new().fg(Color::Cyan),
+        ));
+    }
     let other = if questions.len() > 1 {
         " · ←/→ other question"
     } else {
         ""
     };
     out.push(Line::styled(
-        format!("{many}{other} · Enter send · n refuse · Tab type instead"),
+        format!("{many}{other} · Tab write an answer · Enter send · n refuse"),
         dim(),
     ));
     out

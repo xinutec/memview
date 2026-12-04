@@ -234,8 +234,7 @@ fn decide(model: &mut Model, allow: bool, reply: Reply) -> Step {
         return Step::default();
     };
     if let Some(talk) = model.talk_mut() {
-        talk.picks.clear();
-        talk.question = 0;
+        talk.forget_answer();
     }
     then(vec![Cmd::Decide {
         session,
@@ -256,9 +255,21 @@ fn answer_key(model: &mut Model, key: KeyEvent) -> Step {
             model.focus = Focus::List;
             redraw()
         }
+        // On a choice, words are an answer to it: a note on the question. On
+        // a permission there is nothing to note, and they are a message.
         KeyCode::Tab | KeyCode::Char('i') => {
-            if let Some(talk) = model.talk_mut() {
-                talk.typing = true;
+            let held = model.talk_mut().and_then(|talk| {
+                if !choosing {
+                    talk.typing = true;
+                    return None;
+                }
+                talk.noting = true;
+                talk.notes.get(talk.question).cloned()
+            });
+            if let Some(note) = held
+                && model.input.is_empty()
+            {
+                model.input.insert_str(&note);
             }
             redraw()
         }
@@ -328,7 +339,36 @@ fn answer_key(model: &mut Model, key: KeyEvent) -> Step {
     }
 }
 
+/// Keys while a note on a question is typed: Enter keeps it and goes on to
+/// the next question, Esc drops what was typed. `None` for any other key,
+/// which edits the note as it would a message.
+fn noting_key(model: &mut Model, key: KeyEvent) -> Option<Step> {
+    if !model.talk().is_some_and(|talk| talk.noting) {
+        return None;
+    }
+    let keep = match key.code {
+        KeyCode::Enter if !key.modifiers.contains(KeyModifiers::ALT) => true,
+        KeyCode::Esc => false,
+        _ => return None,
+    };
+    let typed = model.input.take();
+    let talk = model.talk_mut()?;
+    talk.noting = false;
+    if keep {
+        let at = talk.question;
+        if talk.notes.len() <= at {
+            talk.notes.resize(at + 1, String::new());
+        }
+        talk.notes[at] = typed.trim().to_string();
+        talk.question = (at + 1).min(talk.asked().saturating_sub(1));
+    }
+    Some(redraw())
+}
+
 fn typing_key(model: &mut Model, key: KeyEvent, quit: Step) -> Step {
+    if let Some(step) = noting_key(model, key) {
+        return step;
+    }
     let control = key.modifiers.contains(KeyModifiers::CONTROL);
     let alt = key.modifiers.contains(KeyModifiers::ALT);
     let input = &mut model.input;
@@ -357,8 +397,10 @@ fn typing_key(model: &mut Model, key: KeyEvent, quit: Step) -> Step {
             }
             let text = input.take();
             let message = model.message_id();
+            // Sent while a question waits, the question is what shows again.
             if let Some(talk) = model.talk_mut() {
                 talk.up = 0;
+                talk.typing = false;
             }
             return then(vec![Cmd::Send {
                 session,

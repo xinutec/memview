@@ -5,7 +5,7 @@ use crate::lines::{card, laid};
 use crate::msg::Page;
 use crate::transcript::{Entry, Noted, Tool, Zone, fold, pending};
 use console::api::Overview;
-use console::protocol::{Answer, Event, Reply};
+use console::protocol::{Annotation, Answer, Event, Reply};
 use console::session::{Summary, Waiting};
 use ratatui::text::Line;
 use std::collections::HashMap;
@@ -106,6 +106,10 @@ pub struct Talk {
     pub picks: Vec<Vec<usize>>,
     /// Which of the questions asked together is being picked for.
     pub question: usize,
+    /// What was typed about each question, beside or in place of a pick.
+    pub notes: Vec<String>,
+    /// Typing the note on the question being picked for.
+    pub noting: bool,
     /// Typing a message while a question waits, in place of answering it.
     pub typing: bool,
 }
@@ -114,6 +118,22 @@ impl Talk {
     /// The open question to answer next.
     pub fn ask(&self) -> Option<&Tool> {
         pending(&self.entries)
+    }
+
+    /// Drop what was picked and noted: the question is answered, or another
+    /// has come.
+    pub fn forget_answer(&mut self) {
+        self.picks.clear();
+        self.notes.clear();
+        self.question = 0;
+        self.noting = false;
+    }
+
+    /// How many questions the open ask puts together.
+    pub fn asked(&self) -> usize {
+        self.ask()
+            .and_then(|tool| tool.ask.as_ref())
+            .map_or(0, |ask| ask.questions.len())
     }
 
     fn stale(&mut self) {
@@ -240,17 +260,23 @@ impl Model {
     /// Whether the keys answer a question, as opposed to typing.
     pub fn answering(&self) -> bool {
         self.talk()
-            .is_some_and(|talk| !talk.typing && talk.ask().is_some())
+            .is_some_and(|talk| !talk.typing && !talk.noting && talk.ask().is_some())
     }
 
     /// What is under the conversation: the question to answer, else nothing,
     /// and the input box draws itself.
     pub fn card(&self) -> Option<Vec<Line<'static>>> {
         let talk = self.talk()?;
-        if talk.typing {
+        if talk.typing || talk.noting {
             return None;
         }
-        let mut lines = card(talk.ask()?, &talk.picks, talk.question, self.talk_width());
+        let mut lines = card(
+            talk.ask()?,
+            &talk.picks,
+            &talk.notes,
+            talk.question,
+            self.talk_width(),
+        );
         lines.truncate(BOTTOM_MOST);
         Some(lines)
     }
@@ -316,14 +342,14 @@ impl Model {
                     Event::Joined { from, .. } if !talk.live => talk.from = *from,
                     Event::Messages { messages, .. } => talk.waiting = messages.clone(),
                     Event::Answered { .. } | Event::Ask { .. } => {
-                        talk.picks.clear();
-                        talk.question = 0;
+                        talk.forget_answer();
                     }
                     _ => {}
                 }
                 fold(&mut talk.entries, *timed, zone);
                 if talk.ask().is_none() {
                     talk.typing = false;
+                    talk.noting = false;
                 }
                 talk.stale();
             }
@@ -380,13 +406,20 @@ impl Model {
             .to_string()
     }
 
-    /// The answer the picks so far make. A question with nothing picked is
-    /// left out of it, as the phone leaves it out.
+    /// The answer the picks and notes so far make. A question with nothing
+    /// picked is left out of the answers, as the phone leaves it out; one with
+    /// a note and no pick the session still counts as answered.
     pub fn answer(&self) -> Option<Reply> {
         let talk = self.talk()?;
         let ask = talk.ask()?.ask.as_ref()?;
         let mut reply = Reply::default();
         for (at, question) in ask.questions.iter().enumerate() {
+            if let Some(note) = talk.notes.get(at).filter(|note| !note.is_empty()) {
+                let notes = Some(note.clone());
+                reply
+                    .annotations
+                    .insert(question.question.clone(), Annotation { notes });
+            }
             let Some(picked) = talk.picks.get(at).filter(|picked| !picked.is_empty()) else {
                 continue;
             };
