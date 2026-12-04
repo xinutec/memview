@@ -1,7 +1,10 @@
 //! Asking the runner, over its desk socket.
 
-use anyhow::{Context, Result};
+use crate::msg::{Msg, Page, Streamed};
+use anyhow::{Context, Result, bail};
 use console::api::Overview;
+use console::protocol::{Reply, Timed};
+use tokio::sync::mpsc;
 
 /// The client every request is made with.
 pub fn http() -> reqwest::Client {
@@ -10,15 +13,154 @@ pub fn http() -> reqwest::Client {
     reqwest::Client::new()
 }
 
+/// A reply's body, or the runner's own words for why not.
+async fn answered(reply: reqwest::Response) -> Result<reqwest::Response> {
+    if reply.status().is_success() {
+        return Ok(reply);
+    }
+    let status = reply.status();
+    let said = reply.text().await.unwrap_or_default();
+    bail!("{status}: {}", said.trim())
+}
+
 /// The runner's sessions and everything else its front page draws.
 pub async fn overview(http: &reqwest::Client, desk: &str) -> Result<Overview> {
     let url = format!("http://{desk}/api/state");
-    http.get(&url)
+    let reply = http
+        .get(&url)
         .send()
         .await
-        .with_context(|| format!("asking the console at {url}"))?
-        .error_for_status()?
+        .with_context(|| format!("asking the console at {url}"))?;
+    answered(reply)
+        .await?
         .json::<Overview>()
         .await
         .context("reading the session list")
+}
+
+/// The page of a conversation before a byte offset.
+pub async fn earlier(
+    http: &reqwest::Client,
+    desk: &str,
+    session: &str,
+    before: u64,
+) -> Result<Page> {
+    let url = format!("http://{desk}/api/sessions/{session}/earlier?before={before}");
+    let reply = http.get(&url).send().await.context("asking for earlier")?;
+    answered(reply)
+        .await?
+        .json::<Page>()
+        .await
+        .context("reading the earlier page")
+}
+
+/// Say `text` to a session, as the message `message`.
+pub async fn send(
+    http: &reqwest::Client,
+    desk: &str,
+    session: &str,
+    text: &str,
+    message: &str,
+) -> Result<()> {
+    let url = format!("http://{desk}/api/sessions/{session}/input");
+    let body = serde_json::json!({ "text": text, "id": message });
+    let reply = http
+        .post(&url)
+        .json(&body)
+        .send()
+        .await
+        .context("sending")?;
+    answered(reply).await.map(|_| ())
+}
+
+/// Answer the question `ask` a session is blocked on.
+pub async fn decide(
+    http: &reqwest::Client,
+    desk: &str,
+    session: &str,
+    ask: &str,
+    allow: bool,
+    reply: &Reply,
+) -> Result<()> {
+    let url = format!("http://{desk}/api/sessions/{session}/decide");
+    // The reply's fields sit beside the decision's, as the runner reads them.
+    let mut body = serde_json::to_value(reply).context("writing the answer")?;
+    body["id"] = ask.into();
+    body["allow"] = allow.into();
+    let reply = http
+        .post(&url)
+        .json(&body)
+        .send()
+        .await
+        .context("answering")?;
+    answered(reply).await.map(|_| ())
+}
+
+/// The whole events in `buffer`, taken out of it: what a stream said so far.
+/// An event is its lines up to a blank one; a part of one stays for more.
+pub fn frames(buffer: &mut Vec<u8>) -> Vec<Streamed> {
+    let mut out = Vec::new();
+    while let Some(end) = buffer.windows(2).position(|pair| pair == b"\n\n") {
+        let frame: Vec<u8> = buffer.drain(..end + 2).collect();
+        let frame = String::from_utf8_lossy(&frame);
+        let (mut name, mut seq, mut data) = (None, None, Vec::new());
+        for line in frame.lines() {
+            if let Some(value) = line.strip_prefix("event:") {
+                name = Some(value.trim().to_string());
+            } else if let Some(value) = line.strip_prefix("id:") {
+                seq = value.trim().parse::<u64>().ok();
+            } else if let Some(value) = line.strip_prefix("data:") {
+                data.push(value.strip_prefix(' ').unwrap_or(value).to_string());
+            }
+        }
+        match name.as_deref() {
+            Some("reset") => out.push(Streamed::Reset),
+            Some("caught-up") => out.push(Streamed::CaughtUp),
+            // A comment keeping the connection open carries no data.
+            _ if data.is_empty() => {}
+            _ => match serde_json::from_str::<Timed>(&data.join("\n")) {
+                Ok(timed) => out.push(Streamed::Event {
+                    seq,
+                    timed: Box::new(timed),
+                }),
+                Err(why) => out.push(Streamed::Closed(format!("an event did not read: {why}"))),
+            },
+        }
+    }
+    out
+}
+
+/// Follow a session's events until the stream ends, telling the loop each.
+pub async fn follow(
+    http: reqwest::Client,
+    desk: String,
+    session: String,
+    after: Option<u64>,
+    tell: mpsc::Sender<Msg>,
+) {
+    let ended = async {
+        let mut url = format!("http://{desk}/api/sessions/{session}/events");
+        if let Some(after) = after {
+            url.push_str(&format!("?after={after}"));
+        }
+        let reply = http.get(&url).send().await.context("opening the stream")?;
+        let mut reply = answered(reply).await?;
+        let mut buffer = Vec::new();
+        while let Some(chunk) = reply.chunk().await.context("reading the stream")? {
+            buffer.extend_from_slice(&chunk);
+            for said in frames(&mut buffer) {
+                if tell.send(Msg::Stream(session.clone(), said)).await.is_err() {
+                    return Ok(());
+                }
+            }
+        }
+        bail!("the console closed it")
+    };
+    let outcome: Result<()> = ended.await;
+    if let Err(why) = outcome {
+        // The loop has gone when this fails, and nobody is left to tell.
+        let _gone = tell
+            .send(Msg::Stream(session, Streamed::Closed(format!("{why:#}"))))
+            .await;
+    }
 }

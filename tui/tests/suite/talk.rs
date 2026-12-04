@@ -1,0 +1,546 @@
+//! One conversation: what the stream says folded and drawn, a message typed
+//! and sent, a question answered, and reading back.
+
+use chrono::FixedOffset;
+use console::api::Overview;
+use console::protocol::{Answer, Timed};
+use console_tui::client::frames;
+use console_tui::lines::wrap;
+use console_tui::model::{Focus, Model};
+use console_tui::msg::{Cmd, Msg, Page, Step, Streamed};
+use console_tui::transcript::{Entry, Zone, fold};
+use console_tui::update::update;
+use console_tui::view::draw;
+use ratatui::Terminal;
+use ratatui::backend::TestBackend;
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use serde_json::{Value, json};
+
+// dev-lint: allow-comment-history the date is the value: tests draw this moment
+/// 2026-12-04 12:00:00 UTC, in epoch milliseconds.
+const NOON: i64 = 1_796_385_600_000;
+const ID: &str = "memview-0000-0000";
+
+fn utc() -> Zone {
+    Zone::Fixed(FixedOffset::east_opt(0).expect("an offset"))
+}
+
+fn timed(event: Value) -> Timed {
+    serde_json::from_value(event).expect("reads as the runner's own type")
+}
+
+fn said(seq: u64, event: Value) -> Msg {
+    Msg::Stream(
+        ID.to_string(),
+        Streamed::Event {
+            seq: Some(seq),
+            timed: Box::new(timed(event)),
+        },
+    )
+}
+
+/// A model with one session listed and its conversation open, on a 90x16
+/// screen.
+fn opened() -> Model {
+    let overview: Overview = serde_json::from_value(json!({
+        "dirs": [], "repos": [], "gists": {}, "drafts": {}, "unreached": [],
+        "tasks": {"sessions": {}, "elsewhere": []},
+        "sessions": [{
+            "id": ID, "taken": 1, "dir": "/Users/me/Code/memview", "started": 1_796_000_000,
+            "touched": NOON, "alive": true, "working": false, "interactions": 3,
+            "cost_usd": 0.5, "name": "memview", "waiting": 0, "unread": 0,
+        }],
+    }))
+    .expect("reads");
+    let mut model = Model::new(utc(), 7);
+    update(&mut model, Msg::Resized(90, 16));
+    update(&mut model, Msg::Tick(NOON as u64));
+    update(&mut model, Msg::Listed(Ok(Box::new(overview))));
+    let step = key(&mut model, KeyCode::Enter);
+    assert_eq!(
+        step.cmds,
+        [Cmd::Open {
+            session: ID.to_string(),
+            after: None
+        }]
+    );
+    update(&mut model, Msg::Stream(ID.to_string(), Streamed::Reset));
+    model
+}
+
+/// A short exchange: a prompt, an answer in two deltas, two calls, a turn.
+fn exchange(model: &mut Model) {
+    let events = [
+        json!({"at": NOON, "kind": "prompt", "text": "Is the build **green**?"}),
+        json!({"at": NOON + 1000, "kind": "text", "text": "Looking at `gate.log` "}),
+        json!({"at": NOON + 1000, "kind": "text", "text": "now."}),
+        json!({"at": NOON + 2000, "kind": "tool", "id": "t1", "name": "Bash",
+               "does": {"kind": "bash", "command": "tail gate.log", "description": "Read the gate's log"}}),
+        json!({"at": NOON + 3000, "kind": "tool_result", "id": "t1", "ok": true, "detail": "ok\n", "image": false}),
+        json!({"at": NOON + 4000, "kind": "tool", "id": "t2", "name": "Bash",
+               "does": {"kind": "bash", "command": "false"}}),
+        json!({"at": NOON + 5000, "kind": "tool_result", "id": "t2", "ok": false, "detail": "exit 1\n", "image": false}),
+        json!({"at": NOON + 6000, "kind": "text", "text": "It is green."}),
+        json!({"at": NOON + 7000, "kind": "turn", "cost_usd": 0.1, "turns": 3, "duration_ms": 7000}),
+    ];
+    for (seq, event) in events.into_iter().enumerate() {
+        update(model, said(seq as u64 + 1, event));
+    }
+    update(model, Msg::Stream(ID.to_string(), Streamed::CaughtUp));
+}
+
+fn key(model: &mut Model, code: KeyCode) -> Step {
+    update(model, Msg::Key(KeyEvent::new(code, KeyModifiers::NONE)))
+}
+
+fn typed(model: &mut Model, text: &str) {
+    for c in text.chars() {
+        key(model, KeyCode::Char(c));
+    }
+}
+
+/// The screen as text, a line a row, trailing spaces dropped.
+fn drawn(model: &Model) -> String {
+    let (width, height) = model.size;
+    let mut terminal = Terminal::new(TestBackend::new(width, height)).expect("a terminal");
+    terminal.draw(|frame| draw(frame, model)).expect("draws");
+    let buffer = terminal.backend().buffer();
+    (0..height)
+        .map(|y| {
+            let line: String = (0..width).map(|x| buffer[(x, y)].symbol()).collect();
+            line.trim_end().to_string()
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[test]
+fn deltas_run_together_and_a_result_finds_its_call() {
+    let mut model = opened();
+    exchange(&mut model);
+    let talk = model.talk().expect("open");
+    let texts: Vec<&str> = talk
+        .entries
+        .iter()
+        .filter_map(|entry| match entry {
+            Entry::Said { text, .. } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(texts, ["Looking at `gate.log` now.", "It is green."]);
+    let calls: Vec<(String, Option<bool>)> = talk
+        .entries
+        .iter()
+        .filter_map(|entry| match entry {
+            Entry::Tool(tool) => Some((tool.text.clone(), tool.ok)),
+            _ => None,
+        })
+        .collect();
+    // The first by what it is for, the second by its command, having none.
+    assert_eq!(
+        calls,
+        [
+            ("Read the gate's log".to_string(), Some(true)),
+            ("false".to_string(), Some(false))
+        ]
+    );
+    assert_eq!(talk.seen, Some(9));
+    assert!(talk.live);
+}
+
+#[test]
+fn a_conversation_is_drawn_with_its_calls_folded() {
+    let mut model = opened();
+    exchange(&mut model);
+    let expected = "\
+┌ sessions ──────────────────┐┌ memview · idle ──────────────────────────────────────────┐
+│○ memview                 0s││─────────────────────── Fri 4 Dec ─────────────────────── │
+│                            ││                                                          │
+│                            ││▌ Is the build **green**?                                 │
+│                            ││  12:00                                                   │
+│                            ││                                                          │
+│                            ││Looking at gate.log now.                                  │
+│                            ││                                                          │
+│                            ││▸ 2 calls · 1 failed · Bash false                         │
+│                            ││                                                          │
+│                            ││It is green.                                              │
+│                            ││                                                          │
+│                            ││12:00 · 3 requests · 7.0s                                 │
+│                            ││──────────────────────────────────────────────────────────│
+│                            ││>                                                         │
+└────────────────────────────┘└──────────────────────────────────────────────────────────┘
+ 1 session · Enter send · PgUp/PgDn scroll · Esc list · F1 keys";
+    // One line more than fits, so the screen is a line taller here.
+    update(&mut model, Msg::Resized(90, 17));
+    assert_eq!(drawn(&model), expected);
+    // Call by call, on Ctrl-T.
+    update(
+        &mut model,
+        Msg::Key(KeyEvent::new(KeyCode::Char('t'), KeyModifiers::CONTROL)),
+    );
+    let screen = drawn(&model);
+    assert!(screen.contains("✓ Bash Read the gate's log"), "{screen}");
+    assert!(screen.contains("✗ Bash false"), "{screen}");
+    assert!(screen.contains("  exit 1"), "{screen}");
+}
+
+#[test]
+fn what_is_typed_is_sent_under_an_id_of_its_own_and_comes_back_when_it_fails() {
+    let mut model = opened();
+    exchange(&mut model);
+    typed(&mut model, "ship it");
+    assert!(drawn(&model).contains("│> ship it"));
+    let step = key(&mut model, KeyCode::Enter);
+    let [
+        Cmd::Send {
+            session,
+            text,
+            message,
+        },
+    ] = step.cmds.as_slice()
+    else {
+        panic!("expected a send, got {:?}", step.cmds);
+    };
+    assert_eq!((session.as_str(), text.as_str()), (ID, "ship it"));
+    assert_eq!(message.len(), 36, "a uuid: {message}");
+    assert!(model.input.is_empty());
+    // Nothing typed sends nothing.
+    assert_eq!(key(&mut model, KeyCode::Enter).cmds, []);
+    // A second message has another id.
+    typed(&mut model, "again");
+    let again = key(&mut model, KeyCode::Enter);
+    assert!(
+        matches!(again.cmds.as_slice(), [Cmd::Send { message: other, .. }] if other != message)
+    );
+    // Refused, the words go back in the box and the last line says why.
+    update(
+        &mut model,
+        Msg::Sent {
+            text: "again".to_string(),
+            outcome: Err("409 Conflict: not running".to_string()),
+        },
+    );
+    assert_eq!(model.input.text, "again");
+    assert!(drawn(&model).ends_with(" not sent: 409 Conflict: not running"));
+}
+
+#[test]
+fn a_permission_is_allowed_with_y_and_refused_with_n() {
+    for (pressed, allow) in [('y', true), ('n', false)] {
+        let mut model = opened();
+        exchange(&mut model);
+        update(
+            &mut model,
+            said(
+                10,
+                json!({"at": NOON + 8000, "kind": "tool", "id": "t3", "name": "Bash",
+                       "does": {"kind": "bash", "command": "rm -rf target", "description": "Clear the build"}}),
+            ),
+        );
+        update(
+            &mut model,
+            said(
+                11,
+                json!({"at": NOON + 8000, "kind": "ask", "id": "a1", "call": "t3", "tool": "Bash",
+                       "does": {"kind": "bash", "command": "rm -rf target", "description": "Clear the build"}}),
+            ),
+        );
+        let screen = drawn(&model);
+        assert!(screen.contains("? Bash wants to run"), "{screen}");
+        // The command itself, not what the session says it is for.
+        assert!(screen.contains("  rm -rf target"), "{screen}");
+        // A letter answers; it is not typed.
+        let step = key(&mut model, KeyCode::Char(pressed));
+        assert!(model.input.is_empty());
+        let [
+            Cmd::Decide {
+                ask,
+                allow: allowed,
+                reply,
+                ..
+            },
+        ] = step.cmds.as_slice()
+        else {
+            panic!("expected a decision, got {:?}", step.cmds);
+        };
+        assert_eq!((ask.as_str(), *allowed), ("a1", allow));
+        assert!(reply.answers.is_empty());
+        // Answered, the box is for typing again.
+        update(
+            &mut model,
+            said(
+                12,
+                json!({"kind": "answered", "id": "a1", "allowed": allow}),
+            ),
+        );
+        assert!(!model.answering());
+    }
+}
+
+#[test]
+fn a_message_can_be_typed_while_a_question_waits() {
+    let mut model = opened();
+    update(
+        &mut model,
+        said(
+            1,
+            json!({"at": NOON, "kind": "ask", "id": "a1", "tool": "Bash",
+                   "does": {"kind": "bash", "command": "ls"}}),
+        ),
+    );
+    assert!(model.answering());
+    key(&mut model, KeyCode::Tab);
+    typed(&mut model, "yes but");
+    assert_eq!(model.input.text, "yes but");
+    // Esc goes back to the question, and again to the list.
+    key(&mut model, KeyCode::Esc);
+    assert!(model.answering());
+    key(&mut model, KeyCode::Esc);
+    assert_eq!(model.focus, Focus::List);
+}
+
+#[test]
+fn choices_are_picked_by_number_and_sent_with_enter() {
+    let mut model = opened();
+    update(
+        &mut model,
+        said(
+            1,
+            json!({"at": NOON, "kind": "ask", "id": "a2", "tool": "AskUserQuestion",
+            "does": {"kind": "question", "questions": [
+                {"question": "Which fix?", "header": "Fix", "multiSelect": false,
+                 "options": [{"label": "Small", "description": "one line"},
+                             {"label": "Whole", "description": "the rewrite"}]},
+                {"question": "Which hosts?", "header": "Hosts", "multiSelect": true,
+                 "options": [{"label": "isis", "description": ""},
+                             {"label": "amun", "description": ""},
+                             {"label": "odin", "description": ""}]},
+            ]}}),
+        ),
+    );
+    let screen = drawn(&model);
+    assert!(screen.contains("? Which fix? (1 of 2)"), "{screen}");
+    assert!(screen.contains("○ 2 Whole — the rewrite"), "{screen}");
+    key(&mut model, KeyCode::Char('2'));
+    // The first answered, the second is asked.
+    assert!(drawn(&model).contains("? Which hosts? (2 of 2)"));
+    key(&mut model, KeyCode::Char('1'));
+    key(&mut model, KeyCode::Char('3'));
+    let step = key(&mut model, KeyCode::Enter);
+    let [
+        Cmd::Decide {
+            ask, allow, reply, ..
+        },
+    ] = step.cmds.as_slice()
+    else {
+        panic!("expected a decision, got {:?}", step.cmds);
+    };
+    assert_eq!((ask.as_str(), *allow), ("a2", true));
+    assert_eq!(
+        reply.answers.get("Which fix?"),
+        Some(&Answer::One("Whole".to_string()))
+    );
+    assert_eq!(
+        reply.answers.get("Which hosts?"),
+        Some(&Answer::Many(vec!["isis".to_string(), "odin".to_string()]))
+    );
+}
+
+#[test]
+fn scrolling_to_the_top_reads_the_page_before_and_puts_it_above() {
+    let mut model = opened();
+    update(
+        &mut model,
+        said(1, json!({"kind": "joined", "earlier": 40, "from": 5000})),
+    );
+    for n in 0..30 {
+        update(
+            &mut model,
+            said(
+                n + 2,
+                json!({"at": NOON, "kind": "prompt", "text": format!("message {n}")}),
+            ),
+        );
+    }
+    update(&mut model, Msg::Stream(ID.to_string(), Streamed::CaughtUp));
+    // Page up until the top: then, and once, the page before is asked for.
+    let mut asked = Vec::new();
+    for _ in 0..40 {
+        asked.extend(key(&mut model, KeyCode::PageUp).cmds);
+    }
+    assert_eq!(
+        asked,
+        [Cmd::Earlier {
+            session: ID.to_string(),
+            before: 5000
+        }]
+    );
+    let held = model.talk().expect("open").entries.len();
+    let page = Page {
+        events: vec![timed(
+            json!({"at": NOON - 60_000, "kind": "prompt", "text": "an older message"}),
+        )],
+        from: 0,
+    };
+    update(&mut model, Msg::Earlier(ID.to_string(), Ok(page)));
+    let talk = model.talk().expect("open");
+    // The same day: one divider, the older message under it, then what was held.
+    assert_eq!(talk.entries.len(), held + 1);
+    assert!(matches!(&talk.entries[1], Entry::Asked { text, .. } if text == "an older message"));
+    assert_eq!(talk.from, 0);
+    // At the start of the conversation there is nothing before to ask for.
+    for _ in 0..40 {
+        assert_eq!(key(&mut model, KeyCode::PageUp).cmds, []);
+    }
+}
+
+#[test]
+fn a_stream_that_ended_is_followed_again_from_where_it_had_got_to() {
+    let mut model = opened();
+    exchange(&mut model);
+    update(
+        &mut model,
+        Msg::Stream(
+            ID.to_string(),
+            Streamed::Closed("the console closed it".to_string()),
+        ),
+    );
+    assert!(drawn(&model).ends_with(" the stream ended: the console closed it"));
+    let step = update(&mut model, Msg::Tick(NOON as u64 + 2000));
+    assert_eq!(
+        step.cmds,
+        [
+            Cmd::List,
+            Cmd::Open {
+                session: ID.to_string(),
+                after: Some(9)
+            }
+        ]
+    );
+    // And not asked for twice.
+    assert_eq!(
+        update(&mut model, Msg::Tick(NOON as u64 + 4000)).cmds,
+        [Cmd::List]
+    );
+}
+
+#[test]
+fn a_new_day_gets_a_divider_in_the_readers_zone() {
+    let mut entries = Vec::new();
+    // 23:30 and 00:30 UTC: one day in UTC-1, two in UTC.
+    let late = NOON + 11 * 3_600_000 + 1_800_000;
+    for at in [late, late + 3_600_000] {
+        let event = timed(json!({"at": at, "kind": "prompt", "text": "hello"}));
+        fold(&mut entries, event, utc());
+    }
+    let days = |entries: &[Entry]| {
+        entries
+            .iter()
+            .filter(|entry| matches!(entry, Entry::Note { text, .. } if text.contains("Dec")))
+            .count()
+    };
+    assert_eq!(days(&entries), 2);
+    let mut west = Vec::new();
+    let zone = Zone::Fixed(FixedOffset::west_opt(3600).expect("an offset"));
+    for at in [late, late + 3_600_000] {
+        fold(
+            &mut west,
+            timed(json!({"at": at, "kind": "prompt", "text": "hello"})),
+            zone,
+        );
+    }
+    assert_eq!(days(&west), 1);
+}
+
+#[test]
+fn a_stream_is_read_event_by_event_however_it_is_cut() {
+    let whole = "event: reset\ndata: this stream starts again\n\n\
+                 id: 7\ndata: {\"at\":1,\"kind\":\"text\",\"text\":\"hé\"}\n\n\
+                 : keep-alive\n\n\
+                 event: caught-up\ndata: now\n\n";
+    // Cut at every byte, a character's middle included.
+    for cut in 0..whole.len() {
+        let mut buffer = whole.as_bytes()[..cut].to_vec();
+        let mut read = frames(&mut buffer);
+        buffer.extend_from_slice(&whole.as_bytes()[cut..]);
+        read.extend(frames(&mut buffer));
+        assert!(buffer.is_empty(), "cut at {cut}");
+        assert!(
+            matches!(
+                read.as_slice(),
+                [
+                    Streamed::Reset,
+                    Streamed::Event { seq: Some(7), .. },
+                    Streamed::CaughtUp
+                ]
+            ),
+            "cut at {cut}: {read:?}"
+        );
+    }
+}
+
+#[test]
+fn text_wraps_at_spaces_and_cuts_a_word_longer_than_the_line() {
+    assert_eq!(wrap("one two three", 7), ["one two", "three"]);
+    assert_eq!(wrap("abcdefghij kl", 4), ["abcd", "efgh", "ij", "kl"]);
+    assert_eq!(wrap("a\n\nb", 9), ["a", "", "b"]);
+}
+
+#[test]
+fn an_answer_settles_the_question_it_names_and_no_other() {
+    let mut model = opened();
+    for (seq, ask) in [(1, "a1"), (2, "a2")] {
+        update(
+            &mut model,
+            said(
+                seq,
+                json!({"at": NOON, "kind": "ask", "id": ask, "tool": "Bash",
+                       "does": {"kind": "bash", "command": format!("run {ask}")}}),
+            ),
+        );
+    }
+    update(
+        &mut model,
+        said(3, json!({"kind": "answered", "id": "a2", "allowed": true})),
+    );
+    // The first is still the one to answer.
+    let waiting = model.talk().and_then(|talk| talk.ask()).expect("one waits");
+    assert_eq!(waiting.ask.as_ref().map(|ask| ask.id.as_str()), Some("a1"));
+}
+
+#[test]
+fn a_question_may_be_left_without_an_answer_and_gone_back_to() {
+    let mut model = opened();
+    update(
+        &mut model,
+        said(
+            1,
+            json!({"at": NOON, "kind": "ask", "id": "a3", "tool": "AskUserQuestion",
+            "does": {"kind": "question", "questions": [
+                {"question": "Which fix?", "header": "Fix", "multiSelect": false,
+                 "options": [{"label": "Small", "description": ""},
+                             {"label": "Whole", "description": ""}]},
+                {"question": "Which hosts?", "header": "Hosts", "multiSelect": true,
+                 "options": [{"label": "isis", "description": ""}]},
+            ]}}),
+        ),
+    );
+    key(&mut model, KeyCode::Char('1'));
+    // On the second, a pick taken back and the first gone back to and changed.
+    key(&mut model, KeyCode::Char('1'));
+    key(&mut model, KeyCode::Char('1'));
+    key(&mut model, KeyCode::Left);
+    assert!(drawn(&model).contains("? Which fix? (1 of 2)"));
+    key(&mut model, KeyCode::Char('2'));
+    let step = key(&mut model, KeyCode::Enter);
+    let [Cmd::Decide { allow, reply, .. }] = step.cmds.as_slice() else {
+        panic!("expected a decision, got {:?}", step.cmds);
+    };
+    assert!(*allow);
+    // The second question has no answer, and is not in the reply.
+    assert_eq!(reply.answers.len(), 1);
+    assert_eq!(
+        reply.answers.get("Which fix?"),
+        Some(&Answer::One("Whole".to_string()))
+    );
+}

@@ -114,7 +114,7 @@ fn the_list_and_the_session_under_the_cursor_are_drawn() {
 │                            ││                                      │
 │                            ││Let's hide the empty five hours       │
 └────────────────────────────┘└──────────────────────────────────────┘
- 5 sessions · 1 working · 1 asking · j/k move · q quit";
+ 5 sessions · 1 working · 1 asking · Enter open · ? keys · q quit";
     assert_eq!(drawn(&listed(), 70, 10), expected);
 }
 

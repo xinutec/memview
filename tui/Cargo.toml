@@ -24,9 +24,15 @@ reqwest = { version = "0.13", default-features = false, features = ["json"] }
 # one is installed, although this client only ever speaks plain HTTP to loopback.
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 anyhow = "1"
-
-[dev-dependencies]
+serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# A message's own id, which the CLI takes only as a uuid.
+uuid = "1"
+# Epoch milliseconds as the wall clock where the terminal is: the day a line
+# was said on. Already in the tree.
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+# How many columns a string takes. Already in the tree, under ratatui.
+unicode-width = "0.2"
 
 [lints]
 workspace = true

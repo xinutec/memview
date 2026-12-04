@@ -2,3 +2,4 @@
 //! `tests/suite/main.rs` for why.
 
 mod list;
+mod talk;

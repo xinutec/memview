@@ -712,12 +712,16 @@ name = "console-tui"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "chrono",
  "console",
  "ratatui",
  "reqwest",
  "rustls",
+ "serde",
  "serde_json",
  "tokio",
+ "unicode-width",
+ "uuid",
 ]
 
 [[package]]
