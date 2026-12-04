@@ -232,6 +232,7 @@ fn a_long_name_is_cut_and_a_long_list_scrolls_to_the_cursor() {
         })
         .collect();
     let mut model = Model::default();
+    update(&mut model, Msg::Resized(70, 6));
     update(&mut model, Msg::Tick(NOW));
     update(&mut model, Msg::Listed(Ok(overview(sessions))));
     key(&mut model, KeyCode::End);
@@ -506,4 +507,68 @@ fn ctrl_n_goes_into_the_next_conversation_and_puts_a_search_away() {
     assert!(model.filter.is_empty());
     update(&mut model, ctrl('p'));
     assert_eq!(model.open.as_deref(), Some("memview-0000-0000"));
+}
+
+/// The names the list shows, top to bottom, the cursor's marked with `>`.
+fn on_screen(model: &Model) -> Vec<String> {
+    let (width, height) = model.size;
+    drawn(model, width, height)
+        .lines()
+        .skip(1)
+        .take(model.list_height())
+        .map(|line| {
+            let name: String = line.chars().skip(3).take(4).collect();
+            let at = model.cursor().map(|at| model.rows[at].title());
+            if at.as_deref() == Some(name.as_str()) {
+                format!(">{name}")
+            } else {
+                name
+            }
+        })
+        .collect()
+}
+
+#[test]
+fn page_up_and_down_move_the_cursor_a_page_and_the_list_keeps_its_place() {
+    let sessions = (0..12)
+        .map(|n| session(&format!("s-{n:02}"), n * 60, json!({})))
+        .collect();
+    let mut model = Model::default();
+    update(&mut model, Msg::Resized(70, 8));
+    update(&mut model, Msg::Tick(NOW));
+    update(&mut model, Msg::Listed(Ok(overview(sessions))));
+    // Five rows of list: a page down goes to the last line on screen...
+    assert_eq!(model.list_height(), 5);
+    assert_eq!(
+        key(&mut model, KeyCode::PageDown).cmds,
+        [Cmd::Rest { moved: 1 }]
+    );
+    assert_eq!(on_screen(&model), ["s-00", "s-01", "s-02", "s-03", ">s-04"]);
+    // ...and the next shows a page on, the line it left on top.
+    key(&mut model, KeyCode::PageDown);
+    assert_eq!(on_screen(&model), ["s-04", "s-05", "s-06", "s-07", ">s-08"]);
+    // Up by a line, the list stays where it is.
+    key(&mut model, KeyCode::Up);
+    assert_eq!(on_screen(&model), ["s-04", "s-05", "s-06", ">s-07", "s-08"]);
+    // A page up goes to the top of the screen, and the next a page further.
+    key(&mut model, KeyCode::PageUp);
+    assert_eq!(on_screen(&model), [">s-03", "s-04", "s-05", "s-06", "s-07"]);
+    key(&mut model, KeyCode::PageUp);
+    assert_eq!(on_screen(&model), [">s-00", "s-01", "s-02", "s-03", "s-04"]);
+    // At either end a page stops there, and once there asks for nothing.
+    assert_eq!(key(&mut model, KeyCode::PageUp), Step::default());
+    key(&mut model, KeyCode::PageDown);
+    key(&mut model, KeyCode::PageDown);
+    key(&mut model, KeyCode::PageDown);
+    assert_eq!(on_screen(&model), ["s-07", "s-08", "s-09", "s-10", ">s-11"]);
+    assert_eq!(key(&mut model, KeyCode::PageDown), Step::default());
+}
+
+#[test]
+fn a_list_shorter_than_a_page_pages_to_its_ends() {
+    let mut model = listed();
+    key(&mut model, KeyCode::PageDown);
+    assert_eq!(model.cursor(), Some(4));
+    key(&mut model, KeyCode::PageUp);
+    assert_eq!(model.cursor(), Some(0));
 }

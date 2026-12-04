@@ -119,14 +119,11 @@ fn sessions(frame: &mut Frame, area: Rect, model: &Model) {
     };
     let shown = model.listed();
     let cursor = model.cursor();
-    // Scrolled so the cursor's line is on screen.
-    let height = inner.height as usize;
-    let top = cursor.map_or(0, |at| at.saturating_sub(height.saturating_sub(1)));
     let lines: Vec<Line> = shown
         .iter()
         .enumerate()
-        .skip(top)
-        .take(height)
+        .skip(model.top())
+        .take(inner.height as usize)
         .map(|(at, row)| {
             let under_cursor = cursor == Some(at);
             listed(row, model, inner.width as usize, under_cursor)
@@ -407,7 +404,10 @@ const KEYS: &[(&str, &str)] = &[
     ("Ctrl-N  Ctrl-P", "the next, the previous conversation"),
     ("Enter", "send what is typed"),
     ("Alt-Enter  Ctrl-J", "a new line in the message"),
-    ("PgUp  PgDn", "scroll; at the top, read earlier"),
+    (
+        "PgUp  PgDn",
+        "a page; at a conversation's top, read earlier",
+    ),
     (
         "Ctrl-T",
         "each command a session ran, or runs of them folded",

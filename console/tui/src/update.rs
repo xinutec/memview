@@ -205,6 +205,7 @@ fn key_pressed(model: &mut Model, key: KeyEvent) -> Step {
             model.help = true;
             redraw()
         }
+        KeyCode::PageUp | KeyCode::PageDown if model.focus == Focus::List => list_key(model, key),
         KeyCode::PageUp => scroll(model, page),
         KeyCode::PageDown => scroll(model, -page),
         KeyCode::Char('t') if control => {
@@ -239,10 +240,14 @@ fn list_key(model: &mut Model, key: KeyEvent) -> Step {
         then(vec![Cmd::Rest { moved: model.moved }])
     };
     let control = key.modifiers.contains(KeyModifiers::CONTROL);
+    let page = isize::try_from(model.list_height().saturating_sub(1).max(1)).unwrap_or(1);
     match key.code {
         KeyCode::Char('c') if control => quit(),
         KeyCode::Down => moved(model, 1),
         KeyCode::Up => moved(model, -1),
+        // A page keeps the line it leaves on screen.
+        KeyCode::PageUp => moved(model, -page),
+        KeyCode::PageDown => moved(model, page),
         KeyCode::Home => moved(model, isize::MIN),
         KeyCode::End => moved(model, isize::MAX),
         KeyCode::Enter | KeyCode::Right | KeyCode::Tab => open(model),

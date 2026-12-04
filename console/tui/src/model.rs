@@ -5,6 +5,7 @@ use crate::input::Input;
 use crate::lines::{card, laid};
 use crate::msg::Page;
 use crate::transcript::{Entry, Noted, Tool, Zone, fold, pending};
+use crate::usage::bars;
 use console::api::Overview;
 use console::protocol::{Annotation, Answer, Commands, Event, Reply};
 use console::session::{Summary, Waiting};
@@ -244,6 +245,9 @@ pub struct Model {
     pub moved: u64,
     /// Which of the rows offered for what is typed the cursor is on.
     pub offered: usize,
+    /// The first row the list shows: kept, so that moving up a long list
+    /// scrolls it only once the cursor reaches its top.
+    pub list_top: usize,
 }
 
 impl Default for Model {
@@ -274,6 +278,7 @@ impl Model {
             help: false,
             moved: 0,
             offered: 0,
+            list_top: 0,
         }
     }
 
@@ -329,7 +334,36 @@ impl Model {
         let id = shown.get(to).map(|row| row.session.id.clone());
         let moved = self.selected != id;
         self.selected = id;
+        self.list_top = self.top();
         moved
+    }
+
+    /// How many rows of sessions the list has room for: the rows less the
+    /// status line, the pane's borders, the usage bars with their rule where
+    /// they fit, and the search where something is typed.
+    pub fn list_height(&self) -> usize {
+        let mut height = usize::from(self.size.1).saturating_sub(3);
+        let over = self.usage.as_ref().map_or(0, |reading| {
+            let now = i64::try_from(self.now).unwrap_or(i64::MAX);
+            bars(reading, now, self.zone).len()
+        });
+        if over > 0 && height >= over + 4 {
+            height -= over + 1;
+        }
+        if !self.filter.is_empty() && height >= 2 {
+            height -= 1;
+        }
+        height
+    }
+
+    /// The first row the list shows: where it was left, moved only as far as
+    /// keeps the cursor on screen.
+    pub fn top(&self) -> usize {
+        let Some(at) = self.cursor() else {
+            return 0;
+        };
+        let height = self.list_height().max(1);
+        self.list_top.min(at).max((at + 1).saturating_sub(height))
     }
 
     /// The row of the session with this id.
