@@ -32,6 +32,8 @@ export interface Layout {
   index: Map<string, number>;
   /** Edges as index pairs — resolved once, so the hot loop never hashes. */
   pairs: [number, number][];
+  /** How hard each pair's spring pulls, as a share of the full spring. */
+  stiffness: number[];
   /** Affinities as index pairs with their strength. */
   soft: [number, number, number][];
   /** Simulation temperature: 1 at rest-start, cooling to 0. */
@@ -223,11 +225,27 @@ function groupAnchors(groups: readonly string[], radius: number): Map<string, Ve
   return anchors;
 }
 
+/**
+ * How the springs of a layout are weighed.
+ *
+ * `even` pulls every link alike, which suits hundreds of memories held apart
+ * by their groups. On the overview's few regions it clumps (memview#1306): the
+ * handful linked to nearly all the others draw the whole map onto themselves.
+ * `by-exclusivity` makes a spring as strong as its less-linked end is
+ * exclusive — a region with one link is held by it at full strength, two hubs
+ * barely hold each other — which is d3-force's default link strength, for the
+ * same reason. Measured on the live corpus as the view frames it, the mean
+ * over a full turn of the camera: 21.5 of 29 names drawn becomes 23.5, and the
+ * names reach 11 of 16 cells of the stage instead of 7. Run `graph-report`.
+ */
+export type Springs = 'even' | 'by-exclusivity';
+
 export function createLayout(
   inputs: readonly LayoutInput[],
   edges: readonly Edge[],
   groups: readonly string[] = [],
   affinities: readonly Affinity[] = [],
+  springs: Springs = 'even',
 ): Layout {
   const radius = 12 * Math.cbrt(Math.max(1, inputs.length));
   const anchors = groupAnchors(groups, radius * 0.62);
@@ -268,7 +286,15 @@ export function createLayout(
     if (a === undefined || b === undefined || a === b) continue;
     soft.push([a, b, Math.max(0, Math.min(1, affinity.npmi))]);
   }
-  return { nodes, index, pairs, soft, alpha: 1 };
+  const degree = nodes.map(() => 0);
+  for (const [a, b] of pairs) {
+    degree[a] = nth(degree, a) + 1;
+    degree[b] = nth(degree, b) + 1;
+  }
+  const stiffness = pairs.map(([a, b]) =>
+    springs === 'even' ? 1 : 1 / Math.min(nth(degree, a), nth(degree, b)),
+  );
+  return { nodes, index, pairs, stiffness, soft, alpha: 1 };
 }
 
 /**
@@ -314,7 +340,7 @@ export function stepLayout(layout: Layout): void {
     }
   }
 
-  for (const [i, j] of pairs) {
+  for (const [at, [i, j]] of pairs.entries()) {
     const a = nodes[i];
     const b = nodes[j];
     if (!a || !b) continue;
@@ -322,7 +348,7 @@ export function stepLayout(layout: Layout): void {
     const dy = b.pos.y - a.pos.y;
     const dz = b.pos.z - a.pos.z;
     const d = Math.sqrt(dx * dx + dy * dy + dz * dz) || MIN_DISTANCE;
-    const force = SPRING * (d - REST_LENGTH);
+    const force = SPRING * (layout.stiffness[at] ?? 1) * (d - REST_LENGTH);
     const ux = (dx / d) * force;
     const uy = (dy / d) * force;
     const uz = (dz / d) * force;

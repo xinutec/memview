@@ -214,6 +214,20 @@ const state = layout.createLayout(inputs, graph.edges, sections, affinities);
 const WIDTH = 412;
 const HEIGHT = 732;
 
+// The stage the overview is drawn on at that phone size, measured in the
+// browser: the page's padding off the width, and `min(68dvh, 620px)` less its
+// border for the height (graph-view.scss). And the camera the view opens with
+// (graph-view.ts). The overview was measured on the phone's own 412x732 with
+// another tilt and a sphere fit, a picture nobody sees.
+const STAGE_WIDTH = 378;
+const STAGE_HEIGHT = 496;
+const OPENING_YAW = 0.6;
+const OPENING_PITCH = -0.25;
+// A region's name in the view's 11px font, measured in the browser over nine of
+// them: 5.1 to 5.9 a character. The 6.5 used for memory names below drew four
+// labels fewer than the view does.
+const regionMeasure = (text) => text.length * 5.5;
+
 // How far the graph spreads while it settles, expressed as the zoom the camera
 // would need at each end. The view used to fit only once the layout stopped
 // moving, so it sat at zoom 1 for the whole simulation and then snapped — this
@@ -352,47 +366,83 @@ const overviewReport = (() => {
     .map((e) => ({ source: coreOf.get(e.source), target: coreOf.get(e.target) }))
     .filter((e) => drawnSet.has(e.source) && drawnSet.has(e.target));
   const oInputs = cores.map((name) => ({ name, group: null }));
-  const oState = layout.createLayout(oInputs, oEdges, [], []);
-  let n = 0;
-  while (n < 2000 && oState.alpha > layout.SETTLED) {
-    layout.stepLayout(oState);
-    n++;
+  const settle = (springs) => {
+    const settled = layout.createLayout(oInputs, oEdges, [], [], springs);
+    let n = 0;
+    while (n < 2000 && settled.alpha > layout.SETTLED) {
+      layout.stepLayout(settled);
+      n++;
+    }
+    return settled;
+  };
+  // How far out the middle region sits, over the furthest: a map drawn onto
+  // its hubs has its middle near the centre and a few stragglers far out.
+  const fill = (settled) => {
+    const out = settled.nodes
+      .map((nd) => Math.hypot(nd.pos.x, nd.pos.y, nd.pos.z))
+      .sort((x, y) => x - y);
+    return out.length ? out[Math.floor(out.length / 2)] / Math.max(1, out[out.length - 1]) : 0;
+  };
+  const oState = settle('by-exclusivity');
+  // Hubs: a region linked to more than twice as many others as the middle one
+  // is. Where every region is linked alike the two weighings are one.
+  const links = new Map();
+  for (const e of oEdges) {
+    for (const end of [e.source, e.target]) links.set(end, (links.get(end) ?? 0) + 1);
   }
-  const oZoom = layout.fitZoom(layout.boundingRadius(oState), WIDTH, HEIGHT);
-  const oCam = { yaw: 0.6, pitch: 0.35, distance: 900, zoom: oZoom, target: { x: 0, y: 0, z: 0 } };
+  const counts = [...links.values()].sort((x, y) => x - y);
+  const hubs = counts.length > 0 && counts[counts.length - 1] > 2 * counts[Math.floor(counts.length / 2)];
+  const spread = { held: fill(oState), even: fill(settle('even')), hubs };
   const size = new Map(overview.nodes.map((g) => [g.core, g.members.length]));
   // Short where the family is on screen, as the view draws it — the same
   // `regionLabels` call, so the two cannot model different pictures.
   const shown = layout.regionLabels(overview.nodes.map((g) => g.key));
   const label = new Map(overview.nodes.map((g) => [g.core, shown.get(g.key) ?? g.key]));
-  const oCand = oState.nodes.map((nd) => {
-    const p = layout.project(nd.pos, oCam, WIDTH, HEIGHT);
-    return {
-      // Stripped, as the view draws it: the `derived:` marker is carried in
-      // COLOUR, not characters. Measuring the unstripped name would model a
-      // picture nobody renders — the divergence this file exists to catch.
-      name: (label.get(nd.name) ?? nd.name).replace(layout.DERIVED_PREFIX, ''),
-      x: p.x,
-      y: p.y,
-      radius: Math.max(1.2, (1.6 + Math.min(1, Math.sqrt(size.get(nd.name) ?? 1) / 8) * 4.2) * p.scale),
-      degree: size.get(nd.name) ?? 1,
-      pinned: false,
-    };
-  });
-  // The view gives every region a shot at a name, so measure that, not the
-  // 734-memory budget of 10.
-  const oPlan = layout.planLabels(oCand, measure, WIDTH, oCand.length);
+  // The picture at one camera angle: framed as the view frames it, on the
+  // stage's own size and not the phone's.
+  const seen = (yaw) => {
+    const view = { yaw, pitch: OPENING_PITCH, distance: 900 };
+    const framed = layout.frameFor(oState, null, null, STAGE_WIDTH, STAGE_HEIGHT, 1.15, view);
+    const cam = { ...view, zoom: framed.zoom, target: framed.target };
+    const cand = oState.nodes.map((nd) => {
+      const p = layout.project(nd.pos, cam, STAGE_WIDTH, STAGE_HEIGHT);
+      return {
+        // Stripped, as the view draws it: the `derived:` marker is carried in
+        // COLOUR, not characters. Measuring the unstripped name would model a
+        // picture nobody renders — the divergence this file exists to catch.
+        name: (label.get(nd.name) ?? nd.name).replace(layout.DERIVED_PREFIX, ''),
+        x: p.x,
+        y: p.y,
+        radius: Math.max(1.2, (1.6 + Math.min(1, Math.sqrt(size.get(nd.name) ?? 1) / 8) * 4.2) * p.scale),
+        degree: size.get(nd.name) ?? 1,
+        pinned: false,
+      };
+    });
+    // The view gives every region a shot at a name, so measure that, not the
+    // 734-memory budget of 10.
+    return { cand, plan: layout.planLabels(cand, regionMeasure, STAGE_WIDTH, cand.length) };
+  };
+  const { cand: oCand, plan: oPlan } = seen(OPENING_YAW);
+  // A reader turns the picture, and which labels collide at one angle is
+  // chance: the mean over a full turn is what a layout change is judged by.
+  const TURN = 24;
+  let turned = 0;
+  for (let k = 0; k < TURN; k++) turned += seen((k * 2 * Math.PI) / TURN).plan.drawn.length;
   const COLS = 4;
   const ROWS = 4;
   const cells = new Set(
     oPlan.drawn.map((l) => {
-      const cx = Math.min(COLS - 1, Math.max(0, Math.floor((l.x / WIDTH) * COLS)));
-      const cy = Math.min(ROWS - 1, Math.max(0, Math.floor((l.y / HEIGHT) * ROWS)));
+      const cx = Math.min(COLS - 1, Math.max(0, Math.floor((l.x / STAGE_WIDTH) * COLS)));
+      const cy = Math.min(ROWS - 1, Math.max(0, Math.floor((l.y / STAGE_HEIGHT) * ROWS)));
       return cy * COLS + cx;
     }),
   );
-  const on = oCand.filter((c) => c.x >= 0 && c.x <= WIDTH && c.y >= 0 && c.y <= HEIGHT).length;
+  const on = oCand.filter(
+    (c) => c.x >= 0 && c.x <= STAGE_WIDTH && c.y >= 0 && c.y <= STAGE_HEIGHT,
+  ).length;
   return {
+    turned: (turned / TURN).toFixed(1),
+    spread,
     drawn: `${oPlan.drawn.length}/${oCand.length}`,
     collided: oPlan.collided,
     offCanvas: oPlan.offCanvas,
@@ -608,6 +658,8 @@ const report = {
   overviewDensity: `${overviewDensity.toFixed(0)}%`,
   overviewLinked: `${linkedAtThreshold.size}/${overview.nodes.length}`,
   overviewLabels: `${overviewReport.drawn} drawn, ${overviewReport.collided} collided, ${overviewReport.offCanvas} off-canvas`,
+  overviewTurned: `${overviewReport.turned} drawn, the mean over a full turn`,
+  overviewSpread: `${overviewReport.spread.held.toFixed(2)} of the way out sits the middle region (${overviewReport.spread.even.toFixed(2)} with every spring alike)`,
   overviewCells: overviewReport.cells,
   overviewOnCanvas: overviewReport.onCanvas,
   labelBudget: layout.LABEL_BUDGET,
@@ -702,6 +754,14 @@ if (pull && pull.ratio < 0.15) {
   problems.push(
     `affinities collapse co-used memories to ${pull.ratio.toFixed(2)}x where they sit without them `
       + '— the second force is overpowering the links it is meant to qualify',
+  );
+}
+// The same failure for the overview's springs: weighed by exclusivity they must
+// move the regions off their hubs, where the map has hubs at all.
+if (overviewReport.spread.hubs && overviewReport.spread.held <= overviewReport.spread.even) {
+  problems.push(
+    `the overview's regions sit ${overviewReport.spread.held.toFixed(2)} of the way out, no further than `
+      + `${overviewReport.spread.even.toFixed(2)} with every spring alike — weighing the springs is inert`,
   );
 }
 if (walk.zoomGain < 1) {

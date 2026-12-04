@@ -805,6 +805,8 @@ export class GraphView {
       // the disagreement that makes them worth having — 71% of them cross a
       // region boundary.
       graph.affinities ?? [],
+      // The regions are few and a handful link to nearly all the others.
+      overview ? 'by-exclusivity' : 'even',
     );
     this.fitted = false;
     this.ensureLoop();

@@ -105,6 +105,54 @@ describe('createLayout', () => {
   });
 });
 
+describe('springs weighed by exclusivity', () => {
+  // Two hubs linked to each other, each with its own five regions and the
+  // other's: the shape that clumped the overview.
+  const spokes = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j'];
+  const regions: LayoutInput[] = ['hub1', 'hub2', ...spokes].map((name) => ({ name, group: null }));
+  const links: Edge[] = [
+    { source: 'hub1', target: 'hub2' },
+    ...spokes.flatMap((name) => [
+      { source: 'hub1', target: name },
+      { source: 'hub2', target: name },
+    ]),
+    { source: 'a', target: 'tail' },
+  ];
+  const settled = (springs: 'even' | 'by-exclusivity') => {
+    const layout = createLayout(
+      [...regions, { name: 'tail', group: null }],
+      links,
+      [],
+      [],
+      springs,
+    );
+    for (let i = 0; i < 2000 && layout.alpha > SETTLED; i++) stepLayout(layout);
+    const at = (name: string) => nth(layout.nodes, layout.index.get(name) ?? -1).pos;
+    const apart = (a: string, b: string) =>
+      Math.hypot(at(a).x - at(b).x, at(a).y - at(b).y, at(a).z - at(b).z);
+    return { layout, apart };
+  };
+
+  it('holds two hubs less tightly than every spring alike does', () => {
+    expect(settled('by-exclusivity').apart('hub1', 'hub2')).toBeGreaterThan(
+      settled('even').apart('hub1', 'hub2') * 1.2,
+    );
+  });
+
+  it('holds a region with one link at full strength', () => {
+    const { layout } = settled('by-exclusivity');
+    const tail = layout.pairs.findIndex(
+      ([a, b]) => a === layout.index.get('tail') || b === layout.index.get('tail'),
+    );
+    expect(layout.stiffness[tail]).toBe(1);
+    expect(Math.min(...layout.stiffness)).toBeLessThan(0.2);
+  });
+
+  it('weighs every spring alike unless asked', () => {
+    expect(createLayout(regions, links).stiffness.every((s) => s === 1)).toBe(true);
+  });
+});
+
 describe('stepLayout', () => {
   it('cools to a stop and pulls linked memories closer than unlinked ones', () => {
     const layout = createLayout(NAMES, EDGES, SECTIONS);
