@@ -119,6 +119,9 @@ android {
     buildToolsVersion = "36.0.0"
 
     defaultConfig {
+        // The app's own origin: its links open in the app (the manifest's VIEW
+        // filter, required of every WebView app; the shell's ownLink checks it).
+        manifestPlaceholders += mapOf("appScheme" to "https", "appHost" to "console.invalid")
         applicationId = "org.xinutec.console"
         // minSdk 30, higher than the fleet's usual 26, and the reason is the whole
         // point of this app: `setUserAuthenticationParameters` — one unlock covering
