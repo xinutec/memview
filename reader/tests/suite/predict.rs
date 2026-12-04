@@ -4180,3 +4180,142 @@ fn chmod_leaves_the_text_and_touch_makes_an_empty_file() {
         }]
     );
 }
+
+/// Found live: `rm -f $J; curl -c $J …` was predicted to leave no cookie jar,
+/// since only `-o` was read as saving. Every file `curl` or `wget` may save is
+/// refused, and one that saves nothing leaves what was there.
+#[test]
+fn a_fetch_refuses_every_file_it_may_save() {
+    let leaves = |fetch: &str| {
+        let found = run(
+            &format!("echo x > j.txt; {fetch}"),
+            &known(&[("/repo/j.txt", Some("old\n"))]),
+        );
+        found.written
+    };
+    for saves in [
+        "curl -o j.txt https://x.example/in",
+        "curl -s -c j.txt https://x.example/in",
+        "curl -sSLo j.txt https://x.example/in",
+        "curl -oj.txt https://x.example/in",
+        "curl --output=j.txt https://x.example/in",
+        "curl -D j.txt https://x.example/in",
+        "curl -sD j.txt https://x.example/in",
+        "curl --cookie-jar j.txt https://x.example/in",
+        "curl --trace j.txt https://x.example/in",
+        "curl --stderr j.txt https://x.example/in",
+        "curl --etag-save j.txt https://x.example/in",
+        "curl -O https://x.example/j.txt",
+        "curl -sO https://x.example/j.txt",
+        "curl --remote-name https://x.example/j.txt",
+        "curl -K cfg https://x.example/j.txt",
+        "J=j.txt; curl -s -c $J https://x.example/in",
+        "curl -s -o 'j#1.txt' 'https://x.example/{a,b}'",
+        "curl -s $UNKNOWN https://x.example/in",
+        "curl -s $BASE/in",
+        "curl -s -o \"$UNKNOWN\" https://x.example/in",
+        "wget https://x.example/j.txt",
+        "wget -q https://x.example/j.txt",
+        "wget -O j.txt https://x.example/j.txt",
+        "wget -qO j.txt https://x.example/j.txt",
+        "wget -o j.txt -O - https://x.example/j.txt",
+    ] {
+        assert_eq!(leaves(saves), [], "{saves}");
+    }
+    for saves_nothing in [
+        "curl -s https://x.example/j.txt",
+        "curl -s -o /dev/null -w '%{http_code}' https://x.example/j.txt",
+        "curl -s -b j.txt https://x.example/j.txt",
+        "curl -s -d @j.txt https://x.example/j.txt",
+        "curl -sS -X POST -H 'Origin: https://x.example' -o - https://x.example/in",
+        "wget -qO- https://x.example/j.txt",
+        "curl -s -H \"Authorization: Bearer $TOKEN\" \"$BASE/in\"",
+        "curl -s \"https://x.example/$(date +%s)\"",
+    ] {
+        assert_eq!(
+            leaves(saves_nothing),
+            [written("/repo/j.txt", "x\n")],
+            "{saves_nothing}"
+        );
+    }
+}
+
+/// Found live: `git stash -q -- secrets.rs` after an edit was read as looking
+/// at the file, and the edit predicted to stand. `stash` puts the files it
+/// names back as committed, and `clean` deletes them.
+#[test]
+fn git_stash_and_clean_change_the_files_they_name() {
+    let files = known(&[("/repo/a.rs", Some("old\n"))]);
+    for git in [
+        "git stash -q -- a.rs",
+        "git stash push -- a.rs",
+        "git clean -f -- a.rs",
+    ] {
+        let found = run(&format!("echo new > a.rs; {git}; echo done"), &files);
+        assert_eq!(found.written, [], "{git}");
+    }
+    // The separator still marks what other subcommands only read.
+    let found = run("echo new > a.rs; git diff -- a.rs", &files);
+    assert_eq!(found.written, [written("/repo/a.rs", "new\n")]);
+}
+
+/// Found live: `backend day … 2>&1 >/dev/null | grep TEMPSWAP > out.txt` was
+/// predicted to leave `out.txt` empty. Stderr was pointed at the pipe before
+/// stdout was sent away, so the pipe carries what the program says there.
+#[test]
+fn stderr_duplicated_before_stdout_is_redirected_reaches_the_pipe() {
+    let found = run(
+        "tool x 2>&1 >/dev/null | grep T > out.txt",
+        &nothing_known(),
+    );
+    assert_eq!(found.written, []);
+    // The other order sends both away, and the pipe is empty.
+    let found = run(
+        "tool x >/dev/null 2>&1 | grep T > out.txt",
+        &nothing_known(),
+    );
+    assert_eq!(found.written, [written("/repo/out.txt", "")]);
+}
+
+/// Found live: `mv /s/keep /s/d/` before `mkdir -p /s/d` was predicted to move
+/// the file. A destination written with a trailing slash has to be a directory
+/// already, so the move fails and the file stays.
+#[test]
+fn a_move_into_a_missing_directory_named_with_a_slash_fails() {
+    let shown = Shown {
+        files: known(&[("/s/keep", Some("kept\n")), ("/s/d", None)]),
+        dirs: Dirs::from([
+            ("/s".to_string(), Some(vec!["keep".to_string()])),
+            ("/s/d".to_string(), None),
+        ]),
+        ..Shown::default()
+    };
+    for command in ["cp", "mv"] {
+        let script = format!("{command} /s/keep /s/d/ && echo moved > /s/keep");
+        let parsed = reader::syntax::parse(&script).expect("parses");
+        let found = predict(&parsed, CWD, HOME, &shown);
+        assert!(found.written.is_empty(), "{script}: {:?}", found.written);
+    }
+    // The parent's listing alone says as much.
+    let parent = Shown {
+        dirs: Dirs::from([("/s".to_string(), Some(vec!["keep".to_string()]))]),
+        ..shown.clone()
+    };
+    let parsed = reader::syntax::parse("mv /s/keep /s/d/ && echo moved > /s/keep").expect("parses");
+    let found = predict(&parsed, CWD, HOME, &parent);
+    assert!(found.written.is_empty(), "{:?}", found.written);
+    // Where a `mkdir` that only sometimes ran may have made it, the move may
+    // have landed: neither end is predicted.
+    let parsed =
+        reader::syntax::parse("cp /s/keep /s/k2 || mkdir -p /s/d; mv /s/k2 /s/d/ 2>/dev/null")
+            .expect("parses");
+    let found = predict(&parsed, CWD, HOME, &shown);
+    assert_eq!(found.written, [], "{:?}", found.unfollowed);
+    // Without the slash the file is renamed to `d`.
+    let parsed = reader::syntax::parse("mv /s/keep /s/d").expect("parses");
+    let found = predict(&parsed, CWD, HOME, &shown);
+    assert_eq!(
+        found.written,
+        vec![written("/s/d", "kept\n"), removed("/s/keep")]
+    );
+}

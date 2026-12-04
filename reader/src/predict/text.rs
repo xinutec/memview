@@ -91,11 +91,28 @@ pub(super) fn grep(flags: &[&String], pattern: &str, inputs: &[Input]) -> Result
     if only && (invert || whole) {
         return Err("grep -o".to_string());
     }
+    // `ugrep` reads these as "no line matches" where the system's reads "some
+    // line does not".
+    if invert && (quiet || files_only) {
+        return Err("grep -v with -q or -l".to_string());
+    }
     let matcher = if fixed {
         None
     } else {
-        Some(sed::compile(pattern, extended, ignore_case).map_err(|why| format!("grep {why}"))?)
+        Some(
+            sed::compile(pattern, extended, ignore_case, sed::Dialect::Grep)
+                .map_err(|why| format!("grep {why}"))?,
+        )
     };
+    // The two disagree on a line matched only by nothing, except where the
+    // pattern is no more than its anchors and the line is printed whole.
+    let nothing = match &matcher {
+        Some(matcher) => matcher.matches_nothing(),
+        None => pattern.is_empty(),
+    };
+    if nothing && (only || !matches!(pattern, "" | "^" | "$" | "^$")) {
+        return Err("grep a pattern that matches nothing".to_string());
+    }
     let folded = |text: &str| {
         if ignore_case {
             text.to_ascii_lowercase()
@@ -148,7 +165,9 @@ pub(super) fn grep(flags: &[&String], pattern: &str, inputs: &[Input]) -> Result
     let show_names = names.unwrap_or(inputs.len() > 1);
     let mut out = String::new();
     let mut any = false;
+    let mut printing = 0usize;
     for input in inputs {
+        let before = out.len();
         let name = input.name.as_deref().unwrap_or("(standard input)");
         let prefix = |n: usize| {
             let mut prefix = String::new();
@@ -194,6 +213,11 @@ pub(super) fn grep(flags: &[&String], pattern: &str, inputs: &[Input]) -> Result
             out.push_str(name);
             out.push('\n');
         }
+        printing += usize::from(out.len() > before);
+    }
+    // `ugrep` searches files on several threads and prints them as they finish.
+    if printing > 1 && !quiet {
+        return Err("grep printing from several files".to_string());
     }
     Ok(Printed {
         text: if quiet { String::new() } else { out },

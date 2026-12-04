@@ -38,6 +38,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+mod fetch;
 pub mod perl;
 mod python;
 mod python_re;
@@ -1488,7 +1489,9 @@ impl<'a> Run<'a> {
         }
         // A member before the last: what it prints feeds the next.
         if self.capture && !simple.words.is_empty() {
-            let printed = if prints_to_redirect(redirects) || quiet(name.as_deref(), &argv) {
+            let printed = if errors_reach_the_pipe(redirects) {
+                Err(Why::Descriptor)
+            } else if prints_to_redirect(redirects) || quiet(name.as_deref(), &argv) {
                 Ok(String::new())
             } else {
                 self.stdout(name.as_deref(), &argv, redirects)
@@ -2007,12 +2010,23 @@ impl<'a> Run<'a> {
             .skip(1)
             .filter(|word| !word.starts_with('-'))
             .collect();
-        let [_, to] = operands[..] else {
+        let [_, word] = operands[..] else {
             return false;
         };
-        let Some(to) = self.resolve(to) else {
+        let Some(to) = self.resolve(word) else {
             return false;
         };
+        // Written with a trailing slash it has to be a directory already: one
+        // sight shows missing, or one its parent's listing does not hold.
+        if word.ends_with('/') {
+            let to = to.trim_end_matches('/');
+            if matches!(self.listing(to), Ok(None)) {
+                return true;
+            }
+            return to.rsplit_once('/').is_some_and(|(parent, name)| {
+                matches!(self.listing(parent), Ok(Some(names)) if !names.iter().any(|held| held == name))
+            });
+        }
         let Some((dir, _)) = to.rsplit_once('/').filter(|(dir, _)| !dir.is_empty()) else {
             return false;
         };
@@ -2318,6 +2332,20 @@ impl<'a> Run<'a> {
                 .cloned()
                 .collect();
             let paths = self.operand_files(&operands);
+            // A destination written with a trailing slash is a directory, or
+            // the program fails: where the file lands, if it does, is not followed.
+            if paths.len() == operands.len()
+                && operands.last().is_some_and(|word| word.ends_with('/'))
+                && let Some((to, from)) = paths.split_last()
+            {
+                let moves = basename(head) == "mv";
+                let why = Why::Option(format!("{} into a directory", basename(head)));
+                self.forget_tree(to, why.clone());
+                for source in from.iter().filter(|_| moves) {
+                    self.write(source, false, Err(why.clone()));
+                }
+                return;
+            }
             if paths.len() == operands.len()
                 && let Some((to, from)) = paths.split_last()
             {
@@ -2340,6 +2368,47 @@ impl<'a> Run<'a> {
                 .is_some_and(|head| matches!(basename(head), "cp" | "mv"))
         {
             self.unnamed_write(Why::Directory);
+            return;
+        }
+        // `curl` and `wget` by their own options: the tables name one file of
+        // the several either may save.
+        let inner = argv.len() - innermost(&argv).len();
+        if let Some(saved) = fetch::saved(&argv[inner..]) {
+            let program = basename(&argv[inner]).to_string();
+            let why = why.unwrap_or(Why::Program(program));
+            if argv[..inner].iter().any(|word| basename(word) == "xargs") {
+                self.unnamed_write(Why::Pipeline);
+                return;
+            }
+            // An expansion this could not follow is harmless as one word, a URL
+            // or a header; unquoted it may split into an option and its file.
+            let splits = literal
+                .iter()
+                .zip(&simple.words)
+                .any(|(literal, word)| literal.is_none() && !one_word(word));
+            if splits {
+                self.unnamed_write(Why::Expansion);
+                return;
+            }
+            if saved.anywhere {
+                self.unnamed_write(why);
+                return;
+            }
+            if saved.here {
+                match self.cwd.clone() {
+                    Some(cwd) => self.forget_tree(&cwd, why.clone()),
+                    None => self.unnamed_write(Why::Directory),
+                }
+            }
+            for (at, name) in saved.files {
+                if literal[inner + at].is_none() {
+                    self.unnamed_write(Why::Expansion);
+                } else if let Some(path) = self.resolve(&name) {
+                    self.forget_tree(&path, why.clone());
+                } else {
+                    self.unnamed_write(Why::Directory);
+                }
+            }
             return;
         }
         if let Some(program) = writes_anything(&op, &argv) {
@@ -3176,6 +3245,17 @@ fn makes_a_branch_here(argv: &[String]) -> bool {
     }
 }
 
+/// Whether the shell hands `word` on as one word whatever its expansions
+/// hold: each of them is quoted, and nothing in it is a pattern or a list.
+fn one_word(word: &Word) -> bool {
+    word.segments.iter().all(|segment| match &segment.kind {
+        SegmentKind::Literal(_) | SegmentKind::Tilde(_) | SegmentKind::Arithmetic(_) => true,
+        SegmentKind::Parameter(parameter) => parameter.quoted,
+        SegmentKind::Substitution(substitution) => substitution.quoted,
+        _ => false,
+    })
+}
+
 /// The name of a program that may write any file: one the tables do not know,
 /// a script run from a file, or git rewriting the working tree.
 fn writes_anything(op: &Op, argv: &[String]) -> Option<String> {
@@ -3583,6 +3663,22 @@ fn prints_to_redirect(redirects: &[Redirect]) -> bool {
                 _
             )
         )
+    })
+}
+
+/// Whether stderr was pointed at the pipe before stdout was sent elsewhere:
+/// `tool 2>&1 >/dev/null | …` pipes what the program says on stderr, which is
+/// not modelled.
+fn errors_reach_the_pipe(redirects: &[Redirect]) -> bool {
+    let Some(away) = redirects
+        .iter()
+        .position(|redirect| prints_to_redirect(std::slice::from_ref(redirect)))
+    else {
+        return false;
+    };
+    redirects[..away].iter().any(|redirect| {
+        (redirect.op, redirect.fd) == (RedirectOp::DupOut, Some(2))
+            && matches!(redirect.target, RedirectTarget::Fd(1))
     })
 }
 

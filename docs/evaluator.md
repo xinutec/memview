@@ -203,7 +203,8 @@ one it cannot, what follows is only sometimes run. A command the text and
 sight show must fail steers the same way: a `sed` whose script starts with an
 empty address (`,+6p`, which a `$( )` that printed nothing leaves of
 `"$(…),+6p"`), and a `cp` or `mv` whose destination is in a directory sight
-shows does not exist. `grep` answers whether it
+shows does not exist, or is written `d/` where sight or the parent's listing
+shows no `d`. `grep` answers whether it
 selected a line, which steers the same way; one this cannot run is not assumed
 to have matched. A `sed -i ''` that rewrote every file it names succeeded —
 BSD sed read each and followed its script — so the GNU spelling after `||`,
@@ -224,14 +225,24 @@ refused: GNU and BSD pad it differently. `cat -n` is followed over one file
 or stdin, where the two print the same, and refused over several, where BSD
 numbers each file from one. Note that in a Claude Code session
 `grep` is a shell function running an embedded `ugrep`, and in a `bash -c`
-child it is `/usr/bin/grep`: the modelled subset agrees with both.
+child it is `/usr/bin/grep`: the modelled subset agrees with both, held to
+what each printed (`reader/tests/suite/grep-tools.py`). Where they part is
+refused: an anchor inside a basic pattern (`track $index`, which `ugrep`
+anchors and matches nowhere), a leading `*`, `\n`, a pattern that can match
+nothing beyond bare anchors, `-v` with `-q` or `-l`, and output from several
+files, which `ugrep` prints in the order its threads finish.
+
+A member whose stderr was pointed at the pipe before its stdout was sent
+elsewhere (`tool 2>&1 >/dev/null | grep …`) pipes what it says on stderr,
+which is not modelled.
 
 ### Programs that write files
 
 `rm` of a path the text names exactly removes it, and `rm -r` everything under
 it; `cp` of one file to another leaves the source's text there, once sight has
 shown both (a destination it cannot show may be a directory), and `mv` the
-same with the source gone. Their operands are paths by their own grammar, a
+same with the source gone. A destination written `d/` is a directory: where
+the file lands in it is not followed, so `d` and a moved source are refused. Their operands are paths by their own grammar, a
 dotfile included, which the shell tables' path guard would take for no path;
 a `mv` not followed refuses its source with its destination, since the move
 may still have happened. `sed -i` rewrites what sight has shown where sed's
@@ -241,6 +252,17 @@ their text on the next line — the form macOS's BSD sed, the one here, reads;
 its one-line `a text` fails the call, and appending after a last line without
 a newline, where BSD and GNU sed differ, is refused. Each is held to what
 `/usr/bin/sed -i ''` left in a file.
+
+`curl` and `wget` are read by their own options
+(`reader/src/predict/fetch.rs`), since the shell tables name only `-o`'s
+file: every file an option saves into is refused by name — the output, the
+cookie jar, the headers, a trace, in a cluster (`-sSLo f`) or attached
+(`-of`) — a name the URL or the server gives (`-O`, `-J`, `wget` without
+`-O`) refuses the directory it runs in, and `-K`, `--output-dir` or a letter
+not known refuses everything. An expansion this cannot follow is harmless as
+one quoted word, a URL or a header; unquoted it may split into an option and
+its file, and refuses everything. `git stash -- f` and `git clean -- f` change
+the files they name, as `git checkout -- f` does.
 
 `perl -pi -e 's/…/…/'` and `perl -0pi -e` rewrite what sight has shown where
 Perl's regular expressions and Rust's agree (`reader/src/predict/perl.rs`):

@@ -1991,6 +1991,11 @@ fn git(unnamed: &mut Vec<String>, argv: &[String], cwd: Option<&str>, home: &str
         ("checkout", Some(at)) => Op::Git(GitOp::Alter {
             paths: paths(unnamed, &words[at + 1..], base, home),
         }),
+        // `git stash -- a` puts `a` back as committed and `git clean -- a`
+        // deletes it: changes to the files named, like `checkout --`.
+        ("stash" | "clean", Some(at)) => Op::Git(GitOp::Alter {
+            paths: paths(unnamed, &words[at + 1..], base, home),
+        }),
         // The separator is the author saying these are paths, which is exactly
         // the guarantee needed.
         (_, Some(at)) => Op::Git(GitOp::Inspect {

@@ -19,6 +19,7 @@ mod effects;
 mod embed;
 mod episode;
 mod floats;
+mod grep;
 mod home;
 mod javascript;
 mod leaf;

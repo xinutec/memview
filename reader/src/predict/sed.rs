@@ -166,6 +166,11 @@ pub(super) struct Matcher {
 }
 
 impl Matcher {
+    /// Whether it can match the empty string.
+    pub(super) fn matches_nothing(&self) -> bool {
+        self.empty
+    }
+
     /// The leftmost match starting at or after `from`, and the longest from
     /// there.
     pub(super) fn find(&self, text: &str, from: usize) -> Option<(usize, usize)> {
@@ -496,7 +501,12 @@ fn address(chars: &[char], at: &mut usize, extended: bool) -> Result<Option<Addr
             if chars.get(*at) == Some(&'I') {
                 return Err("address I".to_string());
             }
-            Ok(Some(Address::Matches(compile(&pattern, extended, false)?)))
+            Ok(Some(Address::Matches(compile(
+                &pattern,
+                extended,
+                false,
+                Dialect::Sed,
+            )?)))
         }
         Some('\\') => Err("address \\".to_string()),
         _ => Ok(None),
@@ -606,7 +616,7 @@ fn substitute(
     if pattern.is_empty() {
         return Err("empty pattern".to_string());
     }
-    let matcher = compile(&pattern, extended, ignore_case)?;
+    let matcher = compile(&pattern, extended, ignore_case, Dialect::Sed)?;
     let template = template(&replacement, matcher.full.captures_len() - 1)?;
     Ok(Substitute {
         range,
@@ -616,13 +626,22 @@ fn substitute(
     })
 }
 
-/// A sed pattern as a [`Matcher`] that finds the same spans.
+/// Whose pattern it is. `grep`'s is read by two programs, the shell's wrapped
+/// `ugrep` and the system's own, and only what both read alike is followed.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Dialect {
+    Sed,
+    Grep,
+}
+
+/// A pattern as a [`Matcher`] that finds the same spans.
 pub(super) fn compile(
     pattern: &str,
     extended: bool,
     ignore_case: bool,
+    dialect: Dialect,
 ) -> Result<Matcher, Refused> {
-    let (translated, at_start, at_end) = translate(pattern, extended)?;
+    let (translated, at_start, at_end) = translate(pattern, extended, dialect)?;
     let hir = regex_syntax::Parser::new()
         .parse(&translated)
         .map_err(|_| "pattern".to_string())?;
@@ -648,7 +667,15 @@ const SWAPPED: &str = "(){}+?|";
 /// The pattern in Rust's syntax without its anchors, and whether it had one at
 /// either end. An anchor anywhere else is refused: basic syntax makes it a
 /// literal there and extended syntax an anchor, and neither is worth a rule.
-fn translate(pattern: &str, extended: bool) -> Result<(String, bool, bool), Refused> {
+fn translate(
+    pattern: &str,
+    extended: bool,
+    dialect: Dialect,
+) -> Result<(String, bool, bool), Refused> {
+    // `ugrep` reads these three its own way: a newline escape matches every
+    // line, a star with nothing before it is an error, and an anchor inside
+    // the pattern stays an anchor.
+    let both = dialect == Dialect::Grep;
     let chars: Vec<char> = pattern.chars().collect();
     let mut out = String::new();
     let mut at = 0;
@@ -693,6 +720,7 @@ fn translate(pattern: &str, extended: bool) -> Result<(String, bool, bool), Refu
                         out.push('\\');
                         out.push(next);
                     }
+                    'n' if both => return Err("escape \\n".to_string()),
                     'n' => out.push_str("\\n"),
                     't' => out.push_str("\\t"),
                     // GNU's literal ampersand, which Rust needs no escape for.
@@ -717,9 +745,11 @@ fn translate(pattern: &str, extended: bool) -> Result<(String, bool, bool), Refu
                 out.push('\\');
                 out.push(c);
             }
+            '*' if opens && !extended && both => return Err("leading star".to_string()),
             '*' if opens && !extended => out.push_str("\\*"),
             '^' if extended => return Err("anchor".to_string()),
             '$' if extended => return Err("anchor".to_string()),
+            '^' | '$' if both => return Err("anchor".to_string()),
             '^' => out.push_str("\\^"),
             '$' => out.push_str("\\$"),
             '[' => {
