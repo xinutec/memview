@@ -1316,3 +1316,23 @@ test('no answer from the runner says since when, and the stretch is handed over 
   expect(stretch?.failures).toBeGreaterThan(1);
   expect((stretch?.answered_again ?? 0) - (stretch?.first_failure ?? 0)).toBeGreaterThan(8_000);
 });
+
+test("a session's heading carries the bar its card does @ phone width", async ({
+  page,
+}, testInfo) => {
+  await mockRunner(page);
+  const full = { ...RUNNING, context: 880_000, window: 1_000_000 };
+  const state = { ...STATE, sessions: [full] } satisfies Overview;
+  await page.route('**/api/state', (r) => r.fulfill({ json: state }));
+  // On the card, and in the session under its facts: the same share.
+  await page.goto('/');
+  await expect(page.locator('.session mat-progress-bar.context-fill')).toHaveAttribute(
+    'aria-valuenow',
+    '88',
+  );
+  await page.goto(`/s/${RUNNING.id}`);
+  const bar = page.locator('.head mat-progress-bar.context-fill');
+  await expect(bar).toHaveAttribute('aria-valuenow', '88');
+  await expect(bar).toHaveAttribute('aria-label', '880k / 1M of context');
+  await expectCleanLayout(page, testInfo, { allow: BUSY_BAR });
+});

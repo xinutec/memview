@@ -1062,6 +1062,10 @@ not how important it is.
 | facts row | what changes — working/idle, exchanges, context, mode icon, model                                                                                                       | what a **glance** is for                                                                                                       |
 | sheet     | the working directory, the first instruction, the model id, the permission mode in words, the session id, started, last active, the rate limit when it is not `allowed` | what is wanted **once**, and then not again                                                                                    |
 
+- **How full the context is has a bar under the facts**, the one under the
+  session's card on the list: the same share and the same colour, from one
+  rule (`filled` in `tokens.ts`, `.context-fill` in `styles.scss`). The figure
+  beside it says how much; the bar says how near compaction.
 - **Identity and actions share the bar, in Material's own order.** Leading
   navigation icon, headline naming the screen, trailing actions: back to the
   list, the session's name, the ⋮. The alternative was tried first — the name as

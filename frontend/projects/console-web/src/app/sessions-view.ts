@@ -20,7 +20,7 @@ import { modelName } from './model';
 import { modeIcon, modeIsLoud, modeTitle } from './modes';
 import { Notice, NoticeBar, notice } from './notice';
 import { placeOf, titleOf } from './naming';
-import { fullness, tokens } from './tokens';
+import { filled, fullness, tokens } from './tokens';
 import { Updates } from './updates';
 import { UsageStrip } from './usage-strip';
 import { PastStore } from './past-store';
@@ -83,18 +83,6 @@ interface Row {
  * running, then idle — each by last activity.
  */
 const RANK = { working: 0, waiting: 1, background: 2, idle: 3, off: 4 } as const;
-
-/**
- * How full, and how near compaction. Towards amber from 80% to 90%, squared, so
- * it stays quiet early; towards red from 90% to 95%, linear, since past 95% a
- * compaction has no room left to write its summary.
- */
-function filled(context?: number, window?: number): Pick<Row, 'fill' | 'warm' | 'hot'> {
-  if (!context || !window) return {};
-  const fill = Math.round((context / window) * 100);
-  const ramp = (from: number, to: number) => Math.min(1, Math.max(0, (fill - from) / (to - from)));
-  return { fill, warm: ramp(80, 90) ** 2, hot: ramp(90, 95) };
-}
 
 /** Every session this console owns, and the way to start another. */
 @Component({

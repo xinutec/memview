@@ -319,3 +319,17 @@ a.opens {
   font: var(--mat-sys-body-small);
   color: var(--mat-sys-on-surface-variant);
 }
+
+// How full a context is, on the list's cards and in a session's heading. Grey,
+// as green on a card means working; towards amber (`--warm`) and red (`--hot`)
+// as compaction comes close — see `filled` in tokens.ts. Here, not in either
+// component, so the two bars are one colour rule.
+.context-fill {
+  --warm: 0;
+  --hot: 0;
+  --mat-progress-bar-active-indicator-color: color-mix(
+    in oklch,
+    color-mix(in oklch, var(--peak) calc(var(--hot) * 100%), var(--warn)) calc(var(--warm) * 100%),
+    var(--mat-sys-outline)
+  );
+}

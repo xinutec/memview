@@ -26,6 +26,19 @@
         /></span>
       }
     </div>
+    <!-- How full the context is, as under this session's card on the list. -->
+    @if (filled(); as bar) {
+      @if (bar.fill; as fill) {
+        <mat-progress-bar
+          class="fill context-fill"
+          [style.--warm]="bar.warm"
+          [style.--hot]="bar.hot"
+          mode="determinate"
+          [value]="fill"
+          [attr.aria-label]="context() + ' of context'"
+        />
+      }
+    }
   </header>
   @if (session.signed_out) {
     <!-- The login every session shares, signed in again from here. See [[SignInSheet]]. -->

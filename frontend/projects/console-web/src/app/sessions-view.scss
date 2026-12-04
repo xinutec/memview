@@ -7,18 +7,10 @@
   overflow: hidden;
 }
 
-// Grey, as green on a card means working; towards amber (`--warm`) and red
-// (`--hot`) as compaction comes close.
+// On the card's bottom edge; its colour is `.context-fill`, in styles.scss.
 .fill {
-  --warm: 0;
-  --hot: 0;
   position: absolute;
   inset: auto 0 0;
-  --mat-progress-bar-active-indicator-color: color-mix(
-    in oklch,
-    color-mix(in oklch, var(--peak) calc(var(--hot) * 100%), var(--warn)) calc(var(--warm) * 100%),
-    var(--mat-sys-outline)
-  );
 }
 
 .session {

@@ -13,6 +13,12 @@
   padding: 0 1rem;
 }
 
+// Under the facts, the width of the page; its colour is `.context-fill`, in
+// styles.scss.
+.fill {
+  margin-top: 0.4rem;
+}
+
 .facts {
   display: flex;
   align-items: center;

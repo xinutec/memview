@@ -53,7 +53,7 @@ import { Roster } from './roster';
 import { SignInSheet } from './signin-sheet';
 import { Held, SessionStore, unseen } from './session-store';
 import { Telemetry } from './telemetry';
-import { fullness } from './tokens';
+import { filled, fullness } from './tokens';
 import { TranscriptList } from './transcript-list';
 import { Block, blocks } from './transcript';
 import { Updates } from './updates';
@@ -232,6 +232,9 @@ export class SessionView implements OnDestroy {
     return !!session && !session.alive;
   });
   readonly context = computed(() => fullness(this.session()?.context, this.session()?.window));
+
+  /** The same bar as under this session's card on the list. */
+  readonly filled = computed(() => filled(this.session()?.context, this.session()?.window));
   readonly background = computed(() => this.session()?.background ?? 0);
   readonly running = computed(() => this.session()?.running ?? []);
   readonly mode = computed(() => modeTitle(this.session()?.mode));
