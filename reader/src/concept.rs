@@ -609,10 +609,21 @@ fn breaks_on(item: &crate::syntax::ast::Item) -> Option<(String, bool)> {
         };
         (print_items(&[Item::List(probe)]), until)
     };
-    // `CHECK && break`
+    // `CHECK && break`, and `CHECK || break` for a check of one pipeline: it
+    // leaves when the check fails, the wait a lowered `! CHECK && break` spells.
     if let Some((last, links)) = list.rest.split_last() {
-        return (last.connector == Connector::And && is_break(&last.pipeline))
-            .then(|| sense(list.first.clone(), links.to_vec()));
+        if !is_break(&last.pipeline) {
+            return None;
+        }
+        return match last.connector {
+            Connector::And => Some(sense(list.first.clone(), links.to_vec())),
+            Connector::Or if links.is_empty() => {
+                let mut check = list.first.clone();
+                check.negated = !check.negated;
+                Some(sense(check, Vec::new()))
+            }
+            Connector::Or => None,
+        };
     }
     // `if CHECK; then break; fi`
     let [command] = list.first.commands.as_slice() else {
@@ -668,12 +679,20 @@ fn pause(item: &crate::syntax::ast::Item) -> Option<String> {
     let CommandKind::Simple(simple) = &sleep.kind else {
         return None;
     };
+    if !simple.assignments.is_empty() || !sleep.redirects.is_empty() {
+        return None;
+    }
+    // `sleep`, by its name or its path, or behind `command`.
+    let printed = |word| crate::syntax::print::print_word(word, true);
+    let is_sleep = |word| {
+        matches!(
+            printed(word).as_str(),
+            "sleep" | "/bin/sleep" | "/usr/bin/sleep"
+        )
+    };
     match simple.words.as_slice() {
-        [head, pause]
-            if simple.assignments.is_empty()
-                && sleep.redirects.is_empty()
-                && crate::syntax::print::print_word(head, true) == "sleep" =>
-        {
+        [head, pause] if is_sleep(head) => Some(crate::syntax::print::print_word(pause, false)),
+        [command, head, pause] if printed(command) == "command" && is_sleep(head) => {
             Some(crate::syntax::print::print_word(pause, false))
         }
         _ => None,

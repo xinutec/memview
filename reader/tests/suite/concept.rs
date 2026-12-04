@@ -1386,6 +1386,52 @@ fn a_counted_wait_for_a_check_to_stop_reads_its_sense() {
     }
 }
 
+/// `CHECK || break` leaves when the check fails: the same wait for it to stop
+/// passing, spelled without the `!`.
+#[test]
+fn a_counted_wait_that_breaks_when_the_check_fails_waits_for_it_to_stop() {
+    let concept =
+        only_poll("for i in $(seq 1 30); do kill -0 4242 2>/dev/null || break; sleep 5; done");
+    assert_eq!(
+        concept,
+        Concept::Poll {
+            probe: "kill -0 4242 2> /dev/null".to_string(),
+            until: false,
+            every: "5".to_string(),
+            bound: Some(30),
+        }
+    );
+    assert_eq!(only_poll(&lower(&concept)), concept);
+    // `! CHECK || break` leaves when the check passes.
+    let concept = only_poll("for i in $(seq 1 30); do ! grep -q done log || break; sleep 5; done");
+    assert!(
+        matches!(&concept, Concept::Poll { until: true, probe, .. } if probe == "grep -q done log"),
+        "{concept:?}"
+    );
+    // The `!` a lowered wait needs binds one pipeline only, so a longer check
+    // before `|| break` is not this wait.
+    assert_eq!(
+        polls("for i in $(seq 1 30); do test -f a && test -f b || break; sleep 5; done"),
+        vec![Err(Why::LoopDoesMore)]
+    );
+}
+
+/// `sleep` by its path, or behind `command`, is the same pause.
+#[test]
+fn the_pause_is_sleep_however_it_is_reached() {
+    let plain = only_poll("until grep -q done log; do sleep 5; done");
+    for script in [
+        "until grep -q done log; do /bin/sleep 5; done",
+        "until grep -q done log; do command sleep 5; done",
+    ] {
+        assert_eq!(only_poll(script), plain, "{script}");
+    }
+    assert_eq!(
+        polls("until grep -q done log; do ./sleep 5; done"),
+        vec![Err(Why::LoopDoesMore)]
+    );
+}
+
 /// A counted loop that does anything else — reports, uses its counter, pauses
 /// before the first check — is not the wait a `Poll` lowers to.
 #[test]

@@ -34,6 +34,27 @@ use clap::Parser;
 use reader::concept::{self, Why, name as concept_name, shape};
 use reader::shell_files::trace;
 
+/// The first word of each command in a loop's body, as a sorted set: what a
+/// waiting loop holds beside its check and its sleep. An assignment is `name=`.
+fn body_words(command: &reader::syntax::ast::Command) -> String {
+    use reader::syntax::ast::CommandKind;
+    let body = match &command.kind {
+        CommandKind::While(loop_) => &loop_.body,
+        CommandKind::For(loop_) => &loop_.body,
+        _ => return String::new(),
+    };
+    let mut words = std::collections::BTreeSet::new();
+    reader::syntax::visit::commands(body, &mut |inner| {
+        if let CommandKind::Simple(simple) = &inner.kind {
+            words.insert(match simple.words.first() {
+                Some(head) => reader::syntax::print::print_word(head, true),
+                None => "name=".to_string(),
+            });
+        }
+    });
+    words.into_iter().collect::<Vec<_>>().join(" ")
+}
+
 /// What one refusal is called on screen and matched against for `--sample`.
 fn refusal(why: Why) -> &'static str {
     match why {
@@ -105,6 +126,7 @@ fn main() -> anyhow::Result<()> {
     // a loop is a compound, and its steps lift on their own. Name → loops.
     let mut loops: BTreeMap<&'static str, usize> = BTreeMap::new();
     let mut loop_witness: BTreeMap<&'static str, String> = BTreeMap::new();
+    let mut bodies: BTreeMap<String, (usize, String)> = BTreeMap::new();
 
     for line in text.lines() {
         let Ok(row) = serde_json::from_str::<serde_json::Value>(line) else {
@@ -128,6 +150,15 @@ fn main() -> anyhow::Result<()> {
                     Some(Err(why)) => refusal(why),
                 };
                 *loops.entry(name).or_default() += 1;
+                if matches!(concept::poll(command), Some(Err(Why::LoopDoesMore))) {
+                    let entry = bodies
+                        .entry(body_words(command))
+                        .or_insert((0, String::new()));
+                    entry.0 += 1;
+                    if entry.1.is_empty() {
+                        entry.1 = truncate(cmd, 80);
+                    }
+                }
                 loop_witness
                     .entry(name)
                     .or_insert_with(|| truncate(cmd, 80));
@@ -222,6 +253,13 @@ fn main() -> anyhow::Result<()> {
     for (name, count) in by_count {
         let witness = loop_witness.get(name).map(String::as_str).unwrap_or("");
         println!("  {name:<52} {count:>8}   {witness}");
+    }
+
+    println!("\nwhat the bodies that do more hold — the first word of each command, a set:");
+    let mut by_count: Vec<_> = bodies.iter().collect();
+    by_count.sort_by_key(|(_, (count, _))| std::cmp::Reverse(*count));
+    for (words, (count, witness)) in by_count.into_iter().take(show) {
+        println!("  {words:<52} {count:>8}   {witness}");
     }
 
     if let Some(wanted) = &sample {

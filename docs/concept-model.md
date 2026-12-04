@@ -51,8 +51,17 @@ where the counted wait — `n=$((n+1))`, `[ $n -ge 240 ]` — sits, and so where
 `bound` came from: a `for` over a counted range (`$(seq 1 N)`, `{1..N}`) that
 breaks when its check passes and then sleeps is a `Poll` with `bound: Some(N)`,
 in either spelling (`CHECK && break`, `if CHECK; then break; fi`). That took
-`Poll` from 5,404 to 6,998 of 11,045 loops; most counted loops that refuse report
-progress as they go. Loops inside a carrier's payload (`ssh host 'until …'`)
+`Poll` from 5,404 to 6,998 of 11,045 loops. Two more spellings that drop
+nothing took it to 7,435: `CHECK || break` (leave when a one-pipeline check
+fails, the wait a lowered `! CHECK && break` spells) and the pause as
+`/bin/sleep` or `command sleep`. `concept-report` now prints what the bodies
+that still refuse hold, as the set of their commands' first words, and that
+table names what is left: a bound kept in the statement BEFORE the loop
+(`n=0; until CHECK || [ $n -ge 240 ]`, `end=$((SECONDS+420)); until [ $SECONDS
+-ge $end ]`), which the loop node alone cannot read; a probe bound to a name and
+then tested (`s=$(gh run view …); [ "$s" = completed ] && break`); an `echo`
+beside the `break` that announces the outcome; and `for i in $(seq 1 15); do
+sleep 4; done`, a pause cut into pieces and no wait at all. Loops inside a carrier's payload (`ssh host 'until …'`)
 are words to the outer tree and are not counted yet.
 
 ⚠ **`Write` found the `Page` fabrication again.** A redirect target the
