@@ -1769,7 +1769,9 @@ and agent ids of the harness's shape become paths.
 
 ## The text client
 
-`tui/` — the console in a terminal, `console-tui`. A second client of the
+`tui/` — the console in a terminal: `console` on PATH (the flake's
+`console-tui` package, installed by home-manager), `console-tui` as the crate
+builds it. A second client of the
 runner, beside the phone's page: it asks the desk socket (`CONSOLE_DESK_ADDR`),
 so it runs on the Mac, in a terminal there or over ssh, and starts nothing
 itself.

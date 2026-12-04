@@ -105,6 +105,22 @@
           doCheck = false;
           meta.mainProgram = "memory-find";
         };
+        # The console in a terminal (`tui/`), on PATH as `console`: the word
+        # somebody types to open it. The crate's binary is `console-tui`,
+        # because the runner's own binary is `console` and two of a name cannot
+        # share a target directory; the runner is not on PATH (it is installed
+        # as `agent-console` by `scripts/console-upgrade.sh`), so the word is free.
+        console-tui = pkgs.rustPlatform.buildRustPackage {
+          pname = "console-tui";
+          version = "0.1.0";
+          src = workspace;
+          cargoLock.lockFile = ./Cargo.lock;
+          cargoBuildFlags = [ "--package" "console-tui" ];
+          # dev-lint: allow-docheck-false the gate's `tests` row runs this suite
+          doCheck = false;
+          postInstall = "mv $out/bin/console-tui $out/bin/console";
+          meta.mainProgram = "console";
+        };
         default = self.packages.${pkgs.stdenv.hostPlatform.system}.console;
       });
 

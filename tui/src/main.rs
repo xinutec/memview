@@ -1,6 +1,7 @@
 //! The console in a terminal.
 //!
-//!     console-tui
+//!     console          on PATH, from home-manager
+//!     console-tui      as the crate builds it
 //!
 //! Asks the runner on its desk socket (`CONSOLE_DESK_ADDR`), so it runs on the
 //! machine the console runs on, in a terminal there or over ssh.
