@@ -1569,3 +1569,264 @@ fn a_task_notification_without_a_status_ends_nothing() {
     let line = TASK_ENDED.replace(r#""status":"completed","#, "");
     assert!(read(&line).is_empty(), "{:?}", read(&line));
 }
+
+/// Every kind of event, so that one added to the enum fails to compile here
+/// until [`one_of_each`] holds a sample of it.
+fn kind(event: &Event) -> &'static str {
+    match event {
+        Event::Joined { .. } => "joined",
+        Event::Started { .. } => "started",
+        Event::Prompt { .. } => "prompt",
+        Event::Command { .. } => "command",
+        Event::Shown { .. } => "shown",
+        Event::Text { .. } => "text",
+        Event::Context { .. } => "context",
+        Event::Tool { .. } => "tool",
+        Event::Background { .. } => "background",
+        Event::ToolResult { .. } => "tool_result",
+        Event::Edited { .. } => "edited",
+        Event::Diverged { .. } => "diverged",
+        Event::Turn { .. } => "turn",
+        Event::Limit { .. } => "limit",
+        Event::Busy { .. } => "busy",
+        Event::Ask { .. } => "ask",
+        Event::Answered { .. } => "answered",
+        Event::SignedOut => "signed_out",
+        Event::Compacted => "compacted",
+        Event::Deaf { .. } => "deaf",
+        Event::Messages { .. } => "messages",
+        Event::Exited { .. } => "exited",
+        Event::Trouble { .. } => "trouble",
+    }
+}
+
+const KINDS: &[&str] = &[
+    "joined",
+    "started",
+    "prompt",
+    "command",
+    "shown",
+    "text",
+    "context",
+    "tool",
+    "background",
+    "tool_result",
+    "edited",
+    "diverged",
+    "turn",
+    "limit",
+    "busy",
+    "ask",
+    "answered",
+    "signed_out",
+    "compacted",
+    "deaf",
+    "messages",
+    "exited",
+    "trouble",
+];
+
+/// One event of each kind, its optional fields both present and absent.
+fn one_of_each() -> Vec<Event> {
+    use console::call::{Call, Choice, Question};
+    use console::edits::{Alternative, Assumed, Hunk};
+    use console::protocol::{Allowance, Ended, Reply};
+    use console::session::{Stamp, Stands, Waiting};
+    let bash = Call::Bash {
+        command: "ls".to_string(),
+        description: Some("List".to_string()),
+    };
+    let hunk = |assumed, alternative| Hunk {
+        path: "/repo/a".to_string(),
+        before: "old\n".to_string(),
+        after: "new\n".to_string(),
+        assumed,
+        alternative,
+    };
+    vec![
+        Event::Joined {
+            earlier: 3,
+            from: 120,
+            restarted: true,
+        },
+        Event::Started {
+            model: "claude".to_string(),
+            cwd: "/repo".to_string(),
+            tools: 4,
+        },
+        Event::Prompt {
+            text: "hello".to_string(),
+            id: None,
+        },
+        Event::Prompt {
+            text: "hello".to_string(),
+            id: Some("m1".to_string()),
+        },
+        Event::Command {
+            text: "/compact".to_string(),
+        },
+        Event::Shown {
+            names: vec!["1.png".to_string()],
+            text: String::new(),
+            id: Some("m2".to_string()),
+        },
+        Event::Text {
+            text: "hi".to_string(),
+        },
+        Event::Context { tokens: 1200 },
+        Event::Tool {
+            id: "t1".to_string(),
+            name: "Bash".to_string(),
+            does: bash.clone(),
+        },
+        Event::Tool {
+            id: "t2".to_string(),
+            name: "Edit".to_string(),
+            does: Call::Edit {
+                path: "/repo/a".to_string(),
+                before: "x".to_string(),
+                after: "y".to_string(),
+                everywhere: false,
+            },
+        },
+        Event::Tool {
+            id: "t3".to_string(),
+            name: "AskUserQuestion".to_string(),
+            does: Call::Question {
+                questions: vec![Question {
+                    question: "Which?".to_string(),
+                    header: "Pick".to_string(),
+                    multi_select: false,
+                    options: vec![Choice {
+                        label: "A".to_string(),
+                        description: "the first".to_string(),
+                    }],
+                }],
+            },
+        },
+        Event::Tool {
+            id: "t4".to_string(),
+            name: "Workflow".to_string(),
+            does: Call::Workflow { name: None },
+        },
+        Event::Tool {
+            id: "t5".to_string(),
+            name: "Read".to_string(),
+            does: Call::Other {
+                shown: "/repo/a".to_string(),
+                described: None,
+            },
+        },
+        Event::Background {
+            tool: Some("t1".to_string()),
+            task: None,
+            status: Some(Ended::Killed),
+        },
+        Event::Background {
+            tool: None,
+            task: Some("b1".to_string()),
+            status: Some(Ended::Unknown("paused".to_string())),
+        },
+        Event::ToolResult {
+            id: "t1".to_string(),
+            ok: true,
+            detail: "a\n".to_string(),
+            cut: Some(9000),
+            image: false,
+        },
+        Event::Edited {
+            call: "t1".to_string(),
+            hunks: vec![
+                hunk(None, None),
+                hunk(
+                    Some(Assumed {
+                        before: vec!["dev".to_string()],
+                        after: Vec::new(),
+                    }),
+                    Some(Alternative { at: 1, of: 2 }),
+                ),
+            ],
+        },
+        Event::Diverged {
+            call: "t1".to_string(),
+            paths: vec!["/repo/a".to_string()],
+        },
+        Event::Turn {
+            cost_usd: 0.25,
+            window: Some(200_000),
+            turns: 2,
+            duration_ms: 1500,
+            stop: None,
+        },
+        Event::Limit {
+            window: "seven_day".to_string(),
+            status: Allowance::AllowedWarning,
+            resets_at: Some(1_796_000_000),
+            utilization: None,
+        },
+        Event::Limit {
+            window: "five_hour".to_string(),
+            status: Allowance::Unknown("paused".to_string()),
+            resets_at: None,
+            utilization: Some(0.5),
+        },
+        Event::Busy {
+            status: "compacting".to_string(),
+        },
+        Event::Ask {
+            id: "a1".to_string(),
+            call: Some("t1".to_string()),
+            tool: "Bash".to_string(),
+            title: None,
+            detail: Some("ls".to_string()),
+            does: bash,
+            // Never written: a call's raw arguments stay on the Mac.
+            input: serde_json::Value::Null,
+        },
+        Event::Answered {
+            id: "a1".to_string(),
+            allowed: true,
+            reply: Some(Reply {
+                answers: Default::default(),
+                response: Some("go on".to_string()),
+                annotations: Default::default(),
+            }),
+        },
+        Event::SignedOut,
+        Event::Compacted,
+        Event::Deaf {
+            unread: 2,
+            seconds: 90,
+        },
+        Event::Messages {
+            taken: Stamp(7),
+            messages: vec![Waiting {
+                id: "m1".to_string(),
+                text: "hello".to_string(),
+                pictures: Vec::new(),
+                at: 1_796_000_000_000,
+                stands: Stands::Held,
+            }],
+        },
+        Event::Exited { code: Some(1) },
+        Event::Trouble {
+            detail: "no such session".to_string(),
+        },
+    ]
+}
+
+/// A client written in Rust reads the runner's own types: what an event is
+/// written as reads back as the same event, for every kind there is.
+#[test]
+fn every_kind_of_event_reads_back_as_it_was_written() {
+    let samples = one_of_each();
+    let sampled: std::collections::BTreeSet<&str> = samples.iter().map(kind).collect();
+    let listed: std::collections::BTreeSet<&str> = KINDS.iter().copied().collect();
+    assert_eq!(sampled, listed, "a kind with no sample");
+    for event in samples.iter().chain(events().iter()) {
+        let written = serde_json::to_value(event).expect("writes");
+        assert_eq!(written["kind"], kind(event));
+        let read: Event = serde_json::from_value(written.clone()).expect("reads");
+        assert_eq!(&read, event, "{written}");
+    }
+}

@@ -53,7 +53,7 @@ context?: number, window?: number,
 /**
  * Background calls started and not reported finished. `nohup … &` is invisible.
  */
-background: number, 
+background?: number, 
 /**
  * The background calls still running, by name.
  */

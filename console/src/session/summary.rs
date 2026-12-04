@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::Pending;
 
@@ -86,7 +86,7 @@ pub struct Seen {
 }
 
 /// What a client sees of a session without reading its transcript.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[cfg_attr(feature = "ts", ts(export))]
 pub struct Summary {
@@ -98,23 +98,23 @@ pub struct Summary {
     /// Seconds since the epoch.
     pub started: u64,
     /// When anything last happened, in milliseconds, from the transcript.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub touched: Option<u64>,
     /// The transcript's size in bytes.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub bytes: Option<u64>,
     pub alive: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub model: Option<String>,
     /// The effort the last answer was given, from the transcript.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub effort: Option<crate::protocol::Effort>,
     /// What the CLI last said it was doing, when it is doing anything.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub busy: Option<String>,
     /// Whether a turn is running, as observed — [`Self::busy`] is announced only on change.
@@ -124,41 +124,41 @@ pub struct Summary {
     /// The tokens at API list prices — not money spent, on a subscription.
     pub cost_usd: f64,
     /// The last request's prompt in tokens, cached parts included.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub context: Option<u64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub window: Option<u64>,
     /// Background calls started and not reported finished. `nohup … &` is invisible.
-    #[serde(skip_serializing_if = "none")]
+    #[serde(default, skip_serializing_if = "none")]
     pub background: usize,
     /// The background calls still running, by name.
     #[serde(default)]
     pub running: Vec<crate::protocol::Called>,
     /// The account's verdict on its rate limit, once it has given one.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub limit: Option<crate::protocol::Allowance>,
     /// The first thing this session was asked to do, kept as its name.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub asked: Option<String>,
     /// What the conversation calls itself — `memview`, `health`.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub name: Option<String>,
     /// What other sessions call this one. Set only at spawn, so it can lag a rename
     /// until the next resume.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub peer_name: Option<String>,
     /// What the session may do without asking, as the console set it.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub mode: Option<crate::modes::Mode>,
     /// Why the last mode change was refused, until the next is asked for.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub mode_refused: Option<String>,
     /// How many questions it is blocked on.
@@ -166,19 +166,19 @@ pub struct Summary {
     /// Messages written and not read back.
     pub unread: usize,
     /// How long it has failed to read them, in seconds, once it counts as deaf.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub deaf: Option<u64>,
     /// When the shared sign-in was refused, in epoch milliseconds, until a request
     /// is answered again. See [`crate::login`].
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub signed_out: Option<u64>,
 }
 
 /// A moment in the runner's own order: microseconds since the epoch, never given
 /// twice. A type of its own, as every other time here is in milliseconds.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(transparent)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[cfg_attr(feature = "ts", ts(export))]

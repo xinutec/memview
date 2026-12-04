@@ -100,7 +100,7 @@ pub const PICTURES: usize = 5;
 const BODY_LIMIT: usize = crate::images::LIMIT * 2 * PICTURES;
 
 /// Everything a client needs to draw the front page in one request.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[cfg_attr(feature = "ts", ts(export))]
 pub struct Overview {
@@ -110,11 +110,11 @@ pub struct Overview {
     pub repos: Vec<String>,
     pub sessions: Vec<Summary>,
     /// A fingerprint of the bundle being served; the client reloads when it changes.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub bundle: Option<String>,
     /// How much of the subscription is spent, once any reading has arrived.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub usage: Option<crate::usage::Reading>,
     /// What each conversation is about, by session id, written by a model.
@@ -124,22 +124,22 @@ pub struct Overview {
     /// Each conversation's unsent words, by session id.
     pub drafts: std::collections::BTreeMap<String, crate::drafts::Draft>,
     /// The memory index's size against where Claude Code cuts it.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub index: Option<IndexSize>,
     /// When the login every session shares lapses, in epoch milliseconds, for a
     /// warning before it does. See [`crate::login::Login::lapses_at`].
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub lapses: Option<i64>,
     /// Whether the phone can reach this console through isis, and its outages.
     /// Absent without the gate, when there is no way in to keep.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub way_in: Option<crate::tunnel::WayIn>,
     /// Whether the console's own trips in through isis come back, and when they
     /// did not: the way in up says nothing of what isis passes. Absent without it.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub round_trip: Option<crate::tunnel::WayIn>,
     /// The stretches clients could not reach the console, as they measured them.
@@ -147,7 +147,7 @@ pub struct Overview {
 }
 
 /// `MEMORY.md`'s size and its ceiling, in bytes.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[cfg_attr(feature = "ts", ts(export))]
 pub struct IndexSize {
@@ -302,7 +302,7 @@ fn session_of(
 #[cfg_attr(feature = "ts", ts(export))]
 pub struct Accepted {
     pub taken: crate::session::Stamp,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub message: Option<crate::session::Waiting>,
 }

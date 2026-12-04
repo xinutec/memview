@@ -40,19 +40,19 @@ pub struct Published {
 }
 
 /// One rate-limit window, as the console shows it.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[cfg_attr(feature = "ts", ts(export))]
 pub struct Window {
     pub pct: f64,
     /// How long until this window turns over, in milliseconds; absent once passed.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub resets_in_ms: Option<i64>,
 }
 
 /// One window belonging to a single model, named by the CLI.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[cfg_attr(feature = "ts", ts(export))]
 pub struct Scoped {
@@ -63,7 +63,7 @@ pub struct Scoped {
 }
 
 /// What the client is told.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[cfg_attr(feature = "ts", ts(export))]
 pub struct Reading {
@@ -72,10 +72,10 @@ pub struct Reading {
     /// How old the reading is, in milliseconds.
     pub age_ms: i64,
     /// Absent when this window has not been heard of — no row, not a false one.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub five_hour: Option<Window>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub seven_day: Option<Window>,
     /// The per-model windows, in name order so the strip holds still.

@@ -28,11 +28,11 @@ const RESULT_SNIPPET: usize = 2000;
 
 /// An event and when it happened, in epoch milliseconds: stamped when seen live,
 /// the transcript's own time when replayed, absent when a line has none.
-#[derive(Debug, Clone, Serialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[cfg_attr(feature = "ts", ts(export))]
 pub struct Timed {
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub at: Option<i64>,
     #[serde(flatten)]
@@ -40,7 +40,7 @@ pub struct Timed {
 }
 
 /// What the console tells its clients about a session: a small closed set.
-#[derive(Debug, Clone, Serialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[cfg_attr(feature = "ts", ts(export))]
@@ -66,7 +66,7 @@ pub enum Event {
         text: String,
         /// The message's own id when a client gave it one: how a retry is told from
         /// a second message. See [`crate::sent`].
-        #[serde(skip_serializing_if = "Option::is_none")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "ts", ts(optional))]
         id: Option<String>,
     },
@@ -85,7 +85,7 @@ pub enum Event {
         text: String,
         /// The message's own id when a client gave it one: how a retry is told from
         /// a second message. See [`crate::sent`].
-        #[serde(skip_serializing_if = "Option::is_none")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "ts", ts(optional))]
         id: Option<String>,
     },
@@ -104,14 +104,14 @@ pub enum Event {
     /// Background work the harness says has ended, by whichever id it gave — exactly
     /// one of the two. Built only by [`finished`].
     Background {
-        #[serde(skip_serializing_if = "Option::is_none")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "ts", ts(optional))]
         tool: Option<String>,
-        #[serde(skip_serializing_if = "Option::is_none")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "ts", ts(optional))]
         task: Option<String>,
         /// How it ended, when the notification says.
-        #[serde(skip_serializing_if = "Option::is_none")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "ts", ts(optional))]
         status: Option<Ended>,
     },
@@ -122,11 +122,11 @@ pub enum Event {
         /// What it returned, as text.
         detail: String,
         /// The full length in characters, present only when `detail` is a cut of it.
-        #[serde(skip_serializing_if = "Option::is_none")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "ts", ts(optional))]
         cut: Option<usize>,
         /// Whether it returned a picture.
-        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         #[cfg_attr(feature = "ts", ts(as = "Option<bool>", optional))]
         image: bool,
     },
@@ -144,12 +144,12 @@ pub enum Event {
     Turn {
         cost_usd: f64,
         /// The context window's size, declared only here.
-        #[serde(skip_serializing_if = "Option::is_none")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "ts", ts(optional))]
         window: Option<u64>,
         turns: u32,
         duration_ms: u64,
-        #[serde(skip_serializing_if = "Option::is_none")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "ts", ts(optional))]
         stop: Option<String>,
     },
@@ -157,11 +157,11 @@ pub enum Event {
     Limit {
         window: String,
         status: Allowance,
-        #[serde(skip_serializing_if = "Option::is_none")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "ts", ts(optional))]
         resets_at: Option<i64>,
         /// How much of the window is spent, as a fraction.
-        #[serde(skip_serializing_if = "Option::is_none")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "ts", ts(optional))]
         utilization: Option<f64>,
     },
@@ -175,15 +175,15 @@ pub enum Event {
         id: String,
         /// The `tool_use` id asked about, so one action draws one widget. One CLI path
         /// omits it.
-        #[serde(skip_serializing_if = "Option::is_none")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "ts", ts(optional))]
         call: Option<String>,
         tool: String,
         /// The CLI's own one-line rendering of the question, when it offers one.
-        #[serde(skip_serializing_if = "Option::is_none")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "ts", ts(optional))]
         title: Option<String>,
-        #[serde(skip_serializing_if = "Option::is_none")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "ts", ts(optional))]
         detail: Option<String>,
         does: crate::call::Call,
@@ -224,7 +224,7 @@ pub enum Event {
     },
     /// The subprocess ended. Terminal: nothing follows it.
     Exited {
-        #[serde(skip_serializing_if = "Option::is_none")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "ts", ts(optional))]
         code: Option<i32>,
     },
