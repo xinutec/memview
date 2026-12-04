@@ -241,8 +241,11 @@ which is not modelled.
 `rm` of a path the text names exactly removes it, and `rm -r` everything under
 it; `cp` of one file to another leaves the source's text there, once sight has
 shown both (a destination it cannot show may be a directory), and `mv` the
-same with the source gone. A destination written `d/` is a directory: where
-the file lands in it is not followed, so `d` and a moved source are refused. Their operands are paths by their own grammar, a
+same with the source gone. Into a directory sight has listed, each file lands
+under its own name (`cp a b d`, `mv a d/`). A destination written `d/`, or
+given several sources, that sight has not listed is still a directory: where
+a file lands is not followed, so everything under `d` and a moved source are
+refused. Their operands are paths by their own grammar, a
 dotfile included, which the shell tables' path guard would take for no path;
 a `mv` not followed refuses its source with its destination, since the move
 may still have happened. `sed -i` rewrites what sight has shown where sed's

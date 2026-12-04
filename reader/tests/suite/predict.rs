@@ -4319,3 +4319,61 @@ fn a_move_into_a_missing_directory_named_with_a_slash_fails() {
         vec![written("/s/d", "kept\n"), removed("/s/keep")]
     );
 }
+
+/// `cp` and `mv` into a directory sight shows land each file under its own
+/// name. Before, the destination alone was refused and a file already written
+/// there kept its text: `echo x > d/a.txt; cp a.txt d` was predicted to leave `x`.
+#[test]
+fn a_copy_into_a_directory_lands_under_the_files_own_name() {
+    let shown = Shown {
+        files: known(&[
+            ("/repo/a.txt", Some("A\n")),
+            ("/repo/b.txt", Some("B\n")),
+            ("/repo/d/a.txt", Some("old\n")),
+            ("/repo/d/b.txt", None),
+        ]),
+        dirs: Dirs::from([("/repo/d".to_string(), Some(vec!["a.txt".to_string()]))]),
+        ..Shown::default()
+    };
+    let leaves = |script: &str, sight: &Shown| {
+        let parsed = reader::syntax::parse(script).expect("parses");
+        predict(&parsed, CWD, HOME, sight).written
+    };
+    let (a, b) = (
+        written("/repo/d/a.txt", "A\n"),
+        written("/repo/d/b.txt", "B\n"),
+    );
+    for script in [
+        "echo x > d/a.txt; cp a.txt d",
+        "echo x > d/a.txt; cp -p a.txt d/",
+    ] {
+        assert_eq!(leaves(script, &shown), std::slice::from_ref(&a), "{script}");
+    }
+    assert_eq!(leaves("cp a.txt b.txt d", &shown), [a.clone(), b.clone()]);
+    assert_eq!(
+        leaves("mv a.txt b.txt d/", &shown),
+        [a.clone(), b, removed("/repo/a.txt"), removed("/repo/b.txt")]
+    );
+    assert_eq!(
+        leaves("cp a.txt d/ && echo more >> d/a.txt", &shown),
+        [written("/repo/d/a.txt", "A\nmore\n")]
+    );
+    // What is not followed leaves nothing under the directory predicted: a
+    // tree, a source that is missing, and a directory sight has not listed.
+    for script in [
+        "echo x > d/a.txt; cp -R a.txt d",
+        "echo x > d/a.txt; cp a.txt gone.txt d",
+    ] {
+        assert_eq!(leaves(script, &shown), [], "{script}");
+    }
+    let unlisted = Shown {
+        dirs: Dirs::new(),
+        ..shown.clone()
+    };
+    for script in [
+        "echo x > d/a.txt; cp a.txt b.txt d",
+        "echo x > d/a.txt; cp a.txt d/",
+    ] {
+        assert_eq!(leaves(script, &unlisted), [], "{script}");
+    }
+}

@@ -1968,6 +1968,59 @@ impl<'a> Run<'a> {
         self.write(to, false, text);
     }
 
+    /// `cp` or `mv` of files into the directory `dir`: each lands under its own
+    /// name. A flag beyond the plain ones, a source that is not a file sight has
+    /// shown, two sources of one name, or a name that may be a directory there
+    /// leaves everything under `dir` refused, and a moved source with it.
+    fn lands_in(&mut self, argv: &[String], from: &[String], dir: &str, moves: bool) {
+        let (program, plain) = if moves { ("mv", "fv") } else { ("cp", "fpv") };
+        let flag = argv
+            .iter()
+            .skip(1)
+            .filter(|word| word.as_str() != "--" && word.starts_with('-'))
+            .find(|flag| flag.len() < 2 || !flag[1..].chars().all(|c| plain.contains(c)));
+        let mut refused = flag.map(|flag| Why::Option(format!("{program} {flag}")));
+        let mut landing: Vec<(String, String)> = Vec::new();
+        for source in from {
+            let name = basename(source.trim_end_matches('/'));
+            let target = format!("{dir}/{name}");
+            let text = match self.read(source) {
+                Held::Text(text) => text,
+                Held::Absent => {
+                    refused.get_or_insert(Why::Missing);
+                    continue;
+                }
+                Held::Unknown => {
+                    refused.get_or_insert(Why::NotRead);
+                    continue;
+                }
+                Held::OneOf(_) => {
+                    refused.get_or_insert(Why::Branches);
+                    continue;
+                }
+            };
+            if matches!(self.read(&target), Held::Unknown)
+                || landing.iter().any(|(held, _)| *held == target)
+            {
+                refused.get_or_insert(Why::NotRead);
+            }
+            landing.push((target, text));
+        }
+        if let Some(why) = refused {
+            self.forget_tree(dir, why.clone());
+            for source in from.iter().filter(|_| moves) {
+                self.forget_tree(source, why.clone());
+            }
+            return;
+        }
+        for (target, text) in landing {
+            self.write(&target, false, Ok(text));
+        }
+        for source in from.iter().filter(|_| moves) {
+            self.remove(source, false);
+        }
+    }
+
     /// The files an in-place rewriter's operands name, by the program's own
     /// grammar: every operand is a file, a bare `f` included. The tables name
     /// only what passes the reader's path guard — a word needs a `/`, a `~` or
@@ -2332,19 +2385,42 @@ impl<'a> Run<'a> {
                 .cloned()
                 .collect();
             let paths = self.operand_files(&operands);
-            // A destination written with a trailing slash is a directory, or
-            // the program fails: where the file lands, if it does, is not followed.
             if paths.len() == operands.len()
-                && operands.last().is_some_and(|word| word.ends_with('/'))
                 && let Some((to, from)) = paths.split_last()
             {
                 let moves = basename(head) == "mv";
-                let why = Why::Option(format!("{} into a directory", basename(head)));
-                self.forget_tree(to, why.clone());
-                for source in from.iter().filter(|_| moves) {
-                    self.write(source, false, Err(why.clone()));
+                let to = to.trim_end_matches('/');
+                // Into a directory sight shows: each file under its own name.
+                if matches!(self.listing(to), Ok(Some(_))) {
+                    self.lands_in(&argv, from, to, moves);
+                    return;
                 }
-                return;
+                // A destination written with a trailing slash, given several
+                // sources, or one sight cannot show as a file, is a directory
+                // or the program fails: where a file lands is not followed.
+                let named =
+                    operands.last().is_some_and(|word| word.ends_with('/')) || from.len() > 1;
+                if named || matches!(self.read(to), Held::Unknown) {
+                    // Named for a flag this does not follow before anything else.
+                    let plain = if moves { "fv" } else { "fpv" };
+                    let flag = argv.iter().skip(1).find(|word| {
+                        word.starts_with('-')
+                            && word.as_str() != "--"
+                            && (word.len() < 2 || !word[1..].chars().all(|c| plain.contains(c)))
+                    });
+                    let why = match flag {
+                        Some(flag) => Why::Option(format!("{} {flag}", basename(head))),
+                        None if named => {
+                            Why::Option(format!("{} into a directory", basename(head)))
+                        }
+                        None => Why::NotRead,
+                    };
+                    self.forget_tree(to, why.clone());
+                    for source in from.iter().filter(|_| moves) {
+                        self.forget_tree(source, why.clone());
+                    }
+                    return;
+                }
             }
             if paths.len() == operands.len()
                 && let Some((to, from)) = paths.split_last()
