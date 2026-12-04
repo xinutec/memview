@@ -17,6 +17,9 @@
 //! #1240). Sessions predating that archive are gone, and a few memories name
 //! one.
 //!
+//! `memory-stamped --missing` names the unstamped ones without searching the
+//! transcripts, and the memory hook tells the session that just wrote one.
+//!
 //! This is NOT wired into the gate, deliberately. `memory-lint` must go on
 //! failing on a missing stamp, because the stamp is the only visible symptom of
 //! a write that skipped the stamping path — silence it and the authorship loss
@@ -26,13 +29,13 @@
 //! file (memview #1047: three authors in three hours, each invisible to itself
 //! and each blocking somebody else).
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use anyhow::Result;
 use clap::Parser;
 use memview::atomic;
 use memview::blame::{Author, attribute};
-use memview::stamped::{Missing, missing, modified_from_mtime};
+use memview::stamped::{Missing, lacking, missing, modified_from_mtime};
 
 /// Give an unstamped memory back its `modified:` and its author.
 #[derive(Parser)]
@@ -53,7 +56,7 @@ fn main() -> Result<()> {
         .unwrap_or_else(|| reader::home::memory_dir().to_string_lossy().into_owned());
     let root = format!("{home}/.claude/projects");
 
-    let wanted = unstamped(Path::new(&dir))?;
+    let wanted = lacking(Path::new(&dir))?;
     if wanted.is_empty() {
         println!("every memory carries a stamp");
         return Ok(());
@@ -109,41 +112,6 @@ fn main() -> Result<()> {
 /// Which halves of the stamp a memory is missing, read from disk.
 fn absent(path: &Path) -> Missing {
     missing(&std::fs::read_to_string(path).unwrap_or_default())
-}
-
-/// The memories missing EITHER half of the stamp.
-///
-/// Keyed on `modified:` alone, this tool was blind to the field it exists
-/// to recover. Every memory carries a `modified:` — because `missing-modified`
-/// is an ERROR and gets fixed — while a handful carried no
-/// `originSessionId`, which no rule asked about at all. So the twelve were
-/// invisible to the check AND to the repair, and this printed "every memory
-/// carries a stamp" over them. What is measured gets fixed; what is not, drifts.
-///
-/// Not a legacy set. The newest of the twelve was written the same
-/// afternoon the gap was found, so this is a live path and not a backlog.
-///
-/// The predicate itself is [`memview::stamped::missing`], in the library so a
-/// test can reach it — one definition, so what is reported, what is written and
-/// what is selected cannot disagree.
-fn unstamped(dir: &Path) -> Result<Vec<PathBuf>> {
-    let mut out = Vec::new();
-    for entry in std::fs::read_dir(dir)?.flatten() {
-        let path = entry.path();
-        if path.extension().is_none_or(|e| e != "md")
-            || path.file_name().is_some_and(|n| n == "MEMORY.md")
-        {
-            continue;
-        }
-        let Ok(text) = std::fs::read_to_string(&path) else {
-            continue;
-        };
-        if missing(&text).any() {
-            out.push(path);
-        }
-    }
-    out.sort();
-    Ok(out)
 }
 
 /// Write the missing fields under the existing `metadata:` block; `modified` is

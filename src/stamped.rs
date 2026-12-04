@@ -33,6 +33,34 @@ pub fn missing(raw: &str) -> Missing {
     }
 }
 
+/// The memories in `dir` missing EITHER half of the stamp, sorted. The index
+/// is not a memory and carries none.
+///
+/// Keyed on `modified:` alone, the repair was blind to the field it exists to
+/// recover: every memory carries a `modified:`, because `missing-modified` is
+/// an error and gets fixed, while a handful carried no `originSessionId`, which
+/// no rule asked about. One definition, so what is reported, what is written
+/// and what is selected cannot disagree.
+pub fn lacking(dir: &std::path::Path) -> std::io::Result<Vec<std::path::PathBuf>> {
+    let mut out = Vec::new();
+    for entry in std::fs::read_dir(dir)?.flatten() {
+        let path = entry.path();
+        if path.extension().is_none_or(|e| e != "md")
+            || path.file_name().is_some_and(|n| n == "MEMORY.md")
+        {
+            continue;
+        }
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        if missing(&text).any() {
+            out.push(path);
+        }
+    }
+    out.sort();
+    Ok(out)
+}
+
 /// A recovered `modified:`: the file's mtime — not the transcript's first write.
 pub fn modified_from_mtime(path: &std::path::Path) -> std::io::Result<String> {
     let mtime: chrono::DateTime<chrono::Utc> = std::fs::metadata(path)?.modified()?.into();

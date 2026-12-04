@@ -184,6 +184,31 @@ fn a_clean_commit_reads_no_files() {
 
 // --- what a memory does not say about itself ------------------
 
+/// A memory missing either half is named; a whole one, the index and a file
+/// that is no memory are not.
+#[test]
+fn the_memories_lacking_a_stamp_are_found_in_a_directory() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let write =
+        |name: &str, text: &str| std::fs::write(dir.path().join(name), text).expect("write");
+    write("whole.md", &frontmatter(true, true));
+    write("no_origin.md", &frontmatter(false, true));
+    write("no_modified.md", &frontmatter(true, false));
+    write("MEMORY.md", "- [whole](whole.md)\n");
+    write("notes.txt", "no frontmatter\n");
+    let names: Vec<String> = memview::stamped::lacking(dir.path())
+        .expect("reads")
+        .iter()
+        .map(|path| {
+            path.file_name()
+                .expect("name")
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect();
+    assert_eq!(names, ["no_modified.md", "no_origin.md"]);
+}
+
 /// One memory's raw text, with either half of its provenance present or not.
 fn frontmatter(origin: bool, modified: bool) -> String {
     let mut meta =

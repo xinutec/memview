@@ -1,6 +1,7 @@
 //! Did every memory this commit changes also move its `modified:` stamp?
 //!
 //!     git diff --cached | cargo run --release --quiet --bin memory-stamped
+//!     memory-stamped --missing     # instead: the memories with no stamp at all
 //!
 //! This is a rule that already existed and had no enforcement.
 //! `reference_modified_stamp_is_not_the_file_mtime` says: *"If you edit from a
@@ -28,12 +29,35 @@ use clap::Parser;
 
 /// Did every memory the staged diff (on stdin) changes also move its `modified:` stamp?
 #[derive(Parser)]
-struct Cli {}
+struct Cli {
+    /// Instead, name the memories that carry no stamp at all, one a line, and
+    /// read no diff. For the hook that tells the session which just wrote one.
+    #[arg(long)]
+    missing: bool,
+    /// With `--missing`: the memory directory; the user's by default.
+    #[arg(long, requires = "missing")]
+    dir: Option<String>,
+}
 
 fn main() -> Result<()> {
     // Refuse a flag this tool does not know, rather than running as if it were
     // absent (memview#1588).
-    Cli::parse();
+    let cli = Cli::parse();
+    if cli.missing {
+        let dir = cli
+            .dir
+            .unwrap_or_else(|| reader::home::memory_dir().to_string_lossy().into_owned());
+        let lacking = memview::stamped::lacking(std::path::Path::new(&dir))?;
+        for path in &lacking {
+            if let Some(name) = path.file_stem() {
+                println!("{}", name.to_string_lossy());
+            }
+        }
+        if lacking.is_empty() {
+            return Ok(());
+        }
+        std::process::exit(1);
+    }
     let mut diff = String::new();
     std::io::stdin().read_to_string(&mut diff)?;
 
