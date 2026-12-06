@@ -352,6 +352,32 @@ fn the_help_says_what_each_mark_on_the_list_means() {
 }
 
 #[test]
+fn no_line_of_the_help_is_cut_at_its_border() {
+    let mut model = listed();
+    update(&mut model, Msg::Resized(100, 30));
+    key(&mut model, KeyCode::F(1));
+    let screen = drawn(&model, 100, 30);
+    let rows: Vec<Vec<char>> = screen.lines().map(|line| line.chars().collect()).collect();
+    let top = rows
+        .iter()
+        .position(|row| row.iter().collect::<String>().contains("keys and marks"))
+        .expect("the help is drawn");
+    let right = rows[top]
+        .iter()
+        .position(|c| *c == '┐')
+        .expect("its corner");
+    let inside: Vec<&Vec<char>> = rows[top + 1..]
+        .iter()
+        .take_while(|row| row.get(right) == Some(&'│'))
+        .collect();
+    assert!(inside.len() > 20, "{screen}");
+    for row in inside {
+        let line: String = row.iter().collect();
+        assert_eq!(row[right - 1], ' ', "cut at the border:\n{line}\n{screen}");
+    }
+}
+
+#[test]
 fn the_usage_bars_sit_over_the_list_with_the_clock_marked_on_them() {
     use chrono::FixedOffset;
     use console_tui::transcript::Zone;

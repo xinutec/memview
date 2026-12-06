@@ -524,7 +524,7 @@ fn back(model: &mut Model) -> Step {
         .recalled
         .as_ref()
         .map_or(0, |recalled| recalled.nth + 1);
-    let Some(said) = talk.said().get(nth).map(ToString::to_string) else {
+    let Some(said) = talk.mine().get(nth).map(ToString::to_string) else {
         if talk.from == 0 || talk.asking_earlier {
             return Step::default();
         }
@@ -551,7 +551,7 @@ fn forward(model: &mut Model) -> Step {
         return Step::default();
     };
     let newer = recalled.nth.checked_sub(1).and_then(|nth| {
-        let said = model.talk()?.said().get(nth)?.to_string();
+        let said = model.talk()?.mine().get(nth)?.to_string();
         Some((nth, said))
     });
     model.input.take();

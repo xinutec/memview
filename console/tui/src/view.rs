@@ -404,27 +404,15 @@ const KEYS: &[(&str, &str)] = &[
     ("Ctrl-N  Ctrl-P", "the next, the previous conversation"),
     ("Enter", "send what is typed"),
     ("Alt-Enter  Ctrl-J", "a new line in the message"),
-    (
-        "↑  ↓",
-        "take back what is not read yet; else what was said before",
-    ),
-    (
-        "PgUp  PgDn",
-        "a page; at a conversation's top, read earlier",
-    ),
-    (
-        "Ctrl-T",
-        "each command a session ran, or runs of them folded",
-    ),
+    ("↑  ↓", "take back a message not read; else earlier ones"),
+    ("PgUp  PgDn", "a page; at the top, read earlier"),
+    ("Ctrl-T", "show each command run, or fold them"),
     ("y  n", "allow or refuse what a session asks"),
     ("1-9  Enter", "pick an answer, send it"),
-    (
-        "Tab",
-        "write an answer in words; on a permission, a message",
-    ),
+    ("Tab", "answer in words; on a permission, a message"),
     (
         "/  ↑ ↓  Tab",
-        "a command: move among those offered, take one",
+        "a command: move among those offered, take it",
     ),
     ("Ctrl-C", "clear what is typed; quit when empty"),
     ("Ctrl-Q", "quit"),
@@ -440,8 +428,20 @@ const MARKS: &[(Rank, &str)] = &[
     (Rank::Off, "not running"),
 ];
 
+/// How wide the column of keys and marks is in the help.
+const KEY_COLUMN: usize = 20;
+
 fn help(frame: &mut Frame, within: Rect) {
-    let width = 62.min(within.width);
+    // As wide as its longest line, the borders and a space past it included.
+    let longest = KEYS
+        .iter()
+        .map(|(_, what)| *what)
+        .chain(MARKS.iter().map(|(_, what)| *what))
+        .map(|what| Line::raw(what).width())
+        .max()
+        .unwrap_or(0);
+    let wanted = u16::try_from(KEY_COLUMN + longest + 3).unwrap_or(u16::MAX);
+    let width = wanted.min(within.width);
     let rows = KEYS.len() + 1 + MARKS.len();
     let height = (u16::try_from(rows).unwrap_or(0) + 2).min(within.height);
     let area = Rect::new(
@@ -455,7 +455,7 @@ fn help(frame: &mut Frame, within: Rect) {
         .map(|(keys, what)| {
             Line::from(vec![
                 Span::styled(
-                    format!(" {keys:<19}"),
+                    format!(" {keys:<w$}", w = KEY_COLUMN - 1),
                     Style::new().add_modifier(Modifier::BOLD),
                 ),
                 Span::raw(*what),
@@ -466,7 +466,10 @@ fn help(frame: &mut Frame, within: Rect) {
     lines.extend(MARKS.iter().map(|(rank, what)| {
         let (sign, colour) = mark(*rank);
         Line::from(vec![
-            Span::styled(format!(" {sign:<19}"), Style::new().fg(colour)),
+            Span::styled(
+                format!(" {sign:<w$}", w = KEY_COLUMN - 1),
+                Style::new().fg(colour),
+            ),
             Span::raw(*what),
         ])
     }));

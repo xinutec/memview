@@ -221,7 +221,7 @@ impl Talk {
     }
 
     /// What the person said here, the newest first.
-    pub fn said(&self) -> Vec<&str> {
+    pub fn mine(&self) -> Vec<&str> {
         self.entries
             .iter()
             .rev()
