@@ -4,7 +4,7 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
-import { Router, RouterLink } from '@angular/router';
+import { Router, RouterLink, RouterLinkActive } from '@angular/router';
 import { Sheets } from '@xinutec/ui-scaffold';
 
 import { cacheStops, cacheUrgent, withinCacheHour } from './cache-heat';
@@ -91,6 +91,7 @@ const RANK = { working: 0, waiting: 1, background: 2, idle: 3, off: 4 } as const
   styleUrl: './sessions-view.scss',
   imports: [
     RouterLink,
+    RouterLinkActive,
     NgTemplateOutlet,
     MatCardModule,
     MatButtonModule,

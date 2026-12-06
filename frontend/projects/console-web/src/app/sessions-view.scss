@@ -7,6 +7,12 @@
   overflow: hidden;
 }
 
+// The conversation open beside the list, where the list is beside one.
+.session.here mat-card {
+  border-color: var(--mat-sys-primary);
+  box-shadow: inset 0 0 0 1px var(--mat-sys-primary);
+}
+
 // On the card's bottom edge; its colour is `.context-fill`, in styles.scss.
 .fill {
   position: absolute;
@@ -71,7 +77,6 @@
   font: var(--mat-sys-label-small);
   padding: 0.1rem 0.5rem;
   border-radius: 1rem;
-  font-weight: 700;
 }
 
 // Yellow, apart from the green on every card: which session needs you is what
@@ -294,7 +299,6 @@
     border-radius: 0.25rem;
     background: var(--mat-sys-error-container);
     color: var(--mat-sys-on-error-container);
-    font-weight: 700;
   }
 }
 
@@ -335,6 +339,15 @@ $add-bottom: 2.5rem;
   // Above the cards, below a bottom sheet — which is exactly what it opens, and
   // the one thing that should cover it.
   z-index: 2;
+}
+
+// Beside a conversation, the list's own column is what it is pinned to: fixed,
+// it sat on the conversation's send button.
+:host-context(.side) .add {
+  position: sticky;
+  bottom: 1rem;
+  display: block;
+  margin: 0 0.25rem 1rem auto;
 }
 
 // A draft: outlined, where a filled pill is the session's state and bare text its

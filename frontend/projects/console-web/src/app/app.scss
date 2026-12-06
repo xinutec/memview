@@ -1,4 +1,22 @@
+.shell {
+  // The rest of the shell's column, below the toolbar; each side scrolls its own.
+  flex: 1;
+  min-height: 0;
+  background: transparent;
+}
+
+.side {
+  // A phone's width: the list is laid out for one.
+  width: 26rem;
+  padding: 1rem 0.75rem 0;
+  background: var(--mat-sys-surface);
+  border-right: 1px solid var(--mat-sys-outline-variant);
+}
+
 .page {
+  // The whole of the sidenav's content, which sizes itself; the page scrolls
+  // inside, so the content never has to.
+  height: 100%;
   // A column that fills what is left below the toolbar, so a view can scroll a
   // region inside it and pin its own controls beneath, rather than a fixed
   // composer covering the last entry. Sized by the column, not

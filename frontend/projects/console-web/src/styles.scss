@@ -259,6 +259,24 @@ mat-icon {
 // Flex does the arithmetic rather than a `calc()` or margin tuned to the
 // toolbar's or composer's height: the composer grows from one row to six as an
 // instruction is typed, so any fixed number is right at exactly one size.
+// One list, on the page or beside a conversation: named alike, the browser moves
+// it from one place to the other when the route changes (`withViewTransitions`).
+app-sessions-view {
+  view-transition-name: sessions;
+}
+
+// One list moving, not two blended: the wide one and the narrow one stretched to
+// the same box read as smeared text. The new one at its own size, from its corner.
+::view-transition-old(sessions) {
+  display: none;
+}
+
+::view-transition-new(sessions) {
+  animation: none;
+  object-fit: none;
+  object-position: left top;
+}
+
 app-root {
   display: flex;
   flex-direction: column;

@@ -46,6 +46,8 @@
         class="session"
         [class.off]="!session.alive"
         [routerLink]="['/s', row.id]"
+        routerLinkActive="here"
+        ariaCurrentWhenActive="page"
         [attr.aria-label]="'open ' + row.title + ' ' + row.id.slice(0, 8)"
       >
         <ng-container [ngTemplateOutlet]="card" [ngTemplateOutletContext]="{ $implicit: row }" />

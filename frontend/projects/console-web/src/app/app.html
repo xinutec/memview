@@ -117,9 +117,22 @@
   }
 </ng-template>
 
-<main class="page">
-  <router-outlet />
-</main>
+<!-- Material's list-detail: on a wide screen the list stays beside the
+     conversation; on a phone it is a page of its own. -->
+<mat-sidenav-container class="shell">
+  <!-- Made open, never opened: opening slides it in from the edge, where the
+       list is moving from the middle of the page (the route's view transition). -->
+  @if (side()) {
+    <mat-sidenav class="side" mode="side" opened aria-label="sessions">
+      <app-sessions-view />
+    </mat-sidenav>
+  }
+  <mat-sidenav-content>
+    <main class="page">
+      <router-outlet />
+    </main>
+  </mat-sidenav-content>
+</mat-sidenav-container>
 
 <!-- Last, small, and always there: whether what you are looking at is current. -->
 <footer class="build" [title]="'built ' + builtAt">build {{ build.sha }} · {{ builtAt }}</footer>

@@ -1,12 +1,15 @@
+import { BreakpointObserver } from '@angular/cdk/layout';
 import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, effect, inject } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
 import { MatBottomSheetModule } from '@angular/material/bottom-sheet';
 import { MatButtonModule } from '@angular/material/button';
 import { MatDividerModule } from '@angular/material/divider';
 import { MatIconModule } from '@angular/material/icon';
 import { MatMenuModule } from '@angular/material/menu';
+import { MatSidenavModule } from '@angular/material/sidenav';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
-import { RouterLink, RouterOutlet } from '@angular/router';
+import { NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router';
 import { Scaffold, ScaffoldActions, Sheets } from '@xinutec/ui-scaffold';
 
 import { Awake } from './awake';
@@ -25,6 +28,9 @@ import { JumpSheet, Where } from './jump-sheet';
 import { TasksSheet } from './tasks-sheet';
 import { Telemetry } from './telemetry';
 import { SessionStore } from './session-store';
+import { SessionsView } from './sessions-view';
+import { WIDE } from './wide';
+import { filter, map } from 'rxjs';
 
 @Component({
   selector: 'app-root',
@@ -42,6 +48,8 @@ import { SessionStore } from './session-store';
     MatMenuModule,
     MatDividerModule,
     MatSnackBarModule,
+    MatSidenavModule,
+    SessionsView,
   ],
 })
 export class App {
@@ -56,6 +64,30 @@ export class App {
   readonly here = inject(Here);
   /** Read by the toolbar: whether the screen is being kept on. See [[Awake]]. */
   readonly awake = inject(Awake);
+
+  /**
+   * Room for the list beside a conversation, as the text client has: the
+   * list's own width, which is a phone's, and a conversation's beside it.
+   */
+  private readonly wide = toSignal(
+    inject(BreakpointObserver)
+      .observe(WIDE)
+      .pipe(map((state) => state.matches)),
+    { initialValue: false },
+  );
+  /**
+   * Under a session, from the URL: settled when the route is, which is when the
+   * view transition takes its picture of where things went.
+   */
+  private readonly inSession = toSignal(
+    inject(Router).events.pipe(
+      filter((event) => event instanceof NavigationEnd),
+      map((event) => event.urlAfterRedirects.startsWith('/s/')),
+    ),
+    { initialValue: false },
+  );
+  /** The list beside the conversation: on the list's own page it is the page. */
+  protected readonly side = computed(() => this.wide() && this.inSession());
 
   /** What the open session may do without asking, for the one menu row that
    *  stands in for the whole list. See [[ModesSheet]]. */

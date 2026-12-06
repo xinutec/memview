@@ -1336,3 +1336,38 @@ test("a session's heading carries the bar its card does @ phone width", async ({
   await expect(bar).toHaveAttribute('aria-label', '880k / 1M of context');
   await expectCleanLayout(page, testInfo, { allow: BUSY_BAR });
 });
+
+test.describe('on a wide screen', () => {
+  test.use({ viewport: { width: 1280, height: 800 }, isMobile: false, hasTouch: false });
+
+  test('the list stays beside the conversation, and goes from one to another', async ({
+    page,
+  }, testInfo) => {
+    await mockRunner(page);
+    await page.goto(`/s/${RUNNING.id}`);
+    const side = page.locator('mat-sidenav app-sessions-view');
+    await expect(side, 'no list beside the conversation').toBeVisible();
+    const open = side.locator('a.session.here');
+    await expect(open, 'the open conversation is not marked').toHaveCount(1);
+    await expect(open).toHaveAttribute('href', `/s/${RUNNING.id}`);
+    await page.screenshot({ path: testInfo.outputPath('wide.png') });
+
+    // Another, from beside: its own conversation, not this one's view re-used.
+    await side.locator(`a.session[href="/s/${ENDED.id}"]`).click();
+    await expect(page).toHaveURL(new RegExp(`/s/${ENDED.id}$`));
+    await expect(side.locator('a.session.here')).toHaveAttribute('href', `/s/${ENDED.id}`);
+    await page.screenshot({ path: testInfo.outputPath('wide-other.png') });
+
+    // On the list's own page it is the page, not twice.
+    await page.goto('/');
+    await expect(page.locator('app-sessions-view')).toHaveCount(1);
+    await expect(page.locator('mat-sidenav app-sessions-view')).toHaveCount(0);
+  });
+});
+
+test('on a phone the list is a page of its own @ phone width', async ({ page }) => {
+  await mockRunner(page);
+  await page.goto(`/s/${RUNNING.id}`);
+  await page.locator('.transcript').waitFor();
+  await expect(page.locator('app-sessions-view')).toHaveCount(0);
+});
