@@ -95,7 +95,7 @@ async fn served() -> String {
 
 async fn cache_control(url: &str) -> Option<String> {
     // The client is built with no TLS provider of its own; plain HTTP still asks.
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = console::tls::provider().install_default();
     let answer = reqwest::get(url).await.expect("an answer");
     assert_eq!(answer.status(), StatusCode::OK, "{url}");
     answer

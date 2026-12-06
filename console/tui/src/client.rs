@@ -9,7 +9,7 @@ use tokio::sync::mpsc;
 /// The client every request is made with.
 pub fn http() -> reqwest::Client {
     // An `Err` is the provider already installed, which is what is wanted.
-    let _installed = rustls::crypto::ring::default_provider().install_default();
+    let _installed = console::tls::provider().install_default();
     reqwest::Client::new()
 }
 

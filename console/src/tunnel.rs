@@ -504,7 +504,7 @@ pub async fn answers(
     patience: Duration,
 ) -> Result<(), String> {
     let saw = Arc::new(AtomicBool::new(false));
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(crate::tls::provider());
     let config = rustls::ClientConfig::builder_with_provider(provider.clone())
         .with_safe_default_protocol_versions()
         .map_err(|error| error.to_string())?

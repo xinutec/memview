@@ -64,7 +64,7 @@ async fn run() -> Result<()> {
         return Ok(());
     }
     if let Some(Verb::Sudo { command }) = verb {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = console::tls::provider().install_default();
         match sudo(command).await {
             Ok(ran) => {
                 print!("{}", ran.stdout);
@@ -78,7 +78,7 @@ async fn run() -> Result<()> {
         }
     }
     if let Some(Verb::Hook) = verb {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = console::tls::provider().install_default();
         if let Err(why) = hook().await {
             // Exit 2 blocks the call and tells the session why.
             eprintln!("the agent console could not be reached: {why:#}");
@@ -95,7 +95,7 @@ async fn run() -> Result<()> {
         .init();
 
     // A crypto provider before any TLS client is built.
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = console::tls::provider().install_default();
 
     let config = Config::from_env();
     let address: SocketAddr = config

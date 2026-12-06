@@ -217,7 +217,7 @@ impl Tasks {
     /// A reader pointed at one service, by argument so parallel tests do not clash.
     pub fn at(base: impl Into<String>) -> Self {
         // Also here, for tests that run no `main`.
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = crate::tls::provider().install_default();
         Self {
             http: reqwest::Client::builder()
                 .timeout(Self::TIMEOUT)

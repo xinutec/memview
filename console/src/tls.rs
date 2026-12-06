@@ -17,6 +17,19 @@ use sha2::{Digest, Sha256};
 pub type Pin = String;
 
 /// The fingerprint of the public key inside a DER certificate.
+/// The *ring* crypto provider, which every TLS endpoint here uses.
+///
+/// Not aws-lc-rs, rustls' default: it wants cmake and a C toolchain wherever this
+/// builds (see the manifest). What *ring* lacks is post-quantum key exchange.
+#[expect(
+    deprecated,
+    reason = "ring lacks post-quantum key exchange; kept over aws-lc-rs for the build, see the manifest"
+)]
+#[must_use]
+pub fn provider() -> rustls::crypto::CryptoProvider {
+    rustls::crypto::ring::default_provider()
+}
+
 pub fn pin_of(der: &[u8]) -> Result<Pin> {
     let (_, parsed) =
         x509_parser::parse_x509_certificate(der).context("that is not a DER certificate")?;
@@ -129,7 +142,7 @@ impl Gate {
 
     /// The rustls configuration this gate describes.
     pub fn server_config(self) -> Result<rustls::ServerConfig> {
-        let provider = rustls::crypto::ring::default_provider();
+        let provider = provider();
         let supported = provider.signature_verification_algorithms;
         let verifier = Arc::new(Pinned {
             allowed: self.allowed,

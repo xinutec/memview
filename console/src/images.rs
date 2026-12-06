@@ -284,7 +284,7 @@ fn described(bytes: &[u8]) -> String {
 fn client() -> &'static reqwest::Client {
     static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
     CLIENT.get_or_init(|| {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = crate::tls::provider().install_default();
         reqwest::Client::builder()
             .timeout(PATIENCE)
             .build()

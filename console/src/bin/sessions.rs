@@ -161,7 +161,7 @@ struct Conversation {
 #[tokio::main]
 async fn main() -> Result<()> {
     // rustls has no default provider; without this the first request panics.
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = console::tls::provider().install_default();
 
     match Cli::parse().command.unwrap_or(Command::Who) {
         Command::Who => who().await,

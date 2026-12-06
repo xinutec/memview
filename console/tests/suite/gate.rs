@@ -45,7 +45,7 @@ fn der_of(pem: &str) -> CertificateDer<'static> {
 /// the handshake, and the phone's own pinning of the server key is the other
 /// direction. A verifier that accepts anything keeps that out of the way.
 fn client_config(identity: Option<&Identity>) -> rustls::ClientConfig {
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(console::tls::provider());
     let builder = rustls::ClientConfig::builder_with_provider(provider.clone())
         .with_safe_default_protocol_versions()
         .expect("versions")
