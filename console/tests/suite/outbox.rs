@@ -213,6 +213,29 @@ async fn a_queued_message_is_taken_back_from_the_cli_and_never_read() {
 }
 
 #[tokio::test]
+async fn a_message_taken_back_to_be_kept_leaves_the_draft_alone() {
+    // The text client puts the words back in its own box: in the draft as well,
+    // the phone would offer them again after they were sent from there.
+    let (session, base) = served().await;
+    let m42 = id();
+    let message = serde_json::json!({"text": "queued: rename the branch", "id": m42});
+    assert_eq!(post(format!("{base}/input"), message).await.0, 200);
+
+    let (status, body) = post(
+        format!("{base}/withdraw"),
+        serde_json::json!({"id": m42, "keep": true}),
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    let returned: serde_json::Value = serde_json::from_str(&body).expect("json");
+    assert_eq!(returned["drafted"], false, "{body}");
+    assert_eq!(drafted(&base).await, "");
+    assert!(session.messages().is_empty(), "taken back all the same");
+    settled().await;
+    assert!(read(&session).is_empty());
+}
+
+#[tokio::test]
 async fn a_take_back_that_reaches_the_cli_before_its_message_still_takes_it_back() {
     // The CLI had not read the message off its input when the cancel came, so it
     // answered `cancelled: false` — and then took the message out the moment it

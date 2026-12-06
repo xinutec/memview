@@ -1831,6 +1831,14 @@ offered as they are typed.
 - **Words typed on a choice are its answer**: `annotations[q].notes`, the
   field that combines with a pick (*Answering a question*, above). Sent as a
   message they left the question unanswered and its card hidden.
+- **Up in the box takes back the newest message not yet read**, its words put
+  before what is typed. It asks with `keep`, so the runner leaves the draft
+  alone: drafted too, the phone would offer the words again once they were
+  sent from here. The message record carries the mark, because the CLI's own
+  word that it cancelled can come before the answer to the cancel.
+- **With nothing to take back, Up and Down go through what was said** in that
+  conversation, newest first, asking for the page before once what is held
+  runs out; past the newest, Down gives back what was being typed.
 - **The conversation is laid out before a drawing, not after a message.** A
   stream replaying one says hundreds of things between two drawings.
 - **Five of these files are the phone's rules written a second time.** Nothing

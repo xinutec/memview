@@ -161,6 +161,23 @@ async fn main() -> Result<()> {
                             tell(&back, Msg::Sent { text, outcome }).await;
                         });
                     }
+                    Cmd::TakeBack { session, id, text } => {
+                        tokio::spawn(async move {
+                            let outcome = client::withdraw(&http, &desk, &session, &id)
+                                .await
+                                .map_err(|why| format!("{why:#}"));
+                            tell(
+                                &back,
+                                Msg::TakenBack {
+                                    session,
+                                    id,
+                                    text,
+                                    outcome,
+                                },
+                            )
+                            .await;
+                        });
+                    }
                     Cmd::Decide {
                         session,
                         ask,

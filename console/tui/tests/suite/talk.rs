@@ -878,3 +878,121 @@ fn somebody_reading_back_keeps_their_place_while_more_is_said() {
     );
     assert!(drawn(&model).contains("three and four"));
 }
+
+/// The messages written and not yet in the conversation, as the runner says them.
+fn waiting(seq: u64, messages: Value) -> Msg {
+    said(
+        seq,
+        json!({"at": NOON, "kind": "messages", "taken": 1, "messages": messages}),
+    )
+}
+
+#[test]
+fn up_takes_back_a_message_not_yet_read_and_puts_it_before_what_is_typed() {
+    let mut model = opened();
+    exchange(&mut model);
+    update(
+        &mut model,
+        waiting(
+            20,
+            json!([
+                {"id": "m1", "text": "rename the branch", "at": NOON, "stands": "unread"},
+                {"id": "m2", "text": "/compact", "at": NOON, "stands": "held"},
+                {"id": "m3", "text": "on its way", "at": NOON, "stands": "read"},
+            ]),
+        ),
+    );
+    assert!(drawn(&model).contains("held for the turn's end · ↑ takes it back"));
+    typed(&mut model, "and then");
+    // The newest that can be taken back; pressed again, the one before, not
+    // the first a second time.
+    assert_eq!(
+        key(&mut model, KeyCode::Up).cmds,
+        [Cmd::TakeBack {
+            session: ID.to_string(),
+            id: "m2".to_string(),
+            text: "/compact".to_string(),
+        }]
+    );
+    assert!(matches!(
+        &key(&mut model, KeyCode::Up).cmds[..],
+        [Cmd::TakeBack { id, .. }] if id == "m1"
+    ));
+    update(
+        &mut model,
+        Msg::TakenBack {
+            session: ID.to_string(),
+            id: "m2".to_string(),
+            text: "/compact".to_string(),
+            outcome: Ok(()),
+        },
+    );
+    assert_eq!(model.input.text, "/compact\n\nand then");
+    assert_eq!(model.input.at, "/compact".len());
+    assert!(!drawn(&model).contains("held for the turn's end"));
+    // Read before the runner could take it back: the box is as it was.
+    update(
+        &mut model,
+        Msg::TakenBack {
+            session: ID.to_string(),
+            id: "m1".to_string(),
+            text: "rename the branch".to_string(),
+            outcome: Err("the session has read it".to_string()),
+        },
+    );
+    assert_eq!(model.input.text, "/compact\n\nand then");
+    assert!(drawn(&model).ends_with(" not taken back: the session has read it"));
+    assert!(model.talk().expect("open").taking.is_none());
+}
+
+#[test]
+fn up_and_down_go_through_what_was_said_reading_earlier_pages_for_more() {
+    let mut model = opened();
+    update(
+        &mut model,
+        said(1, json!({"kind": "joined", "earlier": 40, "from": 5000})),
+    );
+    for (n, text) in ["one", "two", "three"].into_iter().enumerate() {
+        update(
+            &mut model,
+            said(
+                n as u64 + 2,
+                json!({"at": NOON, "kind": "prompt", "text": text}),
+            ),
+        );
+    }
+    update(&mut model, Msg::Stream(ID.to_string(), Streamed::CaughtUp));
+    typed(&mut model, "half a thought");
+    let up = |model: &mut Model| {
+        let step = key(model, KeyCode::Up);
+        (model.input.text.clone(), step.cmds)
+    };
+    assert_eq!(up(&mut model), ("three".to_string(), vec![]));
+    assert_eq!(up(&mut model), ("two".to_string(), vec![]));
+    assert_eq!(up(&mut model), ("one".to_string(), vec![]));
+    // What is held has run out: the page before is asked for, once.
+    let earlier = Cmd::Earlier {
+        session: ID.to_string(),
+        before: 5000,
+    };
+    assert_eq!(up(&mut model), ("one".to_string(), vec![earlier]));
+    assert_eq!(up(&mut model), ("one".to_string(), vec![]));
+    let page = Page {
+        events: vec![timed(
+            json!({"at": NOON - 60_000, "kind": "prompt", "text": "zero"}),
+        )],
+        from: 0,
+    };
+    update(&mut model, Msg::Earlier(ID.to_string(), Ok(page)));
+    assert_eq!(up(&mut model), ("zero".to_string(), vec![]));
+    // At the start of the conversation there is nothing further.
+    assert_eq!(up(&mut model), ("zero".to_string(), vec![]));
+    // Down comes forward, and past the newest gives back what was typed.
+    for expected in ["one", "two", "three", "half a thought", "half a thought"] {
+        assert!(key(&mut model, KeyCode::Down).cmds.is_empty());
+        assert_eq!(model.input.text, expected);
+    }
+    // Sent, the next Up starts again from the newest.
+    key(&mut model, KeyCode::Enter);
+    assert_eq!(up(&mut model).0, "three");
+}

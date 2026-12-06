@@ -405,6 +405,10 @@ const KEYS: &[(&str, &str)] = &[
     ("Enter", "send what is typed"),
     ("Alt-Enter  Ctrl-J", "a new line in the message"),
     (
+        "↑  ↓",
+        "take back what is not read yet; else what was said before",
+    ),
+    (
         "PgUp  PgDn",
         "a page; at a conversation's top, read earlier",
     ),

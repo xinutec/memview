@@ -88,6 +88,28 @@ pub async fn send(
     answered(reply).await.map(|_| ())
 }
 
+/// Take back the message `message` while the session has not read it. Its
+/// words stay with the caller: the runner does not put them in the draft.
+pub async fn withdraw(
+    http: &reqwest::Client,
+    desk: &str,
+    session: &str,
+    message: &str,
+) -> Result<()> {
+    let url = format!("http://{desk}/api/sessions/{session}/withdraw");
+    let body = serde_json::json!({ "id": message, "keep": true });
+    let reply = http
+        .post(&url)
+        .json(&body)
+        .send()
+        .await
+        .context("taking back")?;
+    if reply.status() == reqwest::StatusCode::CONFLICT {
+        bail!("the session has read it");
+    }
+    answered(reply).await.map(|_| ())
+}
+
 /// Answer the question `ask` a session is blocked on.
 pub async fn decide(
     http: &reqwest::Client,

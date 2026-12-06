@@ -353,11 +353,16 @@ async fn input(
 #[cfg_attr(feature = "ts", ts(export))]
 pub struct Withdrawal {
     pub id: String,
+    /// The client puts the words back where they are typed itself: they do
+    /// not go to the draft.
+    #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(optional, as = "Option<bool>"))]
+    pub keep: bool,
 }
 
 /// A message taken back. Its words are in its conversation's draft already,
 /// put there once however often this is asked; `drafted` is false for one that
-/// never arrived, whose words only the client has. Pictures stay with a device,
+/// never arrived or was kept, whose words only the client has. Pictures stay with a device,
 /// so their names come back every time.
 #[derive(Debug, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -377,14 +382,15 @@ async fn withdraw(
     let session = session_of(&roster, &id)?;
     checked(&body.id)?;
     let withdrawn = session
-        .withdraw(&body.id)
+        .withdraw(&body.id, !body.keep)
         .await
         .map_err(|err| Refused::Plain(StatusCode::SERVICE_UNAVAILABLE, format!("{err:#}")))?;
     match withdrawn {
         crate::session::Withdrawal::Back(message) => {
             tracing::info!("{id}: {} taken back", body.id);
-            let (drafted, pictures) =
-                message.map_or_else(Default::default, |it| (!it.text.is_empty(), it.pictures));
+            let (drafted, pictures) = message.map_or_else(Default::default, |it| {
+                (!body.keep && !it.text.is_empty(), it.pictures)
+            });
             Ok(Json(Returned { drafted, pictures }))
         }
         crate::session::Withdrawal::Refused(refusal) => Err(Refused::Message(refusal)),

@@ -1,6 +1,6 @@
 //! What each message changes. No IO here: what is to be done is returned.
 
-use crate::model::{Answering, Focus, Model, Talk, Writing};
+use crate::model::{Answering, Focus, Model, Recalled, Talk, Writing};
 use crate::msg::{Cmd, Msg, Step, Streamed};
 use console::protocol::Reply;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
@@ -110,6 +110,33 @@ pub fn update(model: &mut Model, msg: Msg) -> Step {
                 model.input.insert_str(&text);
             }
             model.said = Some(format!("not sent: {why}"));
+            redraw()
+        }
+        Msg::TakenBack {
+            session,
+            id,
+            text,
+            outcome,
+        } => {
+            if let Some(talk) = model.talks.get_mut(&session) {
+                talk.taking = None;
+                if outcome.is_ok() {
+                    talk.took_back(&id);
+                }
+            }
+            match outcome {
+                // Its words go before whatever is typed, the cursor after them.
+                Ok(()) => {
+                    let typed = model.input.take();
+                    model.input.insert_str(&text);
+                    let at = model.input.at;
+                    if !typed.is_empty() {
+                        model.input.insert_str(&format!("\n\n{typed}"));
+                        model.input.at = at;
+                    }
+                }
+                Err(why) => model.said = Some(format!("not taken back: {why}")),
+            }
             redraw()
         }
         Msg::Commands(id, commands) => {
@@ -419,6 +446,11 @@ fn typing_key(model: &mut Model, key: KeyEvent) -> Step {
     }
     // Any other key changes what is typed, and so what is offered.
     model.offered = 0;
+    match key.code {
+        KeyCode::Up => return back(model),
+        KeyCode::Down => return forward(model),
+        _ => {}
+    }
     let input = &mut model.input;
     match key.code {
         KeyCode::Char('c') if control => {
@@ -446,6 +478,7 @@ fn typing_key(model: &mut Model, key: KeyEvent) -> Step {
                 return Step::default();
             }
             let text = input.take();
+            model.recalled = None;
             // Sent while a question waits, the question is what shows again.
             if let Some(talk) = model.talk_mut() {
                 talk.up = 0;
@@ -466,6 +499,71 @@ fn typing_key(model: &mut Model, key: KeyEvent) -> Step {
         KeyCode::End => input.end(),
         KeyCode::Char(c) if !control => input.insert(c),
         _ => return Step::default(),
+    }
+    redraw()
+}
+
+/// Up in the box: take back the newest message the session has not read; with
+/// none, bring back the message said before the one in the box, asking for an
+/// older page of the conversation once what is held has run out.
+fn back(model: &mut Model) -> Step {
+    let Some(session) = model.open.clone() else {
+        return Step::default();
+    };
+    let Some(talk) = model.talks.get_mut(&session) else {
+        return Step::default();
+    };
+    if model.recalled.is_none()
+        && let Some(message) = talk.retractable()
+    {
+        let (id, text) = (message.id.clone(), message.text.clone());
+        talk.taking = Some(id.clone());
+        return then(vec![Cmd::TakeBack { session, id, text }]);
+    }
+    let nth = model
+        .recalled
+        .as_ref()
+        .map_or(0, |recalled| recalled.nth + 1);
+    let Some(said) = talk.said().get(nth).map(ToString::to_string) else {
+        if talk.from == 0 || talk.asking_earlier {
+            return Step::default();
+        }
+        talk.asking_earlier = true;
+        return then(vec![Cmd::Earlier {
+            session,
+            before: talk.from,
+        }]);
+    };
+    let typed = match model.recalled.take() {
+        Some(recalled) => recalled.typed,
+        None => model.input.text.clone(),
+    };
+    model.input.take();
+    model.input.insert_str(&said);
+    model.recalled = Some(Recalled { nth, typed });
+    redraw()
+}
+
+/// Down in the box: the message said after the one brought back, and past the
+/// newest what was being typed before.
+fn forward(model: &mut Model) -> Step {
+    let Some(recalled) = model.recalled.take() else {
+        return Step::default();
+    };
+    let newer = recalled.nth.checked_sub(1).and_then(|nth| {
+        let said = model.talk()?.said().get(nth)?.to_string();
+        Some((nth, said))
+    });
+    model.input.take();
+    match newer {
+        Some((nth, said)) => {
+            model.input.insert_str(&said);
+            model.recalled = Some(Recalled {
+                nth,
+                typed: recalled.typed,
+            });
+        }
+        None => model.input.insert_str(&recalled.typed),
     }
     redraw()
 }

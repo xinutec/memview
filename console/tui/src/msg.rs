@@ -49,6 +49,13 @@ pub enum Msg {
         outcome: Result<(), String>,
     },
     Decided(Result<(), String>),
+    /// How taking back the message `id` with the words `text` went.
+    TakenBack {
+        session: String,
+        id: String,
+        text: String,
+        outcome: Result<(), String>,
+    },
     /// The cursor has rested since the move numbered.
     Rested(u64),
     /// What the session named can be told, when it has said.
@@ -83,6 +90,12 @@ pub enum Cmd {
     },
     Send {
         session: String,
+        text: String,
+    },
+    /// Take back a message the session has not read, its words kept here.
+    TakeBack {
+        session: String,
+        id: String,
         text: String,
     },
     /// Answer a question a session is blocked on.

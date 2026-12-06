@@ -8,7 +8,7 @@ use crate::transcript::{Entry, Noted, Tool, Zone, fold, pending};
 use crate::usage::bars;
 use console::api::Overview;
 use console::protocol::{Annotation, Answer, Commands, Event, Reply};
-use console::session::{Summary, Waiting};
+use console::session::{Stands, Summary, Waiting};
 use console::usage::Reading;
 use ratatui::text::Line;
 use std::collections::HashMap;
@@ -111,6 +111,17 @@ pub struct Talk {
     pub answer: Answering,
     /// What the session can be told, once it has said.
     pub commands: Option<Commands>,
+    /// The message being taken back, until the runner answers.
+    pub taking: Option<String>,
+}
+
+/// A message said before, brought back into the box.
+#[derive(Debug)]
+pub struct Recalled {
+    /// How many messages back from the newest: zero is the newest.
+    pub nth: usize,
+    /// What was typed before the first was brought back, for coming back to.
+    pub typed: String,
 }
 
 /// Where a conversation grew since its lines were laid out.
@@ -194,6 +205,34 @@ impl Answering {
 }
 
 impl Talk {
+    /// The newest message that can still be taken back: written, not read,
+    /// and not being taken back already.
+    pub fn retractable(&self) -> Option<&Waiting> {
+        self.waiting.iter().rev().find(|message| {
+            matches!(message.stands, Stands::Held | Stands::Unread)
+                && self.taking.as_ref() != Some(&message.id)
+        })
+    }
+
+    /// The message `id` taken back: gone from under the conversation at once.
+    pub fn took_back(&mut self, id: &str) {
+        self.waiting.retain(|message| message.id != id);
+        self.grown.get_or_insert(Grown::Below);
+    }
+
+    /// What the person said here, the newest first.
+    pub fn said(&self) -> Vec<&str> {
+        self.entries
+            .iter()
+            .rev()
+            .filter_map(|entry| match entry {
+                Entry::Asked { text, .. } | Entry::Shown { text, .. } => Some(text.as_str()),
+                _ => None,
+            })
+            .filter(|text| !text.trim().is_empty())
+            .collect()
+    }
+
     /// The open question to answer next.
     pub fn ask(&self) -> Option<&Tool> {
         pending(&self.entries)
@@ -245,6 +284,8 @@ pub struct Model {
     pub moved: u64,
     /// Which of the rows offered for what is typed the cursor is on.
     pub offered: usize,
+    /// The message said before that is in the box, while one is.
+    pub recalled: Option<Recalled>,
     /// The first row the list shows: kept, so that moving up a long list
     /// scrolls it only once the cursor reaches its top.
     pub list_top: usize,
@@ -279,6 +320,7 @@ impl Model {
             moved: 0,
             offered: 0,
             list_top: 0,
+            recalled: None,
         }
     }
 
@@ -458,6 +500,9 @@ impl Model {
     /// Put a session's conversation on screen. `true` when it was not already.
     pub fn show(&mut self, id: &str) -> bool {
         let changed = self.open.as_deref() != Some(id);
+        if changed {
+            self.recalled = None;
+        }
         self.open = Some(id.to_string());
         self.selected = Some(id.to_string());
         self.talks.entry(id.to_string()).or_default();

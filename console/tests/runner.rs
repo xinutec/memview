@@ -1457,7 +1457,7 @@ async fn a_held_command_can_be_taken_back() {
     let _ = told(&stdin);
 
     let id = session.messages()[0].id.clone();
-    let back = session.withdraw(&id).await.expect("withdraw");
+    let back = session.withdraw(&id, true).await.expect("withdraw");
     assert!(
         matches!(&back, console::session::Withdrawal::Back(Some(message)) if message.text == "/compact"),
         "{back:?}"
@@ -1465,7 +1465,7 @@ async fn a_held_command_can_be_taken_back() {
     assert!(held(&session).is_empty());
     // Asked again, as after an answer lost on the way, it is answered again.
     assert!(matches!(
-        session.withdraw(&id).await.expect("withdraw"),
+        session.withdraw(&id, true).await.expect("withdraw"),
         console::session::Withdrawal::Back(Some(_))
     ));
 
@@ -1511,7 +1511,7 @@ async fn a_message_taken_back_goes_into_the_draft_once_however_often_it_is_asked
 
     let asking = {
         let session = Arc::clone(&session);
-        tokio::spawn(async move { session.withdraw(id).await })
+        tokio::spawn(async move { session.withdraw(id, true).await })
     };
     for _ in 0..100 {
         if told(&stdin).contains("cancel_async_message") {
@@ -1539,7 +1539,7 @@ async fn a_message_taken_back_goes_into_the_draft_once_however_often_it_is_asked
     // The answer never reached the phone, which asks again, and again.
     for _ in 0..2 {
         assert!(matches!(
-            session.withdraw(id).await.expect("withdraw"),
+            session.withdraw(id, true).await.expect("withdraw"),
             console::session::Withdrawal::Back(Some(_))
         ));
     }

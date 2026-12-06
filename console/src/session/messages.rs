@@ -60,6 +60,10 @@ pub struct Message {
     /// Arrival order, which `at` cannot break ties in.
     order: u64,
     pub step: Step,
+    /// Being taken back by a client that keeps its words: they are not drafted,
+    /// whichever comes first, the answer to the cancel or the CLI's word on it.
+    #[serde(default)]
+    pub kept: bool,
 }
 
 /// A message not yet read or settled, as the phone is shown it.
@@ -117,6 +121,7 @@ impl Messages {
                 at: now,
                 order: self.next,
                 step,
+                kept: false,
             },
         );
     }
@@ -134,6 +139,13 @@ impl Messages {
 
     /// Take a message back, if it is not read or taken back already: the message,
     /// whose words are now to be given back, once — to whoever moved it.
+    /// Mark the message `id` as one whose words its client keeps.
+    pub fn keep(&mut self, id: &str) {
+        if let Some(message) = self.by_id.get_mut(id) {
+            message.kept = true;
+        }
+    }
+
     pub fn withdraw(&mut self, id: &str) -> Option<Message> {
         let message = self.by_id.get_mut(id)?;
         if !message.step.waiting() && message.step != Step::Dropped {

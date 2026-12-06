@@ -97,7 +97,7 @@ async fn a_queued_message_is_taken_back_and_never_read() {
         offer(&session, &queued, "Then say the word banana.").await,
         Offered::Wrote
     );
-    let back = session.withdraw(&queued).await.expect("withdraw");
+    let back = session.withdraw(&queued, true).await.expect("withdraw");
     assert!(
         matches!(&back, Withdrawal::Back(Some(message)) if message.text == "Then say the word banana."),
         "{back:?}"
@@ -130,7 +130,7 @@ async fn a_message_read_is_refused_and_a_retry_is_not_sent_again() {
         Offered::Already
     );
     assert!(matches!(
-        session.withdraw(&message).await.expect("withdraw"),
+        session.withdraw(&message, true).await.expect("withdraw"),
         Withdrawal::Refused(console::sent::Refusal {
             why: console::sent::Why::Read,
             ..
@@ -160,7 +160,7 @@ async fn a_held_command_is_taken_back_and_never_run() {
         Some(console::session::Stands::Held)
     );
     assert!(matches!(
-        session.withdraw(&held).await.expect("withdraw"),
+        session.withdraw(&held, true).await.expect("withdraw"),
         Withdrawal::Back(Some(_))
     ));
     until(&session, |s| turns(s) >= 1, 60).await;

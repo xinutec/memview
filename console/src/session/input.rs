@@ -132,8 +132,9 @@ impl Session {
     }
 
     /// Take a message back while the session has not read it. Its words go into
-    /// its conversation's draft, once, however often this is asked.
-    pub async fn withdraw(&self, id: &str) -> Result<Withdrawal> {
+    /// its conversation's draft, once, however often this is asked — unless not
+    /// `drafted`, for a client that keeps them itself.
+    pub async fn withdraw(&self, id: &str, drafted: bool) -> Result<Withdrawal> {
         let _deciding = self.deciding.lock().await;
         let known = self.state.lock().messages.get(id).cloned();
         let Some(message) = known else {
@@ -151,6 +152,9 @@ impl Session {
             Step::Withdrawn => return Ok(Withdrawal::Back(Some(message))),
             Step::Held | Step::Dropped => {}
             Step::Written | Step::Queued => {
+                if !drafted {
+                    self.change(|messages| messages.keep(id));
+                }
                 // Not in the queue at that moment: read, or not yet arrived — and a
                 // cancel that comes first takes the message out the moment it does
                 // (measured, at twenty seconds' wait). Which it is was said before
@@ -167,13 +171,15 @@ impl Session {
             }
         }
         let taken = self.change(|messages| messages.withdraw(id));
-        self.give_back(taken);
+        if drafted {
+            self.give_back(taken);
+        }
         Ok(Withdrawal::Back(Some(message)))
     }
 
     /// The words of a message just taken back, into its conversation's draft.
     fn give_back(&self, taken: Option<Message>) {
-        if let Some(message) = taken.filter(|it| !it.text.is_empty()) {
+        if let Some(message) = taken.filter(|it| !it.kept && !it.text.is_empty()) {
             self.drafts.give_back(&self.id, &message.text, now() as u64);
         }
     }

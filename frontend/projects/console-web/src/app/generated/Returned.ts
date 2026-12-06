@@ -3,7 +3,7 @@
 /**
  * A message taken back. Its words are in its conversation's draft already,
  * put there once however often this is asked; `drafted` is false for one that
- * never arrived, whose words only the client has. Pictures stay with a device,
+ * never arrived or was kept, whose words only the client has. Pictures stay with a device,
  * so their names come back every time.
  */
 export type Returned = { drafted: boolean, pictures: Array<string>, };

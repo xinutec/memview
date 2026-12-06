@@ -234,8 +234,8 @@ pub fn laid(
     }
     for message in waiting {
         let how = match message.stands {
-            Stands::Held => "held for the turn's end",
-            Stands::Unread => "not read yet",
+            Stands::Held => "held for the turn's end · ↑ takes it back",
+            Stands::Unread => "not read yet · ↑ takes it back",
             Stands::Read | Stands::Dropped => continue,
         };
         asked(&message.text, width, dim(), &mut out);

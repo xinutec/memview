@@ -3,4 +3,9 @@
 /**
  * Which message to take back.
  */
-export type Withdrawal = { id: string, };
+export type Withdrawal = { id: string, 
+/**
+ * The client puts the words back where they are typed itself: they do
+ * not go to the draft.
+ */
+keep?: boolean, };
