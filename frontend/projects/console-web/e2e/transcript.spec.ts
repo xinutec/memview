@@ -369,7 +369,7 @@ test('scrolling to the top fetches what came before it @ phone width', async ({ 
   });
   await page.goto(`/s/${RUNNING.id}`);
   await page.locator('.transcript').waitFor();
-  await expect(page.locator('.earlier')).toHaveCount(1);
+  await expect(page.locator('.earlier.more')).toHaveCount(1);
   // The control it replaces is gone, not merely hidden.
   await expect(page.getByRole('button', { name: 'earlier messages' })).toHaveCount(0);
 
@@ -455,12 +455,246 @@ test('scrolling to the top fetches what came before it @ phone width', async ({ 
   // asks for more goes with it.
   await toTheTop();
   await reaches(3);
-  await expect(page.locator('.earlier')).toHaveCount(0);
+  await expect(page.locator('.earlier.more')).toHaveCount(0);
 
   // And no amount of scrolling asks again for a conversation that has none.
   await toTheTop();
   await page.waitForTimeout(300);
   expect(asked, 'kept asking past the start of the file').toBe(3);
+});
+
+test('learning there is more above does not move what is being read @ phone width', async ({
+  page,
+}) => {
+  // Reported from the phone: scrolled up while a conversation opened, the view
+  // jumped down a little as it finished. The last thing a seed says is where it
+  // began, and only then does the mark over the transcript know there is more:
+  // drawn from nothing at that moment, it pushed every row down by its height.
+  await mockRunner(page);
+  await handControlOfTheStream(page);
+  await page.goto(`/s/${RUNNING.id}`);
+  await page.locator('.transcript').waitFor();
+  let seq = 0;
+  for (let n = 1; n <= 40; n++) {
+    await mutter(page, { kind: 'prompt', text: `Message ${n} of the seed.`, at: NEXT }, ++seq);
+  }
+  await expect.poll(() => distanceFromTheEnd(page)).toBeLessThan(4);
+  await page.evaluate(() => {
+    const box = document.querySelector('.transcript');
+    if (box) box.scrollTop -= 300;
+  });
+  const looking = () =>
+    page.evaluate(() => {
+      const box = document.querySelector('.transcript');
+      if (!box) return null;
+      const frame = box.getBoundingClientRect();
+      const first = [...box.querySelectorAll('li.entry')].find(
+        (row) => row.getBoundingClientRect().bottom > frame.top,
+      );
+      if (!first) return null;
+      return {
+        text: (first.textContent ?? '').trim().slice(0, 40),
+        at: Math.round(first.getBoundingClientRect().top - frame.top),
+      };
+    });
+  const before = await looking();
+  expect(before).not.toBeNull();
+  await say(page, { kind: 'joined', earlier: 52, from: 5000, restarted: false }, ++seq);
+  await expect(page.locator('.earlier.more')).toHaveCount(1);
+  // To the pixel: a scroll position is rounded where a row's height is not.
+  const after = await looking();
+  expect(after?.text, 'another row is at the top').toBe(before?.text);
+  expect(Math.abs((after?.at ?? 0) - (before?.at ?? 0)), 'the view moved').toBeLessThanOrEqual(1);
+});
+
+test('the live conversation replacing the kept copy does not move the reader @ phone width', async ({
+  page,
+}) => {
+  // Reported from the phone: opened after the app had reloaded, the conversation
+  // drew its kept copy at once, and the reader scrolled up while the live one
+  // was built behind it. The live one then replaced the copy whole — 137 entries
+  // for 131, every row drawn again — and the view jumped.
+  await mockRunner(page);
+  const said = (n: number): Timed => ({
+    kind: 'prompt',
+    text: `Message ${n} of the conversation.`,
+    at: NEXT,
+  });
+  // The runner's form: numbered events, then the line saying the replay is over.
+  const stream = (events: Timed[]): string =>
+    events.map((event) => `data: ${JSON.stringify(event)}`).join('\n\n') +
+    '\n\nevent: caught-up\ndata: now\n\n';
+  const range = (from: number, to: number): Timed[] =>
+    Array.from({ length: to - from + 1 }, (_, n) => said(from + n));
+  let release: () => void = () => undefined;
+  const answered = new Promise<void>((done) => (release = done));
+  let reloaded = false;
+  await routeStream(page, async (r) => {
+    if (!reloaded) {
+      await r.fulfill({ contentType: 'text/event-stream', body: stream(range(1, 60)) });
+      return;
+    }
+    await answered;
+    // The seed is a page, not the whole: it begins later than the copy did, and
+    // the session has said two things since.
+    await r.fulfill({
+      contentType: 'text/event-stream',
+      body: stream([...range(7, 62), { kind: 'joined', earlier: 6, from: 5000, restarted: false }]),
+    });
+  });
+  await page.goto(`/s/${RUNNING.id}`);
+  await page.getByText('Message 60 of the conversation.').waitFor();
+  // Leaving is what writes the whole copy; the reload after it is the app
+  // coming back with nothing in memory.
+  await page.getByRole('button', { name: 'all sessions' }).click();
+  // The copy is written asynchronously; see `chrome.spec.ts`.
+  await page.waitForTimeout(2000);
+
+  reloaded = true;
+  await page.goto(`/s/${RUNNING.id}`);
+  await page.getByText('Message 60 of the conversation.').waitFor();
+  await expect.poll(() => distanceFromTheEnd(page)).toBeLessThan(4);
+  await page.evaluate(() => {
+    const box = document.querySelector('.transcript');
+    if (box) box.scrollTop -= 900;
+  });
+  // A finger takes longer than a frame; the page has seen the scroll by then.
+  await page.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+  );
+  const looking = () =>
+    page.evaluate(() => {
+      const box = document.querySelector('.transcript');
+      if (!box) return null;
+      const frame = box.getBoundingClientRect();
+      const first = [...box.querySelectorAll('li.entry')].find(
+        (row) => row.getBoundingClientRect().bottom > frame.top,
+      );
+      if (!first) return null;
+      return {
+        text: (first.textContent ?? '').trim().slice(0, 40),
+        at: Math.round(first.getBoundingClientRect().top - frame.top),
+      };
+    });
+  const before = await looking();
+  expect(before).not.toBeNull();
+  // Every frame drawn from here: one showing other rows is a flash of the jump.
+  await page.evaluate(() => {
+    const seen: string[] = [];
+    (window as unknown as { __tops: string[] }).__tops = seen;
+    const box = document.querySelector('.transcript');
+    const watch = () => {
+      if (box) {
+        const frame = box.getBoundingClientRect();
+        const first = [...box.querySelectorAll('li.entry')].find(
+          (row) => row.getBoundingClientRect().bottom > frame.top,
+        );
+        seen.push((first?.textContent ?? '').trim().slice(0, 40));
+      }
+      requestAnimationFrame(watch);
+    };
+    requestAnimationFrame(watch);
+  });
+
+  release();
+  await page.getByText('Message 62 of the conversation.').waitFor({ state: 'attached' });
+  await page.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+  );
+  // To the pixel: a scroll position is rounded where a row's height is not.
+  const after = await looking();
+  expect(after?.text, 'another row is at the top').toBe(before?.text);
+  expect(Math.abs((after?.at ?? 0) - (before?.at ?? 0)), 'the view moved').toBeLessThanOrEqual(1);
+  const tops = await page.evaluate(() => (window as unknown as { __tops: string[] }).__tops);
+  expect(new Set(tops), 'a frame showed other rows').toEqual(new Set([before?.text]));
+});
+
+test('a reader who scrolls while a page loads stays where they are @ phone width', async ({
+  page,
+}) => {
+  // Reported from the phone: scrolled up while earlier messages loaded, the view
+  // jumped down a little once they came. The "reading earlier messages…" line
+  // grows over the transcript while the page is asked for, and the session can
+  // say more under it meanwhile; neither may move what the reader is looking at.
+  await mockRunner(page);
+  await handControlOfTheStream(page);
+  let release: () => void = () => undefined;
+  const answered = new Promise<void>((done) => (release = done));
+  await page.route('**/api/sessions/*/earlier?*', async (r) => {
+    await answered;
+    await r.fulfill({
+      json: {
+        from: 0,
+        events: Array.from({ length: 12 }, (_, n): Timed => ({
+          kind: 'prompt',
+          text: `Older message ${n + 1} — something said earlier this morning.`,
+          at: LATE,
+        })),
+      } satisfies Earlier,
+    });
+  });
+  await page.goto(`/s/${RUNNING.id}`);
+  await page.locator('.transcript').waitFor();
+  let seq = 0;
+  for (let n = 1; n <= 40; n++) {
+    await mutter(page, { kind: 'prompt', text: `Message ${n} of what was held.`, at: NEXT }, ++seq);
+  }
+  await say(page, { kind: 'joined', earlier: 52, from: 5000, restarted: false }, ++seq);
+  await expect.poll(() => distanceFromTheEnd(page)).toBeLessThan(4);
+
+  await page.evaluate(() => {
+    const box = document.querySelector('.transcript');
+    if (box) box.scrollTop = 0;
+  });
+  await expect(page.locator('.earlier')).toHaveText('reading earlier messages…');
+  // The reader goes on scrolling while it loads, and more is said at the end.
+  await page.evaluate(() => {
+    const box = document.querySelector('.transcript');
+    if (box) box.scrollTop = 150;
+  });
+  for (let n = 1; n <= 3; n++) {
+    await say(page, { kind: 'prompt', text: `Said while it loaded, ${n}.`, at: NEXT }, ++seq);
+  }
+  const looking = () =>
+    page.evaluate(() => {
+      const box = document.querySelector('.transcript');
+      if (!box) return null;
+      const frame = box.getBoundingClientRect();
+      const first = [...box.querySelectorAll('li.entry')].find(
+        (row) => row.getBoundingClientRect().bottom > frame.top,
+      );
+      if (!first) return null;
+      return {
+        text: (first.textContent ?? '').trim().slice(0, 40),
+        at: Math.round(first.getBoundingClientRect().top - frame.top),
+      };
+    });
+  const before = await looking();
+  expect(before).not.toBeNull();
+  for (let k = 0; k < 15; k++) {
+    console.log(
+      'B',
+      k,
+      await page.evaluate(() => {
+        const b = document.querySelector('.transcript');
+        return b
+          ? `${b.scrollTop} ${b.scrollHeight} ${b.clientHeight} ${b.querySelectorAll('li').length}`
+          : 'none';
+      }),
+      JSON.stringify(await looking()),
+    );
+    await page.waitForTimeout(100);
+  }
+
+  release();
+  await page.getByText('Older message 1 —').waitFor({ state: 'attached' });
+  await page.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+  );
+  // To the pixel: a scroll position is rounded where a row's height is not.
+  const after = await looking();
+  expect(after?.text, 'another row is at the top').toBe(before?.text);
+  expect(Math.abs((after?.at ?? 0) - (before?.at ?? 0)), 'the view moved').toBeLessThanOrEqual(1);
 });
 
 test('an answer does not pay for the newlines between its blocks @ phone width', async ({

@@ -127,11 +127,11 @@
   (touchend)="released()"
   (touchcancel)="released()"
 >
-  @if (more()) {
-    <li class="earlier" #brink aria-live="polite">
-      {{ loading() ? 'reading earlier messages…' : '' }}
-    </li>
-  }
+  <!-- Always there, at one line: appearing once the conversation knew it had
+       more, it pushed what was being read down. -->
+  <li class="earlier" #brink [class.more]="more()" aria-live="polite">
+    {{ loading() ? 'reading earlier messages…' : '' }}
+  </li>
 </ol>
 @if (updateWaiting()) {
   <p class="update">a newer build is ready — it will load when you leave the app</p>

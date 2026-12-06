@@ -85,6 +85,62 @@ function stands(how: Stands, deaf: boolean, waited: string): Standing | undefine
   }
 }
 
+/** A row on screen: how far it sat from the top of the view, what it said, and its place counted from the end. */
+interface Pinned {
+  readonly row: Element;
+  readonly at: number;
+  readonly text: string;
+  readonly fromEnd: number;
+}
+
+function rowsOf(box: HTMLElement): Element[] {
+  return [...box.querySelectorAll(':scope > li:not(.earlier)')];
+}
+
+/**
+ * The rows from the top of the view down, where each sits: what a reader is
+ * looking at, to be put back where it was once what is held changes.
+ */
+function pinned(box: HTMLElement): Pinned[] {
+  const top = box.getBoundingClientRect().top;
+  const rows = rowsOf(box);
+  return rows
+    .map((row, index) => ({ row, index }))
+    .filter(({ row }) => row.getBoundingClientRect().bottom > top)
+    .slice(0, 8)
+    .map(({ row, index }) => ({
+      row,
+      at: row.getBoundingClientRect().top - top,
+      text: row.textContent ?? '',
+      fromEnd: rows.length - index,
+    }));
+}
+
+/**
+ * Scroll so the first of `held` still on the page is where it was. A row
+ * drawn again — the live conversation replacing the kept copy draws every one
+ * again — is found by what it says, the one nearest its place from the end.
+ */
+function holdPlace(box: HTMLElement, held: readonly Pinned[]): void {
+  const rows = rowsOf(box);
+  const again = (one: Pinned): Element | undefined => {
+    let best: Element | undefined;
+    let off = Infinity;
+    rows.forEach((row, index) => {
+      if (row.textContent !== one.text) return;
+      const by = Math.abs(rows.length - index - one.fromEnd);
+      if (by < off) [best, off] = [row, by];
+    });
+    return best;
+  };
+  for (const one of held) {
+    const row = one.row.isConnected ? one.row : again(one);
+    if (!row) continue;
+    box.scrollTop += row.getBoundingClientRect().top - box.getBoundingClientRect().top - one.at;
+    return;
+  }
+}
+
 /**
  * What to show of a session: `next`, unless it is an older word on the same
  * session than `shown`. A poll asked before a send can be answered after it.
@@ -383,6 +439,15 @@ export class SessionView implements OnDestroy {
     });
     effect(() => {
       this.entries();
+      // Taken before the change is drawn: a reader who has scrolled away from
+      // the end keeps the rows they were reading where they were, whatever
+      // came above them or was drawn again.
+      const box = this.scroller()?.nativeElement;
+      const held = box && this.following.settled && !this.following.pinned ? pinned(box) : [];
+      // Put back as soon as it is drawn, before the screen shows it.
+      if (box && held.length) {
+        afterNextRender(() => holdPlace(box, held), { injector: this.injector });
+      }
       this.settled.set(false);
       requestAnimationFrame(() => {
         try {
@@ -412,7 +477,7 @@ export class SessionView implements OnDestroy {
     // Scrolling to the top fetches the page before it, once the view has settled.
     effect((onCleanup) => {
       this.pages();
-      if (!this.settled()) return;
+      if (!this.settled() || !this.more()) return;
       const mark = this.brink()?.nativeElement;
       const box = this.scroller()?.nativeElement;
       if (!mark || !box || typeof IntersectionObserver === 'undefined') return;
@@ -484,20 +549,13 @@ export class SessionView implements OnDestroy {
 
   private loadEarlier(): void {
     if (this.loading()) return;
-    const box = this.scroller()?.nativeElement;
-    const before = box?.scrollHeight ?? 0;
     this.loading.set(true);
     this.store.earlier(this.id()).subscribe({
+      // The reader's place is held as for any change to what is held.
       next: () => {
         this.loading.set(false);
         this.trouble.set('');
-        afterNextRender(
-          () => {
-            if (box) box.scrollTop += box.scrollHeight - before;
-            this.pages.update((n) => n + 1);
-          },
-          { injector: this.injector },
-        );
+        afterNextRender(() => this.pages.update((n) => n + 1), { injector: this.injector });
       },
       error: (err: unknown) => {
         this.loading.set(false);
