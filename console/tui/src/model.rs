@@ -1,6 +1,7 @@
 //! What the client knows.
 
 use crate::completion::{Suggestion, suggest};
+use crate::draft::{Draft, difference};
 use crate::input::Input;
 use crate::lines::{card, laid};
 use crate::msg::Page;
@@ -11,7 +12,7 @@ use console::protocol::{Annotation, Answer, Commands, Event, Reply};
 use console::session::{Stands, Summary, Waiting};
 use console::usage::Reading;
 use ratatui::text::Line;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 /// How wide the list of sessions is, borders included.
 pub const LIST_WIDTH: u16 = 30;
@@ -286,6 +287,13 @@ pub struct Model {
     pub offered: usize,
     /// The message said before that is in the box, while one is.
     pub recalled: Option<Recalled>,
+    /// What is written and not sent, by session id, as the runner and the
+    /// phone hold it. The box is the open conversation's.
+    pub drafts: HashMap<String, Draft>,
+    /// The runner's draft cursor: every draft changed up to it has been taken.
+    pub drafts_since: u64,
+    /// Drafts changed here and not yet sent.
+    pub unsent: BTreeSet<String>,
     /// The first row the list shows: kept, so that moving up a long list
     /// scrolls it only once the cursor reaches its top.
     pub list_top: usize,
@@ -321,6 +329,9 @@ impl Model {
             offered: 0,
             list_top: 0,
             recalled: None,
+            drafts: HashMap::new(),
+            drafts_since: 0,
+            unsent: BTreeSet::new(),
         }
     }
 
@@ -504,9 +515,95 @@ impl Model {
             self.recalled = None;
         }
         self.open = Some(id.to_string());
+        if changed {
+            self.load_draft();
+        }
         self.selected = Some(id.to_string());
         self.talks.entry(id.to_string()).or_default();
         changed
+    }
+
+    /// Whether the box holds a note on a question rather than a message: that
+    /// is no draft.
+    fn noting(&self) -> bool {
+        self.talk()
+            .is_some_and(|talk| talk.answer.writing == Writing::Note)
+    }
+
+    /// The box into the open conversation's draft, where it differs.
+    pub fn keep_draft(&mut self) {
+        let Some(id) = self.open.clone() else {
+            return;
+        };
+        if self.noting() {
+            return;
+        }
+        if self
+            .drafts
+            .entry(id.clone())
+            .or_default()
+            .write(&self.input.text)
+        {
+            self.unsent.insert(id);
+        }
+    }
+
+    /// The open conversation's draft into the box, the cursor at its end.
+    pub fn load_draft(&mut self) {
+        let text = self
+            .open
+            .as_ref()
+            .and_then(|id| self.drafts.get(id))
+            .map(Draft::text)
+            .unwrap_or_default();
+        self.input = Input::default();
+        self.input.insert_str(&text);
+    }
+
+    /// Drafts the runner sent, merged with what is here. The box follows the
+    /// open conversation's, its cursor kept on the words it was among.
+    pub fn drafted(&mut self, documents: Vec<console::drafts::DraftDoc>, checkpoint: u64) {
+        for doc in documents {
+            if let Some(update) = console::drafts::from_base64(&doc.update) {
+                self.drafts.entry(doc.ulid).or_default().merge(&update);
+            }
+        }
+        self.drafts_since = self.drafts_since.max(checkpoint);
+        let Some(id) = self.open.clone() else {
+            return;
+        };
+        if self.noting() {
+            return;
+        }
+        let now = self.drafts.get(&id).map(Draft::text).unwrap_or_default();
+        if now == self.input.text {
+            return;
+        }
+        let (at, removed, added) = difference(&self.input.text, &now);
+        let cursor = self.input.at;
+        // Into an empty box, as on opening: the cursor after the words.
+        self.input.at = if self.input.text.is_empty() {
+            now.len()
+        } else if cursor <= at {
+            cursor
+        } else if cursor >= at + removed {
+            cursor - removed + added.len()
+        } else {
+            at + added.len()
+        };
+        self.input.text = now;
+    }
+
+    /// The drafts to send, each a session and its whole document; no longer
+    /// unsent until a round fails.
+    pub fn unsent_drafts(&mut self) -> Vec<(String, Vec<u8>)> {
+        std::mem::take(&mut self.unsent)
+            .into_iter()
+            .filter_map(|id| {
+                let state = self.drafts.get(&id)?.state();
+                Some((id, state))
+            })
+            .collect()
     }
 
     /// One thing a stream said about the session `id`.

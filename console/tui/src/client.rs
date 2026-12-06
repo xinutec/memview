@@ -3,6 +3,7 @@
 use crate::msg::{Msg, Page, Streamed};
 use anyhow::{Context, Result, bail};
 use console::api::Overview;
+use console::drafts::DraftDoc;
 use console::protocol::{Commands, Reply, Timed};
 use tokio::sync::mpsc;
 
@@ -86,6 +87,57 @@ pub async fn send(
         .await
         .context("sending")?;
     answered(reply).await.map(|_| ())
+}
+
+/// One round of drafts: push `push`, each a session and its document, then pull
+/// everything past `since`. What both answer, and the new cursor.
+pub async fn sync_drafts(
+    http: &reqwest::Client,
+    desk: &str,
+    since: u64,
+    push: &[(String, Vec<u8>)],
+    now: u64,
+) -> Result<(Vec<DraftDoc>, u64)> {
+    use base64::Engine as _;
+    let url = format!("http://{desk}/api/sync/drafts");
+    let mut documents = Vec::new();
+    if !push.is_empty() {
+        let entries: Vec<serde_json::Value> = push
+            .iter()
+            .map(|(id, state)| {
+                let update = base64::engine::general_purpose::STANDARD.encode(state);
+                serde_json::json!({ "ulid": id, "update": update, "at": now })
+            })
+            .collect();
+        let reply = http
+            .post(&url)
+            .json(&entries)
+            .send()
+            .await
+            .context("saving drafts")?;
+        documents = answered(reply)
+            .await?
+            .json::<Vec<DraftDoc>>()
+            .await
+            .context("reading saved drafts")?;
+    }
+    #[derive(serde::Deserialize)]
+    struct Pulled {
+        documents: Vec<DraftDoc>,
+        checkpoint: console::drafts::Checkpoint,
+    }
+    let reply = http
+        .get(format!("{url}?since={since}"))
+        .send()
+        .await
+        .context("asking for drafts")?;
+    let pulled = answered(reply)
+        .await?
+        .json::<Pulled>()
+        .await
+        .context("reading drafts")?;
+    documents.extend(pulled.documents);
+    Ok((documents, pulled.checkpoint.rev))
 }
 
 /// Take back the message `message` while the session has not read it. Its

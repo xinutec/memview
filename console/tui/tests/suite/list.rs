@@ -192,8 +192,14 @@ fn a_tick_asks_the_runner_and_ctrl_c_quits() {
     let mut model = Model::default();
     assert_eq!(
         update(&mut model, Msg::Tick(NOW)).cmds,
-        [Cmd::List],
-        "a tick asks"
+        [
+            Cmd::List,
+            Cmd::SyncDrafts {
+                since: 0,
+                push: Vec::new()
+            }
+        ],
+        "a tick asks for the list and the drafts"
     );
     let ctrl_c = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
     assert_eq!(update(&mut model, Msg::Key(ctrl_c)).cmds, [Cmd::Quit]);

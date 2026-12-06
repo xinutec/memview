@@ -417,6 +417,10 @@ fn a_stream_that_ended_is_followed_again_from_where_it_had_got_to() {
         step.cmds,
         [
             Cmd::List,
+            Cmd::SyncDrafts {
+                since: 0,
+                push: Vec::new()
+            },
             Cmd::Open {
                 session: ID.to_string(),
                 after: Some(9)
@@ -424,9 +428,10 @@ fn a_stream_that_ended_is_followed_again_from_where_it_had_got_to() {
         ]
     );
     // And not asked for twice.
-    assert_eq!(
-        update(&mut model, Msg::Tick(NOON as u64 + 4000)).cmds,
-        [Cmd::List]
+    let again = update(&mut model, Msg::Tick(NOON as u64 + 4000)).cmds;
+    assert!(
+        !again.iter().any(|cmd| matches!(cmd, Cmd::Open { .. })),
+        "{again:?}"
     );
 }
 
@@ -839,6 +844,34 @@ fn what_is_typed_breaks_before_the_word_that_does_not_fit() {
     assert_eq!(long.shown(13).0, ["abcdefghij", "klmno", "x"]);
 }
 
+/// Found by use: a space typed at the end of a full line began the next line,
+/// which then started one column in. It hangs at the end of its line, and the
+/// cursor waits at the start of the next.
+#[test]
+fn a_space_at_the_end_of_a_line_hangs_and_the_next_word_starts_the_next_line() {
+    use console_tui::input::Input;
+    let mut input = Input::default();
+    // Ten columns of text, as above: the line is full when the space comes.
+    input.insert_str("abcd efghi ");
+    assert_eq!(
+        input.shown(13),
+        (vec!["abcd efghi".to_string(), String::new()], (0, 1))
+    );
+    input.insert_str("j");
+    assert_eq!(
+        input.shown(13),
+        (vec!["abcd efghi".to_string(), "j".to_string()], (1, 1))
+    );
+    // Before the hanging space, the cursor stands in the line's free column.
+    input.left();
+    input.left();
+    assert_eq!(input.shown(13).1, (10, 0));
+    // More spaces hang with it, and nothing starts the next line one column in.
+    let mut spaces = Input::default();
+    spaces.insert_str("abcd efghi   klm");
+    assert_eq!(spaces.shown(13).0, ["abcd efghi", "klm"]);
+}
+
 /// Found in review: with the pane scrolled back, each thing the session said
 /// slid the text under the reader.
 #[test]
@@ -995,4 +1028,25 @@ fn up_and_down_go_through_what_was_said_reading_earlier_pages_for_more() {
     // Sent, the next Up starts again from the newest.
     key(&mut model, KeyCode::Enter);
     assert_eq!(up(&mut model).0, "three");
+}
+
+/// Found by use: after a paste the cursor stood a column past the text. A
+/// terminal pastes a line break as a carriage return, which the box counted
+/// as a column and the terminal drew as nothing.
+#[test]
+fn a_paste_breaks_lines_where_the_terminal_sent_returns() {
+    let mut model = opened();
+    update(
+        &mut model,
+        Msg::Paste("first\r\nsecond\rthird\tend\u{7}".to_string()),
+    );
+    assert_eq!(model.input.text, "first\nsecond\nthird    end");
+    let (lines, cursor) = model.input.shown(60);
+    assert_eq!(lines, ["first", "second", "third    end"]);
+    assert_eq!(cursor, ("third    end".len(), 2));
+    // Where the cursor stands is right after the last character drawn.
+    update(&mut model, Msg::Paste("hello\r".to_string()));
+    let (lines, cursor) = model.input.shown(60);
+    assert_eq!(lines.last().map(String::as_str), Some(""));
+    assert_eq!(cursor, (0, 3));
 }

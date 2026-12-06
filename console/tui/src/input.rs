@@ -1,6 +1,6 @@
 //! The line being typed.
 
-use unicode_width::UnicodeWidthStr;
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Input {
@@ -95,63 +95,110 @@ impl Input {
 
     /// The text as lines that fit `width` columns behind a two-column prompt
     /// with the cursor after them, and where the cursor is: column, line.
-    /// A line breaks before the word that does not fit; a word longer than a
-    /// line is cut where the line ends.
+    /// Whole words are placed in turn: one that does not fit starts the next
+    /// line, one longer than a line is cut where the line ends, and spaces that
+    /// do not fit hang past the end of theirs, as in any text box.
     pub fn shown(&self, width: usize) -> (Vec<String>, (usize, usize)) {
         // A column is kept free after the last character of a line, for the
         // cursor to stand in: without it the cursor of a full line stood on
         // the pane's border.
-        let room = width.saturating_sub(3).max(1);
-        let wide = |c: char| unicode_width::UnicodeWidthChar::width(c).unwrap_or(0);
-        let mut lines = vec![String::new()];
-        // Where each character stands, column and line, in the order typed;
-        // and where in its line the word being typed began, with its index
-        // here.
-        let mut stands: Vec<(usize, usize)> = Vec::new();
-        let mut word: Option<(usize, usize)> = None;
-        for c in self.text.chars() {
-            if c == '\n' {
-                stands.push((lines.last().map_or(0, |line| line.width()), lines.len() - 1));
-                lines.push(String::new());
-                word = None;
-                continue;
+        let mut laid = Laid::new(width.saturating_sub(3).max(1));
+        for (n, line) in self.text.split('\n').enumerate() {
+            if n > 0 {
+                laid.stand();
+                laid.break_line();
             }
-            let line = lines.len() - 1;
-            let used = lines[line].width();
-            if used + wide(c) > room {
-                match word {
-                    // The word began after something else on this line: it
-                    // goes to the next line whole.
-                    Some((from, first)) if from > 0 && c != ' ' => {
-                        let moved = lines[line].split_off(from);
-                        let trimmed = lines[line].trim_end().len();
-                        lines[line].truncate(trimmed);
-                        let mut column = 0;
-                        for (at, moved_char) in moved.chars().enumerate() {
-                            stands[first + at] = (column, line + 1);
-                            column += wide(moved_char);
-                        }
-                        lines.push(moved);
-                        word = Some((0, first));
-                    }
-                    _ => {
-                        lines.push(String::new());
-                        word = None;
-                    }
+            let mut rest = line;
+            while !rest.is_empty() {
+                let word_end = rest.find(' ').unwrap_or(rest.len());
+                let spaces_end = rest[word_end..]
+                    .find(|c| c != ' ')
+                    .map_or(rest.len(), |at| word_end + at);
+                laid.word(&rest[..word_end]);
+                for _ in word_end..spaces_end {
+                    laid.space();
                 }
+                rest = &rest[spaces_end..];
             }
-            let line = lines.len() - 1;
-            if c == ' ' {
-                word = None;
-            } else if word.is_none() {
-                word = Some((lines[line].len(), stands.len()));
-            }
-            stands.push((lines[line].width(), line));
-            lines[line].push(c);
         }
-        let before = self.text[..self.at].chars().count();
-        let end = (lines.last().map_or(0, |line| line.width()), lines.len() - 1);
-        let cursor = stands.get(before).copied().unwrap_or(end);
-        (lines, cursor)
+        laid.done(self.text[..self.at].chars().count())
+    }
+}
+
+/// Lines being filled, and where each character went.
+struct Laid {
+    room: usize,
+    lines: Vec<String>,
+    /// Where each character stands, column and line, in the order typed.
+    stands: Vec<(usize, usize)>,
+    /// Spaces past the end of the line: the next word starts the next one.
+    hanging: bool,
+}
+
+impl Laid {
+    fn new(room: usize) -> Self {
+        Self {
+            room,
+            lines: vec![String::new()],
+            stands: Vec::new(),
+            hanging: false,
+        }
+    }
+
+    fn used(&self) -> usize {
+        self.lines.last().map_or(0, |line| line.width())
+    }
+
+    /// The next character stands where the line ends, or in its free column.
+    fn stand(&mut self) {
+        let at = (self.used().min(self.room), self.lines.len() - 1);
+        self.stands.push(at);
+    }
+
+    fn break_line(&mut self) {
+        // Spaces before the break are drawn as nothing, and kept as nothing.
+        if let Some(last) = self.lines.last_mut() {
+            last.truncate(last.trim_end_matches(' ').len());
+        }
+        self.lines.push(String::new());
+        self.hanging = false;
+    }
+
+    fn word(&mut self, word: &str) {
+        if word.is_empty() {
+            return;
+        }
+        if self.hanging || (self.used() > 0 && self.used() + word.width() > self.room) {
+            self.break_line();
+        }
+        for c in word.chars() {
+            if self.used() + c.width().unwrap_or(0) > self.room {
+                self.break_line();
+            }
+            self.stand();
+            if let Some(last) = self.lines.last_mut() {
+                last.push(c);
+            }
+        }
+    }
+
+    fn space(&mut self) {
+        self.stand();
+        if self.hanging || self.used() + 1 > self.room {
+            self.hanging = true;
+        } else if let Some(last) = self.lines.last_mut() {
+            last.push(' ');
+        }
+    }
+
+    /// The lines, and where the cursor stands before character `before`.
+    fn done(mut self, before: usize) -> (Vec<String>, (usize, usize)) {
+        // After a hanging space the cursor is where the next word will be.
+        if self.hanging {
+            self.break_line();
+        }
+        let end = (self.used(), self.lines.len() - 1);
+        let cursor = self.stands.get(before).copied().unwrap_or(end);
+        (self.lines, cursor)
     }
 }

@@ -83,6 +83,8 @@ async fn main() -> Result<()> {
     }
     // One asking at a time: a slow runner is not asked again while it answers.
     let mut asking = false;
+    // One round of drafts at a time, for the same reason.
+    let mut syncing = false;
     // The one stream followed.
     let mut stream: Option<tokio::task::JoinHandle<()>> = None;
     let outcome = 'run: loop {
@@ -99,12 +101,46 @@ async fn main() -> Result<()> {
             if matches!(msg, Msg::Listed(_)) {
                 asking = false;
             }
+            if matches!(msg, Msg::Drafted { .. } | Msg::DraftsFailed { .. }) {
+                syncing = false;
+            }
             let step = update(&mut model, msg);
             redraw |= step.redraw;
             for cmd in step.cmds {
                 let (http, desk, back) = (http.clone(), desk.clone(), tx.clone());
                 match cmd {
-                    Cmd::Quit => break 'run Ok(()),
+                    Cmd::Quit => {
+                        // What was typed since the last round, before going.
+                        let push = model.unsent_drafts();
+                        if !push.is_empty() {
+                            let saved = client::sync_drafts(&http, &desk, 0, &push, now()).await;
+                            if let Err(why) = saved {
+                                break 'run Err(why.context("the last of the drafts"));
+                            }
+                        }
+                        break 'run Ok(());
+                    }
+                    Cmd::SyncDrafts { push, .. } if syncing => {
+                        model.unsent.extend(push.into_iter().map(|(id, _)| id))
+                    }
+                    Cmd::SyncDrafts { since, push } => {
+                        syncing = true;
+                        tokio::spawn(async move {
+                            let msg = match client::sync_drafts(&http, &desk, since, &push, now())
+                                .await
+                            {
+                                Ok((documents, checkpoint)) => Msg::Drafted {
+                                    documents,
+                                    checkpoint,
+                                },
+                                Err(why) => Msg::DraftsFailed {
+                                    unsent: push.into_iter().map(|(id, _)| id).collect(),
+                                    why: format!("{why:#}"),
+                                },
+                            };
+                            tell(&back, msg).await;
+                        });
+                    }
                     Cmd::List if asking => {}
                     Cmd::List => {
                         asking = true;

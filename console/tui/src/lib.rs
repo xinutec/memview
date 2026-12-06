@@ -8,6 +8,7 @@
 
 pub mod client;
 pub mod completion;
+pub mod draft;
 pub mod heat;
 pub mod input;
 pub mod lines;

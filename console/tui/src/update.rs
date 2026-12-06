@@ -24,11 +24,31 @@ fn then(cmds: Vec<Cmd>) -> Step {
 }
 
 pub fn update(model: &mut Model, msg: Msg) -> Step {
+    let step = changed(model, msg);
+    // Whatever changed the box, the draft follows: typing, a message taken
+    // back or brought back, one that failed to send.
+    model.keep_draft();
+    step
+}
+
+/// Pasted text as the box holds it. A terminal pastes a line break as a
+/// carriage return, which the box counted as a column and drew as nothing; a
+/// tab, which the box cannot place, is four spaces.
+fn pasted(text: &str) -> String {
+    text.replace("\r\n", "\n")
+        .replace('\r', "\n")
+        .replace('\t', "    ")
+        .chars()
+        .filter(|c| *c == '\n' || !c.is_control())
+        .collect()
+}
+
+fn changed(model: &mut Model, msg: Msg) -> Step {
     match msg {
         Msg::Key(key) => key_pressed(model, key),
         Msg::Paste(text) => {
             if model.focus == Focus::Talk && !model.answering() {
-                model.input.insert_str(&text);
+                model.input.insert_str(&pasted(&text));
                 redraw()
             } else {
                 Step::default()
@@ -60,7 +80,13 @@ pub fn update(model: &mut Model, msg: Msg) -> Step {
         // ended is followed again from where it had got to.
         Msg::Tick(now) => {
             model.now = now;
-            let mut cmds = vec![Cmd::List];
+            let mut cmds = vec![
+                Cmd::List,
+                Cmd::SyncDrafts {
+                    since: model.drafts_since,
+                    push: model.unsent_drafts(),
+                },
+            ];
             if let Some(id) = model.open.clone()
                 && let Some(talk) = model.talks.get_mut(&id)
                 && !talk.following
@@ -75,12 +101,25 @@ pub fn update(model: &mut Model, msg: Msg) -> Step {
         }
         Msg::Stream(id, said) => {
             let shown = model.open.as_deref() == Some(id.as_str());
+            let noting = model
+                .talk()
+                .is_some_and(|talk| talk.answer.writing == Writing::Note);
             if let Streamed::Closed(why) = &said
                 && shown
             {
                 model.said = Some(format!("the stream ended: {why}"));
             }
             model.stream(&id, said);
+            // A question settled elsewhere ends the note on it: the box is the
+            // draft again, not the note.
+            if shown
+                && noting
+                && model
+                    .talk()
+                    .is_some_and(|talk| talk.answer.writing != Writing::Note)
+            {
+                model.load_draft();
+            }
             Step {
                 cmds: Vec::new(),
                 redraw: shown,
@@ -137,6 +176,23 @@ pub fn update(model: &mut Model, msg: Msg) -> Step {
                 }
                 Err(why) => model.said = Some(format!("not taken back: {why}")),
             }
+            redraw()
+        }
+        Msg::Drafted {
+            documents,
+            checkpoint,
+        } => {
+            model.drafted(documents, checkpoint);
+            redraw()
+        }
+        // Said only when words were being saved: a runner that cannot be
+        // reached for drafts cannot be reached for the list either, which says so.
+        Msg::DraftsFailed { unsent, why } => {
+            if unsent.is_empty() {
+                return Step::default();
+            }
+            model.unsent.extend(unsent);
+            model.said = Some(format!("draft not saved: {why}"));
             redraw()
         }
         Msg::Commands(id, commands) => {
@@ -407,6 +463,8 @@ fn noting_key(model: &mut Model, key: KeyEvent) -> Option<Step> {
     } else {
         talk.answer.writing = Writing::Nothing;
     }
+    // The note is kept with the answer; the box is the draft again.
+    model.load_draft();
     Some(redraw())
 }
 

@@ -712,6 +712,8 @@ name = "console-tui"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "axum",
+ "base64",
  "chrono",
  "console",
  "ratatui",
@@ -722,6 +724,7 @@ dependencies = [
  "tokio",
  "unicode-width",
  "uuid",
+ "yrs",
 ]
 
 [[package]]

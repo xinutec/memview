@@ -1,6 +1,7 @@
 //! What happens, and what is to be done about it.
 
 use console::api::Overview;
+use console::drafts::DraftDoc;
 use console::protocol::{Commands, Reply, Timed};
 use ratatui::crossterm::event::KeyEvent;
 use serde::Deserialize;
@@ -56,6 +57,16 @@ pub enum Msg {
         text: String,
         outcome: Result<(), String>,
     },
+    /// Drafts the runner holds, merged or past the cursor, and the new cursor.
+    Drafted {
+        documents: Vec<DraftDoc>,
+        checkpoint: u64,
+    },
+    /// A round of drafts failed; those pushed in it are still to send.
+    DraftsFailed {
+        unsent: Vec<String>,
+        why: String,
+    },
     /// The cursor has rested since the move numbered.
     Rested(u64),
     /// What the session named can be told, when it has said.
@@ -91,6 +102,12 @@ pub enum Cmd {
     Send {
         session: String,
         text: String,
+    },
+    /// Send the drafts changed here, each session's whole document, then ask
+    /// for every draft changed past `since`.
+    SyncDrafts {
+        since: u64,
+        push: Vec<(String, Vec<u8>)>,
     },
     /// Take back a message the session has not read, its words kept here.
     TakeBack {
