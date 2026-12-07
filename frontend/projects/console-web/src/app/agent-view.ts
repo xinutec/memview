@@ -21,6 +21,7 @@ import { reason } from './errors';
 import { Folding } from './folding';
 import { type Change, type Entry, type Timed, type ToolCall } from './models';
 import { ParseSheet } from './parse-sheet';
+import { Link } from './link';
 import { Roster } from './roster';
 import { TranscriptList } from './transcript-list';
 import { type Block, blocks, fold } from './transcript';
@@ -48,6 +49,7 @@ export class AgentView {
 
   private readonly api = inject(ConsoleApi);
   private readonly roster = inject(Roster);
+  private readonly link = inject(Link);
   private readonly sheets = inject(Sheets);
   private readonly injector = inject(Injector);
 
@@ -94,8 +96,7 @@ export class AgentView {
         untracked(() => this.extend());
         return;
       }
-      const timer = setInterval(() => this.extend(), REREAD_MS);
-      onCleanup(() => clearInterval(timer));
+      onCleanup(untracked(() => this.link.repeat(REREAD_MS, () => this.extend())));
     });
   }
 

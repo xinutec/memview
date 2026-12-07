@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { RETRY_MS, type Source, type Streamed, following } from './following-stream';
+import { type Source, type Streamed, following } from './following-stream';
+import { Link, RETRY_MS } from './link';
 import type { Timed } from './models';
 import { last } from './testing';
 
@@ -44,17 +45,19 @@ describe('following a session', () => {
   function listening(after = 0) {
     const made: Fake[] = [];
     const got: Streamed[] = [];
+    const link = new Link();
     const watching = following(
       '/api/sessions/s1/events',
       after,
       () => EVENT,
+      link,
       (url) => {
         const fake = new Fake(url);
         made.push(fake);
         return fake;
       },
     ).subscribe((one) => got.push(one));
-    return { made, got, watching };
+    return { made, got, watching, link };
   }
 
   it('asks again by itself after a drop, and says when', () => {
@@ -110,6 +113,19 @@ describe('following a session', () => {
     const before = Date.now();
     last(made).drops();
     expect(last(got)).toEqual({ kind: 'offline', again: before + RETRY_MS[0] });
+  });
+
+  it('asks at once when the runner answers again, not when its own wait is up', () => {
+    const { made, link } = listening();
+    last(made).drops();
+    vi.advanceTimersByTime(RETRY_MS[0]);
+    last(made).drops();
+    link.unanswered();
+    link.answered();
+    expect(made.length).toBe(3);
+    // And the wait it was sitting out is over with: no second connection.
+    vi.advanceTimersByTime(60_000);
+    expect(made.length).toBe(3);
   });
 
   it('stops asking when nobody listens', () => {

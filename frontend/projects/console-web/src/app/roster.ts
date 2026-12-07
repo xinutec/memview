@@ -5,11 +5,12 @@ import { ConsoleApi } from './console-api';
 import { reason } from './errors';
 import { Local } from './local';
 import type { Overview } from './models';
+import { Link } from './link';
 import { Patience } from './patience';
 import { Reach } from './reach';
 import { Updates } from './updates';
 
-/** How often the runner is asked what it is holding. */
+/** How often the runner is asked what it is holding, while it answers. */
 const EVERY_MS = 5000;
 
 /** How often the answer is kept for the next start, at most. */
@@ -29,6 +30,7 @@ export class Roster {
 
   private store = inject(Local);
   private reach = inject(Reach);
+  private link = inject(Link);
   private keptAt = 0;
 
   /** The last answer, or before the first one the answer this phone kept, if any. */
@@ -43,7 +45,7 @@ export class Roster {
    */
   readonly notice = this.patience.worth;
 
-  private timer?: ReturnType<typeof setInterval>;
+  private stop?: () => void;
   private readers = 0;
 
   constructor() {
@@ -64,21 +66,21 @@ export class Roster {
    */
   follow(): () => void {
     this.readers += 1;
-    this.ask();
-    this.timer ??= setInterval(() => this.ask(), EVERY_MS);
+    // Asked at once by a second reader too: it arrives wanting the latest.
+    if (this.stop) this.ask();
+    this.stop ??= this.link.repeat(EVERY_MS, () => this.ask());
     let stopped = false;
     return () => {
       if (stopped) return;
       stopped = true;
       this.readers -= 1;
       if (this.readers > 0) return;
-      clearInterval(this.timer);
-      this.timer = undefined;
+      this.stop?.();
+      this.stop = undefined;
     };
   }
 
-  /** Ask now — for the app coming back to the front. See [[Foreground]]. */
-  ask(): void {
+  private ask(): void {
     this.api.state().subscribe({
       next: (state) => {
         this.state.set(state);
@@ -105,6 +107,7 @@ export class Roster {
           kind: 'runner',
           what: reason(err),
           since: stretch?.first_failure ?? now,
+          again: this.link.again(),
           ...(stretch?.last_answer !== undefined && { answered: stretch.last_answer }),
         });
       },

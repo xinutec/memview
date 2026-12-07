@@ -35,6 +35,7 @@ import {
   type Withdrawal,
 } from './models';
 import { type Streamed, following } from './following-stream';
+import { Link } from './link';
 import { type Known } from './modes';
 import { type Picture, fetchedAt, thumbnailAt } from './picture';
 import { type Answers, type Notes } from './questions';
@@ -44,6 +45,7 @@ export type { Streamed } from './following-stream';
 @Injectable({ providedIn: 'root' })
 export class ConsoleApi {
   private readonly http = inject(HttpClient);
+  private readonly link = inject(Link);
 
   /** What this client saw of stretches the runner did not answer — see [[Reach]]. */
   reach(stretches: readonly Unreached[]): Observable<void> {
@@ -210,7 +212,7 @@ export class ConsoleApi {
 
   /** The session's events from `after`, then live, as server-sent events. */
   follow(id: string, after: number): Observable<Streamed> {
-    return following(`${session(id)}/events`, after, parse);
+    return following(`${session(id)}/events`, after, parse, this.link);
   }
 }
 

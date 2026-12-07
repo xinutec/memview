@@ -5,6 +5,7 @@ import { firstValueFrom } from 'rxjs';
 import { clock } from './clock';
 import { ConsoleApi } from './console-api';
 import { Drafts } from './drafts';
+import { Link } from './link';
 import { Local } from './local';
 import type { Accepted } from './generated/Accepted';
 import type { Refusal } from './generated/Refusal';
@@ -232,7 +233,7 @@ async function answered(sent: Promise<unknown>): Promise<{ status: number; body:
 
 const KEY = 'outbox';
 
-/** How often a waiting message is tried again while the phone has one to send. */
+/** How often a waiting message is tried again while the runner answers. */
 const RETRY_MS = 15_000;
 
 @Injectable({ providedIn: 'root' })
@@ -241,6 +242,7 @@ export class Outbox {
   private store = inject(Local);
   private drafts = inject(Drafts);
   private sessions = inject(SessionStore);
+  private link = inject(Link);
 
   private readonly held = signal<readonly Outgoing[]>([]);
   /** Every message the Mac does not have yet, oldest first. */
@@ -260,17 +262,12 @@ export class Outbox {
       }
     });
     void this.loaded.then(() => this.drain());
-    const wake = () => void this.drain();
-    if (typeof window !== 'undefined') {
-      window.addEventListener('online', wake);
-      document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'visible') wake();
-      });
-    }
-    const timer = setInterval(() => {
-      if (this.held().length) wake();
-    }, RETRY_MS);
-    inject(DestroyRef).onDestroy(() => clearInterval(timer));
+    // And when the runner answers again, or the phone is back — see [[Link]].
+    inject(DestroyRef).onDestroy(
+      this.link.repeat(RETRY_MS, () => {
+        if (this.held().length) void this.drain();
+      }),
+    );
   }
 
   /** Put a message in the outbox and start sending. */

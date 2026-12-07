@@ -26,7 +26,6 @@ import { Drafts } from './drafts';
 import { reason } from './errors';
 import { Folding } from './folding';
 import { Following, measure } from './following';
-import { Foreground } from './foreground';
 import { Here } from './here';
 import { Lasted } from './lasted';
 import { EffortBars } from './effort-bars';
@@ -183,7 +182,6 @@ export class SessionView implements OnDestroy {
   private readonly drafts = inject(Drafts);
   private readonly roster = inject(Roster);
   private readonly telemetry = inject(Telemetry);
-  private readonly foreground = inject(Foreground);
   private readonly until = inject(DestroyRef);
   private readonly injector = inject(Injector);
 
@@ -417,8 +415,6 @@ export class SessionView implements OnDestroy {
       this.id();
       untracked(() => this.drafts.sync());
     });
-    this.foreground.onReturn(() => this.roster.ask(), this.until);
-    this.foreground.onReturn(() => this.drafts.sync(), this.until);
 
     // The soft keyboard resizes the viewport; keep the end in view through it.
     const viewport = window.visualViewport;

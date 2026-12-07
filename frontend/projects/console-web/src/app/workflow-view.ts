@@ -7,6 +7,7 @@ import { scaffoldTitle } from '@xinutec/ui-scaffold';
 
 import { ConsoleApi } from './console-api';
 import { reason } from './errors';
+import { Link } from './link';
 import { type Agent, type Run, type ToolCall } from './models';
 import { Roster } from './roster';
 import { fold } from './transcript';
@@ -34,6 +35,7 @@ export class WorkflowView {
 
   private readonly api = inject(ConsoleApi);
   private readonly roster = inject(Roster);
+  private readonly link = inject(Link);
 
   protected readonly got = signal<Run | undefined>(undefined);
   protected readonly trouble = signal<string | undefined>(undefined);
@@ -65,10 +67,11 @@ export class WorkflowView {
           },
           error: (wrong: unknown) => this.trouble.set(reason(wrong)),
         });
-      read();
-      if (this.going() === false) return;
-      const timer = setInterval(read, REREAD_MS);
-      onCleanup(() => clearInterval(timer));
+      if (this.going() === false) {
+        read();
+        return;
+      }
+      onCleanup(this.link.repeat(REREAD_MS, read));
     });
   }
 

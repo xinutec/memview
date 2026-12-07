@@ -1302,6 +1302,7 @@ test('no answer from the runner says since when, and the stretch is handed over 
   const banner = page.locator('app-notice');
   await expect(banner).toContainText(/No answer from the runner since \d/, { timeout: 20_000 });
   await expect(banner).not.toContainText(/phone|Mac|asleep|unlock/i);
+  await expect(banner).toContainText(/Trying again (in \d+s|now)\./);
   await expectCleanLayout(page, testInfo, { root: 'app-notice' });
   await page.screenshot({ path: testInfo.outputPath('no-answer.png') });
 
@@ -1315,6 +1316,48 @@ test('no answer from the runner says since when, and the stretch is handed over 
   }[];
   expect(stretch?.failures).toBeGreaterThan(1);
   expect((stretch?.answered_again ?? 0) - (stretch?.first_failure ?? 0)).toBeGreaterThan(8_000);
+});
+
+test('a runner that is silent is asked less and less, and everything resumes together @ phone width', async ({
+  page,
+}) => {
+  // Each poll once kept its own beat, so a phone with no signal asked half a
+  // dozen things every few seconds for as long as it was open, and the banner
+  // could not say when the next attempt was.
+  await page.clock.install();
+  await mockRunner(page);
+  await page.goto('/');
+  await expect(page.locator('.session').first()).toBeVisible();
+
+  let silent = true;
+  const asked: string[] = [];
+  const dead: Parameters<typeof page.route>[1] = (r) => {
+    if (!silent) return r.fallback();
+    asked.push(new URL(r.request().url()).pathname);
+    return r.abort();
+  };
+  await page.route('**/api/**', dead);
+  await page.clock.runFor('01:00');
+
+  const banner = page.locator('app-notice');
+  await expect(banner).toContainText(/Trying again (in \d+s|now)\./);
+  const lists = asked.filter((path) => path === '/api/state').length;
+  // On a five-second beat that is twelve; waits of 1, 2, 4, 8 and then 15
+  // seconds fit six or seven attempts into the minute.
+  expect(lists, `asked for the list ${lists} times in a minute of silence`).toBeLessThan(9);
+  expect(lists).toBeGreaterThan(4);
+
+  // The runner answers: the next attempt finds it, and the beat is back.
+  silent = false;
+  await page.clock.runFor('00:16');
+  await expect(banner).toBeHidden();
+  const again: string[] = [];
+  await page.route('**/api/state', (r) => {
+    again.push(r.request().url());
+    return r.fallback();
+  });
+  await page.clock.runFor('00:11');
+  await expect.poll(() => again.length).toBeGreaterThanOrEqual(2);
 });
 
 test("a session's heading carries the bar its card does @ phone width", async ({

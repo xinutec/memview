@@ -1,5 +1,6 @@
 import { Observable } from 'rxjs';
 
+import { type Link, wait } from './link';
 import type { Timed } from './models';
 
 /** What the event stream yields: a message, or a change in the connection. */
@@ -9,14 +10,6 @@ export type Streamed =
   | { kind: 'caught-up' }
   /** Dropped; `again` is when the next attempt is made, in epoch milliseconds. */
   | { kind: 'offline'; again: number };
-
-/**
- * How long to wait before each attempt in a row, the last one for every attempt
- * after it. The first is under the wait before a drop is said at all, so a blip
- * is back before anyone hears of it.
- */
-const LONGEST_MS = 15_000;
-export const RETRY_MS = [1000, 2000, 4000, 8000, LONGEST_MS] as const;
 
 /** The part of `EventSource` this reads, so a test can stand in for it. */
 export interface Source {
@@ -31,12 +24,17 @@ export interface Source {
  *
  * The reconnecting is done here and not left to `EventSource`: the browser does
  * not say when it will try again, and after an answer that is an error it never
- * does. Each attempt asks from the last event that arrived.
+ * does. Each attempt asks from the last event that arrived, after the wait the
+ * runner's own silence is given — [[Link]] — and at once when the runner answers
+ * again: a stream can be down alone, so it counts its own failures. And up
+ * alone, on a connection made before requests stopped being answered — so an
+ * event arriving says nothing to [[Link]] about the runner.
  */
 export function following(
   url: string,
   after: number,
   parse: (data: unknown) => Timed | undefined,
+  link: Pick<Link, 'recovered'>,
   open: (url: string) => Source = (at) => new EventSource(at),
 ): Observable<Streamed> {
   return new Observable<Streamed>((to) => {
@@ -66,14 +64,25 @@ export function following(
       opened.onerror = () => {
         // Closed, or the browser would retry beside this.
         opened.close();
-        const wait = RETRY_MS.at(failed) ?? LONGEST_MS;
+        const pause = wait(failed);
         failed += 1;
-        to.next({ kind: 'offline', again: Date.now() + wait });
-        waiting = setTimeout(connect, wait);
+        to.next({ kind: 'offline', again: Date.now() + pause });
+        waiting = setTimeout(() => {
+          waiting = undefined;
+          connect();
+        }, pause);
       };
     };
     connect();
+    // The runner is back: no reason to sit out the rest of the wait.
+    const back = link.recovered.subscribe(() => {
+      if (waiting === undefined) return;
+      clearTimeout(waiting);
+      waiting = undefined;
+      connect();
+    });
     return () => {
+      back.unsubscribe();
       clearTimeout(waiting);
       source?.close();
     };

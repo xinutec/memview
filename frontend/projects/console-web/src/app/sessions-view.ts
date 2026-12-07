@@ -12,7 +12,7 @@ import { since } from './since';
 import { ConsoleApi } from './console-api';
 import { reason } from './errors';
 import { Roster } from './roster';
-import { Foreground } from './foreground';
+import { Link } from './link';
 import { Conversation, Gist, Holder, Summary, TaskCount } from './models';
 import { EffortBars } from './effort-bars';
 import { LapseBanner } from './lapse-banner';
@@ -78,6 +78,9 @@ interface Row {
   readonly at: number;
 }
 
+/** How often the conversations not held are listed again, while the runner answers. */
+const PAST_EVERY_MS = 5000;
+
 /**
  * The order the list is read in: working, blocked, background work still
  * running, then idle — each by last activity.
@@ -110,7 +113,7 @@ export class SessionsView {
   private sheets = inject(Sheets);
   private roster = inject(Roster);
   private pastStore = inject(PastStore);
-  private foreground = inject(Foreground);
+  private link = inject(Link);
   private until = inject(DestroyRef);
 
   /** What the runner is holding. Polled once for the app — see [[Roster]]. */
@@ -230,14 +233,7 @@ export class SessionsView {
     // The roster does the asking; this says the list is being read, and stops when
     // the page goes.
     this.until.onDestroy(this.roster.follow());
-    const poll = setInterval(() => this.pastStore.load(), 5000);
-    this.until.onDestroy(() => clearInterval(poll));
-    this.pastStore.load();
-    // And whenever the phone comes back — see [[Foreground]].
-    this.foreground.onReturn(() => {
-      this.roster.ask();
-      this.pastStore.load();
-    }, this.until);
+    this.until.onDestroy(this.link.repeat(PAST_EVERY_MS, () => this.pastStore.load()));
   }
 
   /** Offer the form that starts one. */

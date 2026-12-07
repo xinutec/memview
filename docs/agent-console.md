@@ -786,37 +786,37 @@ themselves carry the reasoning.
 
 ### The shape
 
-| file                  | what it owns                                                                          |
-| --------------------- | ------------------------------------------------------------------------------------- |
-| `app.ts` / `app.html` | the frame: the fleet's bar (`@xinutec/ui-scaffold`), the ⋮ menu, build stamp, outlet  |
-| `app.routes.ts`       | the screens, and where up goes from each: declared, for the bar to read               |
-| `sessions-view.ts`    | the list — one ranked row per conversation, and starting one                          |
-| `session-view.ts`     | one conversation: transcript, composer, approvals, header                             |
-| `session-store.ts`    | **the state that outlives a page** — transcripts, activity, background tasks          |
-| `past-store.ts`       | the list of resumable conversations                                                   |
-| `transcript.ts`       | `fold(entries, event)` — pure, the whole rendering model                              |
-| `generated/`          | the wire types, written from the Rust ones by `scripts/gen-types.sh`; never edited      |
-| `models.ts`           | re-exports those, plus `Entry` — the transcript line as drawn — and the `KINDS` list   |
-| `entry-row.ts`        | one transcript line, typed by its kind                                                |
-| `run-row.ts`          | a run of tool calls folded into one row                                               |
-| `transcript-list.ts`  | a transcript's rows, as a list the page around it scrolls                             |
-| `workflow-view.ts`    | one workflow run: its agents by phase                                                 |
-| `agent-view.ts`       | one workflow agent's transcript, read-only                                            |
-| `console-api.ts`      | HTTP, one method per route                                                            |
-| `host.ts`             | the interceptor: every failed request becomes a telemetry `fail`                      |
-| `updates.ts`          | notices a new bundle and decides _when_ to reload                                     |
-| `budget.ts`           | `costMatters` — whether a cost figure means anything yet                              |
-| `errors.ts`           | `unknown` → a sentence; nothing reaches the screen as `[object Object]`               |
-| `rendered.ts`         | markdown → HTML                                                                       |
-| `clock.ts`            | `HH:MM`, and deliberately asks nothing about _now_                                    |
-| `foreground.ts`       | "the app came back" — a phone suspends pages for hours                                |
-| `telemetry.ts`        | taps, navigations, failures, and anything that throws                                 |
-| `restyle.ts`          | asks again for a stylesheet whose request failed                                      |
-| `modes.ts`            | the CLI's permission modes, its own labels and its own order                          |
-| `model.ts`            | the id the CLI reports → the name anybody says; unknown ids shown whole               |
-| `naming.ts`           | what to call a conversation — its name, else where it runs; one rule, two views       |
-| `session-sheet.ts`    | the details behind the heading: path, model id, mode, session id                      |
-| `here.ts`             | the open conversation, for the bar's ⋮ menu above the router                          |
+| file                  | what it owns                                                                         |
+| --------------------- | ------------------------------------------------------------------------------------ |
+| `app.ts` / `app.html` | the frame: the fleet's bar (`@xinutec/ui-scaffold`), the ⋮ menu, build stamp, outlet |
+| `app.routes.ts`       | the screens, and where up goes from each: declared, for the bar to read              |
+| `sessions-view.ts`    | the list — one ranked row per conversation, and starting one                         |
+| `session-view.ts`     | one conversation: transcript, composer, approvals, header                            |
+| `session-store.ts`    | **the state that outlives a page** — transcripts, activity, background tasks         |
+| `past-store.ts`       | the list of resumable conversations                                                  |
+| `transcript.ts`       | `fold(entries, event)` — pure, the whole rendering model                             |
+| `generated/`          | the wire types, written from the Rust ones by `scripts/gen-types.sh`; never edited   |
+| `models.ts`           | re-exports those, plus `Entry` — the transcript line as drawn — and the `KINDS` list |
+| `entry-row.ts`        | one transcript line, typed by its kind                                               |
+| `run-row.ts`          | a run of tool calls folded into one row                                              |
+| `transcript-list.ts`  | a transcript's rows, as a list the page around it scrolls                            |
+| `workflow-view.ts`    | one workflow run: its agents by phase                                                |
+| `agent-view.ts`       | one workflow agent's transcript, read-only                                           |
+| `console-api.ts`      | HTTP, one method per route                                                           |
+| `host.ts`             | the interceptor: every failed request becomes a telemetry `fail`                     |
+| `updates.ts`          | notices a new bundle and decides _when_ to reload                                    |
+| `budget.ts`           | `costMatters` — whether a cost figure means anything yet                             |
+| `errors.ts`           | `unknown` → a sentence; nothing reaches the screen as `[object Object]`              |
+| `rendered.ts`         | markdown → HTML                                                                      |
+| `clock.ts`            | `HH:MM`, and deliberately asks nothing about _now_                                   |
+| `link.ts`             | whether the runner answers; one retry clock for every poll                           |
+| `telemetry.ts`        | taps, navigations, failures, and anything that throws                                |
+| `restyle.ts`          | asks again for a stylesheet whose request failed                                     |
+| `modes.ts`            | the CLI's permission modes, its own labels and its own order                         |
+| `model.ts`            | the id the CLI reports → the name anybody says; unknown ids shown whole              |
+| `naming.ts`           | what to call a conversation — its name, else where it runs; one rule, two views      |
+| `session-sheet.ts`    | the details behind the heading: path, model id, mode, session id                     |
+| `here.ts`             | the open conversation, for the bar's ⋮ menu above the router                         |
 
 ### The state model
 
@@ -889,11 +889,22 @@ CLASS`.
 - **`EventSource` sends `Last-Event-ID` only for its own reconnects.** A new one
   opened by a page returning knows nothing, hence `?after=` on the events route,
   with the header winning when both are present.
+- **One clock for every poll** (`link.ts`). The list, the conversations not
+  held, drafts, unsent messages and the workflow and agent views register their
+  beat with `Link.repeat` rather than each keeping a timer. A request that gets
+  no answer at all (status 0) stops every beat; everything is then asked
+  together after a wait that doubles from one second to fifteen, and the first
+  answer of any kind — an error status included — starts the beats again. The
+  request interceptor in `host.ts` reports every outcome, so a poll reports
+  nothing itself. Coming back to the front, or back online, asks at once.
 - **The phone reconnects a dropped stream itself** (`following-stream.ts`): it
-  closes the `EventSource` and opens a new one with `?after=` after a wait that
-  doubles from one second to fifteen. The browser's own retry does not say when
-  it comes, so the banner could not count down to it, and stops for good after
-  an answer that is an error.
+  closes the `EventSource` and opens a new one with `?after=`, on the same
+  growing wait, and at once when `Link` says the runner is back. The browser's
+  own retry does not say when it comes, so the banner could not count down to
+  it, and stops for good after an answer that is an error. A stream counts its
+  own failures because it can be down alone; an event arriving on it says
+  nothing to `Link`, because it can also be up alone, on a connection made
+  before requests stopped being answered.
 
 ### The certificate has to be valid, not merely pinned
 
@@ -1805,21 +1816,21 @@ itself.
   (`Rank`), and the cursor is held by session id, so a list ranked again keeps
   it on the session.
 
-| file            | what it owns                                                       |
-| --------------- | ------------------------------------------------------------------ |
-| `msg.rs`        | `Msg` in, `Cmd` out, and `Step`: the commands and "redraw"          |
-| `model.rs`      | what the client knows: the rows, the conversations, an answer       |
-| `update.rs`     | what each message changes; every key                               |
-| `view.rs`       | the model, drawn                                                   |
-| `transcript.rs` | `fold`: events into entries — the phone's `transcript.ts`, again    |
-| `lines.rs`      | entries into lines of the pane's width; the question card           |
-| `markdown.rs`   | the model's words: wrapping, emphasis, lists, tables               |
-| `input.rs`      | the line being typed, wrapped at words around its cursor            |
-| `completion.rs` | what a `/` offers — the phone's `completion.ts`, again              |
-| `usage.rs`      | the usage bars and their pace — the phone's strip, again            |
-| `heat.rs`       | an age and a fullness as a colour — the phone's ramps, again        |
-| `client.rs`     | HTTP to the runner, one function per route, and the event stream    |
-| `main.rs`       | the terminal, the key thread, the tick, carrying out `Cmd`s         |
+| file            | what it owns                                                     |
+| --------------- | ---------------------------------------------------------------- |
+| `msg.rs`        | `Msg` in, `Cmd` out, and `Step`: the commands and "redraw"       |
+| `model.rs`      | what the client knows: the rows, the conversations, an answer    |
+| `update.rs`     | what each message changes; every key                             |
+| `view.rs`       | the model, drawn                                                 |
+| `transcript.rs` | `fold`: events into entries — the phone's `transcript.ts`, again |
+| `lines.rs`      | entries into lines of the pane's width; the question card        |
+| `markdown.rs`   | the model's words: wrapping, emphasis, lists, tables             |
+| `input.rs`      | the line being typed, wrapped at words around its cursor         |
+| `completion.rs` | what a `/` offers — the phone's `completion.ts`, again           |
+| `usage.rs`      | the usage bars and their pace — the phone's strip, again         |
+| `heat.rs`       | an age and a fullness as a colour — the phone's ramps, again     |
+| `client.rs`     | HTTP to the runner, one function per route, and the event stream |
+| `main.rs`       | the terminal, the key thread, the tick, carrying out `Cmd`s      |
 
 What it does: the list with the usage bars over it, searched by typing; the
 conversation of the session under the cursor beside it, read live and back by
@@ -1834,7 +1845,7 @@ offered as they are typed.
 - **No letter is a command where words can be typed.** On the list, typing
   searches it; quitting is Ctrl-Q.
 - **Words typed on a choice are its answer**: `annotations[q].notes`, the
-  field that combines with a pick (*Answering a question*, above). Sent as a
+  field that combines with a pick (_Answering a question_, above). Sent as a
   message they left the question unanswered and its card hidden.
 - **The box is the open conversation's draft**, the same `yrs` document the
   phone types into (`draft.rs`). Each change is written as the one span that

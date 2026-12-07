@@ -23,6 +23,8 @@ export type Notice =
       readonly what: string;
       readonly since?: number;
       readonly answered?: number;
+      /** When it is next asked, in epoch milliseconds — see [[Link]]. */
+      readonly again?: number;
     }
   /**
    * This conversation's stream has stopped arriving. See [[SessionStore]].
@@ -64,10 +66,12 @@ export function worded(notice: Notice, now: number = Date.now()): Worded {
         icon: 'cloud_off',
         // To the second: a stretch most often begins within a minute of the answer.
         lead: `No answer from the runner since ${clock(notice.since, new Date(), true)}.`,
-        what:
-          notice.answered === undefined
-            ? ''
-            : `It last answered at ${clock(notice.answered, new Date(), true)}.`,
+        what: (notice.answered === undefined
+          ? []
+          : [`It last answered at ${clock(notice.answered, new Date(), true)}.`]
+        )
+          .concat(trying(notice.again, now))
+          .join(' '),
       };
     case 'stream':
       return {
@@ -81,7 +85,7 @@ export function worded(notice: Notice, now: number = Date.now()): Worded {
   }
 }
 
-/** When the stream is next asked for, in whole seconds still to go. */
+/** When the next attempt is made, in whole seconds still to go. */
 function trying(again: number | undefined, now: number): string[] {
   if (again === undefined) return [];
   const left = Math.ceil((again - now) / 1000);
@@ -104,7 +108,7 @@ export class NoticeBar {
   constructor() {
     effect((done) => {
       const notice = this.notice();
-      if (notice.kind !== 'stream' || notice.again === undefined) return;
+      if (notice.kind === 'acting' || notice.again === undefined) return;
       this.now.set(Date.now());
       const ticking = setInterval(() => this.now.set(Date.now()), 1000);
       done(() => clearInterval(ticking));

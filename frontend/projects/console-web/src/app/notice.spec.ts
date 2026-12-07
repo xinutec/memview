@@ -55,6 +55,15 @@ describe('worded', () => {
       what: 'The runner answered 500.',
     });
   });
+  it('counts down to the next time a silent runner is asked', () => {
+    const silent = { kind: 'runner', what: '', since: 1000, answered: 500, again: 20_000 } as const;
+    expect(worded(silent, 12_000).what).toMatch(/^It last answered at .+\. Trying again in 8s\.$/);
+    // Never answered since the app started: the countdown stands alone.
+    expect(worded({ kind: 'runner', what: '', since: 1000, again: 20_000 }, 12_000).what).toBe(
+      'Trying again in 8s.',
+    );
+  });
+
   it('counts down to the next attempt at a dropped stream', () => {
     const dropped = { kind: 'stream', again: 20_000 } as const;
     expect(worded(dropped, 15_000).what).toMatch(/not below yet\. Trying again in 5s\.$/);

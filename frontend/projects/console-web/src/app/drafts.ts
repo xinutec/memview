@@ -3,6 +3,7 @@ import { Observable, Subject, filter, map, startWith, switchMap } from 'rxjs';
 import * as Y from 'yjs';
 
 import { reason } from './errors';
+import { Link } from './link';
 import { Local } from './local';
 import { Telemetry } from './telemetry';
 import type { Picture } from './picture';
@@ -90,8 +91,9 @@ function fromBase64(text: string): Uint8Array | undefined {
 export class Drafts {
   private telemetry = inject(Telemetry);
   private store = inject(Local);
+  private link = inject(Link);
   private readonly kept = new Map<string, Kept>();
-  private timer?: ReturnType<typeof setInterval>;
+  private stop?: () => void;
   private since = 0;
   /** Conversations whose document has changed here since the last push. */
   private readonly dirty = new Set<string>();
@@ -171,8 +173,8 @@ export class Drafts {
 
   /** Ask the runner for anything new, and send anything of ours it lacks. */
   sync(): void {
-    this.timer ??= setInterval(() => void this.exchange(), PULL_EVERY_MS);
-    void this.exchange();
+    if (this.stop) void this.exchange();
+    this.stop ??= this.link.repeat(PULL_EVERY_MS, () => void this.exchange());
   }
 
   /**
@@ -195,10 +197,10 @@ export class Drafts {
 
   /** Stop syncing and let go of every document. */
   async close(): Promise<void> {
-    clearInterval(this.timer);
+    this.stop?.();
     clearTimeout(this.soon);
     this.soon = undefined;
-    this.timer = undefined;
+    this.stop = undefined;
     for (const kept of this.kept.values()) kept.doc.destroy();
     this.kept.clear();
     await Promise.resolve();
@@ -216,6 +218,18 @@ export class Drafts {
     await this.sending;
   }
 
+  /** One request, its outcome told to [[Link]]: `fetch` passes no interceptor. */
+  private async asked(...args: Parameters<typeof fetch>): Promise<Response> {
+    try {
+      const answer = await this.get(...args);
+      this.link.answered();
+      return answer;
+    } catch (err: unknown) {
+      this.link.unanswered();
+      throw err;
+    }
+  }
+
   private async round(): Promise<void> {
     const mine = [...this.dirty];
     this.dirty.clear();
@@ -228,7 +242,7 @@ export class Drafts {
             at: Date.now(),
           })),
         );
-        const answer = await this.get('/api/sync/drafts', {
+        const answer = await this.asked('/api/sync/drafts', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify(entries),
@@ -236,7 +250,7 @@ export class Drafts {
         if (!answer.ok) throw new Error(`draft push failed: ${answer.status}`);
         await this.take(await answer.json());
       }
-      const res = await this.get(`/api/sync/drafts?since=${this.since}`);
+      const res = await this.asked(`/api/sync/drafts?since=${this.since}`);
       if (!res.ok) throw new Error(`draft pull failed: ${res.status}`);
       const body: unknown = await res.json();
       if (typeof body !== 'object' || body === null) return;

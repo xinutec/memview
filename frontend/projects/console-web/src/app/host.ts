@@ -1,7 +1,8 @@
-import { HttpErrorResponse, HttpInterceptorFn } from '@angular/common/http';
+import { HttpErrorResponse, HttpEventType, HttpInterceptorFn } from '@angular/common/http';
 import { inject } from '@angular/core';
-import { catchError, throwError } from 'rxjs';
+import { catchError, tap, throwError } from 'rxjs';
 
+import { Link } from './link';
 import { Telemetry } from './telemetry';
 
 /**
@@ -32,17 +33,27 @@ declare global {
  * produces the same nothing as an unreachable server; the app checks before
  * prompting, so an ordinary outage asks nobody. Every failure is traced on the
  * way past: without that, a failing app leaves a log that reads as a person
- * browsing contentedly.
+ * browsing contentedly. And every outcome is how [[Link]] knows whether the
+ * runner answers: an error status is an answer, only status 0 is silence.
  */
 export const traceAndRenew: HttpInterceptorFn = (req, next) => {
   const telemetry = inject(Telemetry);
+  const link = inject(Link);
   return next(req).pipe(
+    tap((event) => {
+      if (event.type === HttpEventType.Response) link.answered();
+    }),
     catchError((err: unknown) => {
       if (err instanceof HttpErrorResponse) {
         // The status is the label, and 0 is the interesting one: "no answer", the
         // failure that has no other record.
         telemetry.failure(req.url, err.status);
-        if (err.status === 0) window.consoleHost?.renew();
+        if (err.status === 0) {
+          window.consoleHost?.renew();
+          link.unanswered();
+        } else {
+          link.answered();
+        }
       }
       return throwError(() => err);
     }),
