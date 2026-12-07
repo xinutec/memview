@@ -69,16 +69,47 @@ describe('the link to the runner', () => {
     const before = asked.length;
     vi.advanceTimersByTime(5000);
     expect(asked.length).toBe(before + 1);
+    vi.advanceTimersByTime(15_000);
     link.unanswered();
     expect(link.again()).toBe(Date.now() + RETRY_MS[0]);
+  });
+
+  it('keeps the wait growing when one thing stays unanswered while the rest answer', () => {
+    // A message whose receipt is lost every time, beside a list that loads: each
+    // attempt is answered and failed at once, and must not become one a second.
+    const { link } = polled();
+    const waits: number[] = [];
+    RETRY_MS.forEach(() => {
+      link.unanswered();
+      const pause = (link.again() ?? 0) - Date.now();
+      waits.push(pause);
+      vi.advanceTimersByTime(pause);
+      link.answered();
+    });
+    expect(waits).toEqual([...RETRY_MS]);
   });
 
   it('asks everything when an answer comes between attempts', () => {
     // Something pressed got through while the polls were waiting their turn.
     const { asked, link } = polled();
+    vi.advanceTimersByTime(2000);
     link.unanswered();
     link.answered();
-    expect(asked).toEqual([0, 0]);
+    expect(asked).toEqual([0, 2000]);
+  });
+
+  it('does not ask again on an answer to the attempt just made', () => {
+    // One attempt, a failure and then an answer: asking everything again on
+    // the answer would bring the same pair back, without end.
+    const { asked, link } = polled();
+    link.unanswered();
+    vi.advanceTimersByTime(RETRY_MS[0]);
+    const before = asked.length;
+    for (let round = 0; round < 5; round++) {
+      link.unanswered();
+      link.answered();
+    }
+    expect(asked.length).toBe(before);
   });
 
   it('asks at once when the phone is back in the hand, without the wait', () => {

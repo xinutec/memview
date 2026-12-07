@@ -896,7 +896,10 @@ CLASS`.
   together after a wait that doubles from one second to fifteen, and the first
   answer of any kind — an error status included — starts the beats again. The
   request interceptor in `host.ts` reports every outcome, so a poll reports
-  nothing itself. Coming back to the front, or back online, asks at once.
+  nothing itself. Coming back to the front, or back online, asks at once. The
+  wait starts short again only after fifteen seconds of answers: one request
+  unanswered while the rest are answered would otherwise be retried every
+  second.
 - **The phone reconnects a dropped stream itself** (`following-stream.ts`): it
   closes the `EventSource` and opens a new one with `?after=`, on the same
   growing wait, and at once when `Link` says the runner is back. The browser's

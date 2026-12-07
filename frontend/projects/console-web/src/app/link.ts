@@ -28,7 +28,8 @@ interface Repeated {
  * its own meant a phone with no signal asked six things every few seconds for
  * ever, and no one of them could say when the next attempt was. Here every poll
  * stops while the runner is silent, all of them are tried together after a wait
- * that grows, and all resume on the first answer.
+ * that grows, and all resume on the first answer. The wait starts short again
+ * only once the runner has answered for longer than the longest wait.
  *
  * It learns of answers and silence from every request — `host.ts` — so nothing
  * that polls has to report.
@@ -40,8 +41,10 @@ export class Link {
   private readonly back = new Subject<void>();
   private failed = 0;
   private waiting?: ReturnType<typeof setTimeout>;
-  /** Whether everything has been asked since the runner last answered. */
-  private tried = false;
+  /** When everything was last asked together, in epoch milliseconds. */
+  private attempted = 0;
+  /** When the runner last began answering, in epoch milliseconds. */
+  private since = 0;
 
   /** When the runner is next asked, in epoch milliseconds; nothing while it answers. */
   readonly again: Signal<number | undefined> = this.silent.asReadonly();
@@ -93,12 +96,13 @@ export class Link {
     if (this.silent() === undefined) return;
     clearTimeout(this.waiting);
     this.waiting = undefined;
-    this.failed = 0;
+    this.since = Date.now();
     this.silent.set(undefined);
     for (const one of this.repeated) one.timer = setInterval(one.ask, one.every);
     // An answer to something pressed between attempts: the rest have not asked.
-    if (!this.tried) this.attempt();
-    this.tried = false;
+    // Not the answer to an attempt just made — its failures and its answers
+    // arrive in any order, and asking again on each would never stop.
+    if (Date.now() - this.attempted >= RETRY_MS[0]) this.attempt();
     this.back.next();
   }
 
@@ -107,6 +111,9 @@ export class Link {
     // One wait per attempt, however many requests failed in it.
     if (this.waiting !== undefined) return;
     if (this.silent() === undefined) {
+      // Silent again at once is the same trouble: one thing unanswered while
+      // the rest are, which would otherwise be asked every second for ever.
+      if (Date.now() - this.since > LONGEST_MS) this.failed = 0;
       for (const one of this.repeated) {
         clearInterval(one.timer);
         one.timer = undefined;
@@ -114,7 +121,6 @@ export class Link {
     }
     const pause = wait(this.failed);
     this.failed += 1;
-    this.tried = false;
     this.silent.set(Date.now() + pause);
     this.waiting = setTimeout(() => {
       this.waiting = undefined;
@@ -123,7 +129,7 @@ export class Link {
   }
 
   private attempt(): void {
-    this.tried = true;
+    this.attempted = Date.now();
     for (const one of [...this.repeated]) one.ask();
   }
 }

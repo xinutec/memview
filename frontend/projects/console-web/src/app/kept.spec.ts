@@ -1,8 +1,10 @@
 import { TestBed } from '@angular/core/testing';
+import { of } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { Local } from './local';
+import { ConsoleApi } from './console-api';
 import { Drafts } from './drafts';
+import { Local } from './local';
 import { Kept } from './kept';
 import type { Entry } from './models';
 
@@ -16,10 +18,20 @@ const said = (text: string): Entry => ({ kind: 'said', text });
  * storage is refused — so without that setup every assertion here would read back
  * nothing and agree with itself.
  */
-function kept(): { store: Kept } {
+function kept(): { store: Kept; sent: unknown[] } {
   TestBed.resetTestingModule();
+  // Everything handed to the runner, which for a kept transcript is nothing.
+  const sent: unknown[] = [];
+  const runner: Pick<ConsoleApi, 'pushDrafts' | 'pullDrafts'> = {
+    pushDrafts: (entries) => {
+      sent.push(...entries);
+      return of([]);
+    },
+    pullDrafts: () => of({ documents: [], checkpoint: { rev: 0 } }),
+  };
+  TestBed.configureTestingModule({ providers: [{ provide: ConsoleApi, useValue: runner }] });
   TestBed.inject(Local).under(`t${Math.random().toString(36).slice(2)}`);
-  return { store: TestBed.inject(Kept) };
+  return { store: TestBed.inject(Kept), sent };
 }
 
 /** `keep` is fire-and-forget, so a reader waits for it rather than guessing. */
@@ -120,23 +132,13 @@ describe('Kept', () => {
    * being written to the wrong store, because the other store is not a store.
    */
   it('is kept where nothing syncs it', async () => {
-    const { store } = kept();
+    const { store, sent } = kept();
     store.keepNow('s1', [said('something private')]);
     await settled(store, 's1', 1);
 
     const drafts = TestBed.inject(Drafts);
-    const sent: string[] = [];
-    drafts.configure(
-      vi.fn((_url: string | URL | Request, init?: RequestInit) => {
-        if (typeof init?.body === 'string') sent.push(init.body);
-        return Promise.resolve(
-          new Response('{"documents":[],"checkpoint":{"rev":0}}', { status: 200 }),
-        );
-      }),
-    );
-    drafts.sync();
-    await vi.waitFor(() => expect(sent.length).toBeGreaterThanOrEqual(0));
-    expect(sent.join(''), 'a kept transcript reached the runner').not.toContain(
+    await drafts.flush();
+    expect(JSON.stringify(sent), 'a kept transcript reached the runner').not.toContain(
       'something private',
     );
   });

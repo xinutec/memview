@@ -42,6 +42,13 @@ import { type Answers, type Notes } from './questions';
 
 export type { Streamed } from './following-stream';
 
+/** One draft as it is pushed: its whole document, base64. */
+export interface DraftPush {
+  readonly ulid: string;
+  readonly update: string;
+  readonly at: number;
+}
+
 @Injectable({ providedIn: 'root' })
 export class ConsoleApi {
   private readonly http = inject(HttpClient);
@@ -208,6 +215,19 @@ export class ConsoleApi {
 
   revive(id: string): Observable<Summary> {
     return this.http.post<Summary>(`${session(id)}/revive`, {});
+  }
+
+  /**
+   * Hand over these drafts' documents; the runner answers with its own of each.
+   * Untyped: [[Drafts]] checks what comes back field by field.
+   */
+  pushDrafts(entries: readonly DraftPush[]): Observable<unknown> {
+    return this.http.post<unknown>('/api/sync/drafts', entries);
+  }
+
+  /** The drafts changed past `since`, and the cursor to ask from next. */
+  pullDrafts(since: number): Observable<unknown> {
+    return this.http.get<unknown>(`/api/sync/drafts?since=${since}`);
   }
 
   /** The session's events from `after`, then live, as server-sent events. */

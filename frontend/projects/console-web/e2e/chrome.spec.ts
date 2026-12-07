@@ -1306,8 +1306,10 @@ test('no answer from the runner says since when, and the stretch is handed over 
   await expectCleanLayout(page, testInfo, { root: 'app-notice' });
   await page.screenshot({ path: testInfo.outputPath('no-answer.png') });
 
+  // Past the longest wait between attempts: only the list was silent here, and
+  // the wait keeps growing while the rest answers.
   silent = false;
-  await expect(banner).not.toContainText('No answer from the runner', { timeout: 10_000 });
+  await expect(banner).not.toContainText('No answer from the runner', { timeout: 20_000 });
   await expect.poll(() => told.length).toBe(1);
   const [stretch] = told[0] as {
     first_failure: number;

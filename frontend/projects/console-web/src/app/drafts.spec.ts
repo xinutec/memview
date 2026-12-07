@@ -1,8 +1,10 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
-import { firstValueFrom } from 'rxjs';
+import { type Observable, firstValueFrom, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 
+import { ConsoleApi } from './console-api';
 import { Drafts, difference } from './drafts';
 import { Local } from './local';
 import type { Picture } from './picture';
@@ -33,30 +35,29 @@ interface Sent {
   readonly update: string;
 }
 
-function harness(answer?: (url: string, init?: RequestInit) => Response): {
+/** Drafts against a runner that answers every pull with `pulled`, or as one with nothing. */
+function harness(pulled: () => Observable<unknown> = () => of(NOTHING)): {
   drafts: Drafts;
   sent: Sent[];
 } {
   const sent: Sent[] = [];
-  const get = vi.fn((url: string | URL | Request, init?: RequestInit) => {
-    const at = url instanceof Request ? url.url : String(url);
-    if (init?.method === 'POST') {
-      const body: unknown = JSON.parse(typeof init.body === 'string' ? init.body : '[]');
-      if (Array.isArray(body)) {
-        for (const one of body as Sent[]) sent.push(one);
-      }
-    }
-    return Promise.resolve(
-      answer?.(at, init) ??
-        new Response(init?.method === 'POST' ? '[]' : '{"documents":[],"checkpoint":{"rev":0}}', {
-          status: 200,
-        }),
-    );
-  });
-  const drafts = TestBed.inject(Drafts);
-  drafts.configure(get);
-  return { drafts, sent };
+  const runner: Pick<ConsoleApi, 'pushDrafts' | 'pullDrafts'> = {
+    pushDrafts: (entries) => {
+      sent.push(...entries);
+      return of([]);
+    },
+    pullDrafts: pulled,
+  };
+  TestBed.configureTestingModule({ providers: [{ provide: ConsoleApi, useValue: runner }] });
+  // A database of this test's own. IndexedDB is absent under jsdom anyway, and
+  // [[Local]] answers `undefined` rather than throwing — which is the behaviour
+  // every one of these relies on.
+  TestBed.inject(Local).under(`t${Math.random().toString(36).slice(2)}`);
+  return { drafts: TestBed.inject(Drafts), sent };
 }
+
+/** What a runner holding no drafts answers a pull with. */
+const NOTHING = { documents: [], checkpoint: { rev: 0 } };
 
 /** The text a pushed document holds. */
 function reads(update: string): string {
@@ -78,14 +79,11 @@ function elsewhere(text: string): string {
 }
 
 /** What the runner answers a pull with, carrying one document. */
-function holding(id: string, text: string): Response {
-  return new Response(
-    JSON.stringify({
-      documents: [{ ulid: id, update: elsewhere(text), text, at: 1, rev: 1 }],
-      checkpoint: { rev: 1 },
-    }),
-    { status: 200 },
-  );
+function holding(id: string, text: string): Observable<unknown> {
+  return of({
+    documents: [{ ulid: id, update: elsewhere(text), text, at: 1, rev: 1 }],
+    checkpoint: { rev: 1 },
+  });
 }
 
 const words = (drafts: Drafts, id: string): Promise<string> => firstValueFrom(drafts.text$(id));
@@ -96,10 +94,6 @@ const settled = (): Promise<void> => new Promise((done) => setTimeout(done, 0));
 describe('Drafts', () => {
   beforeEach(() => {
     TestBed.resetTestingModule();
-    // A database of this test's own. IndexedDB is absent under jsdom anyway, and
-    // [[Local]] answers `undefined` rather than throwing — which is the behaviour
-    // every one of these relies on.
-    TestBed.inject(Local).under(`t${Math.random().toString(36).slice(2)}`);
   });
   afterEach(async () => {
     await TestBed.inject(Drafts).close();
@@ -130,9 +124,7 @@ describe('Drafts', () => {
   it('merges what the runner sends rather than replacing what is here', async () => {
     // The whole design in one assertion. The other device's words arrive
     // while this one holds its own, and both survive.
-    const { drafts } = harness((url) =>
-      url.includes('since=') ? holding('a', 'from the phone') : new Response('[]', { status: 200 }),
-    );
+    const { drafts } = harness(() => holding('a', 'from the phone'));
     await drafts.write('a', 'from the mac');
     drafts.sync();
     await vi.waitFor(async () => {
@@ -145,9 +137,7 @@ describe('Drafts', () => {
     // The echo loop, which is what a merging design gets wrong if it is
     // careless. A device that applies an arriving update and then counts it as
     // its own edit sends the runner's bytes back for ever.
-    const { drafts, sent } = harness((url) =>
-      url.includes('since=') ? holding('a', 'theirs') : new Response('[]', { status: 200 }),
-    );
+    const { drafts, sent } = harness(() => holding('a', 'theirs'));
     drafts.sync();
     await vi.waitFor(async () => expect(await words(drafts, 'a')).toBe('theirs'));
     sent.length = 0;
@@ -164,7 +154,7 @@ describe('Drafts', () => {
   });
 
   it('says nothing about the words when the network fails', async () => {
-    const { drafts } = harness(() => new Response('nope', { status: 500 }));
+    const { drafts } = harness(() => throwError(() => new HttpErrorResponse({ status: 500 })));
     const said: string[] = [];
     const warn = vi
       .spyOn(console, 'warn')

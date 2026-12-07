@@ -1,7 +1,8 @@
 import { Injectable, inject } from '@angular/core';
-import { Observable, Subject, filter, map, startWith, switchMap } from 'rxjs';
+import { Observable, Subject, filter, firstValueFrom, map, startWith, switchMap } from 'rxjs';
 import * as Y from 'yjs';
 
+import { ConsoleApi } from './console-api';
 import { reason } from './errors';
 import { Link } from './link';
 import { Local } from './local';
@@ -91,6 +92,7 @@ function fromBase64(text: string): Uint8Array | undefined {
 export class Drafts {
   private telemetry = inject(Telemetry);
   private store = inject(Local);
+  private api = inject(ConsoleApi);
   private link = inject(Link);
   private readonly kept = new Map<string, Kept>();
   private stop?: () => void;
@@ -101,13 +103,6 @@ export class Drafts {
   private soon?: ReturnType<typeof setTimeout>;
   /** A conversation whose picture changed, so its stream re-reads. */
   private readonly pictures = new Subject<string | null>();
-  private get: typeof fetch = (...args) => fetch(...args);
-
-  /** Point this at a different runner, before anything else. Production never does. */
-  // dev-lint: allow-ts-test-only the specs point it at a fake runner; production uses fetch
-  configure(get: typeof fetch): void {
-    this.get = get;
-  }
 
   /** The words this conversation is holding, and every change to them. */
   text$(id: string): Observable<string> {
@@ -218,18 +213,6 @@ export class Drafts {
     await this.sending;
   }
 
-  /** One request, its outcome told to [[Link]]: `fetch` passes no interceptor. */
-  private async asked(...args: Parameters<typeof fetch>): Promise<Response> {
-    try {
-      const answer = await this.get(...args);
-      this.link.answered();
-      return answer;
-    } catch (err: unknown) {
-      this.link.unanswered();
-      throw err;
-    }
-  }
-
   private async round(): Promise<void> {
     const mine = [...this.dirty];
     this.dirty.clear();
@@ -242,17 +225,9 @@ export class Drafts {
             at: Date.now(),
           })),
         );
-        const answer = await this.asked('/api/sync/drafts', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify(entries),
-        });
-        if (!answer.ok) throw new Error(`draft push failed: ${answer.status}`);
-        await this.take(await answer.json());
+        await this.take(await firstValueFrom(this.api.pushDrafts(entries)));
       }
-      const res = await this.asked(`/api/sync/drafts?since=${this.since}`);
-      if (!res.ok) throw new Error(`draft pull failed: ${res.status}`);
-      const body: unknown = await res.json();
+      const body = await firstValueFrom(this.api.pullDrafts(this.since));
       if (typeof body !== 'object' || body === null) return;
       if ('documents' in body) await this.take(body.documents);
       // A malformed cursor is left alone: as zero it would re-deliver the whole
