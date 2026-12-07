@@ -8,6 +8,9 @@ import { type EditRecord, Entry, Page, Timed, type Waiting } from './models';
 import { SessionStore, unseen } from './session-store';
 import { first, last, nth } from './testing';
 
+/** When a dropped stream says it is next asked for. */
+const AGAIN = 1_796_400_000_000;
+
 /** One stream the store opened, and the handles to drive it from the test. */
 interface Opened {
   readonly id: string;
@@ -39,7 +42,7 @@ class Runner {
         send: (event, seq) => to.next({ kind: 'event', event, seq }),
         reset: () => to.next({ kind: 'reset' }),
         caughtUp: () => to.next({ kind: 'caught-up' }),
-        offline: () => to.next({ kind: 'offline' }),
+        offline: () => to.next({ kind: 'offline', again: AGAIN }),
         closed: false,
       };
       this.opened.push(stream);
@@ -348,28 +351,31 @@ describe('SessionStore', () => {
     beforeEach(() => vi.useFakeTimers());
     afterEach(() => vi.useRealTimers());
 
-    it('says nothing in the gap before the browser has retried', () => {
+    it('says nothing in the gap before the first attempts are made', () => {
       // The blink this exists to prevent: three seconds of disconnection is the
       // ORDINARY case, not news.
       const held = store.open('s1');
       runner.latest.offline();
       expect(held.link.worth(), 'warned the instant the stream dropped').toBeUndefined();
       vi.advanceTimersByTime(3000);
-      expect(held.link.worth(), 'warned while the browser was still retrying').toBeUndefined();
+      expect(
+        held.link.worth(),
+        'warned while the first attempts were still to come',
+      ).toBeUndefined();
     });
 
     it('says so once the stream has been down long enough', () => {
       const held = store.open('s1');
       runner.latest.offline();
       vi.advanceTimersByTime(8000);
-      expect(held.link.worth()).toEqual({ kind: 'stream' });
+      expect(held.link.worth()).toEqual({ kind: 'stream', again: AGAIN });
     });
 
     it('takes it back the moment anything arrives', () => {
       const held = store.open('s1');
       runner.latest.offline();
       vi.advanceTimersByTime(8000);
-      expect(held.link.worth()).toEqual({ kind: 'stream' });
+      expect(held.link.worth()).toEqual({ kind: 'stream', again: AGAIN });
       runner.latest.send({ at: 2, kind: 'text', text: 'back' }, 1);
       expect(held.link.worth(), 'the marker outlived the reconnection').toBeUndefined();
     });
@@ -383,7 +389,7 @@ describe('SessionStore', () => {
       vi.advanceTimersByTime(5000);
       expect(held.link.worth(), 'the first drop’s count was still running').toBeUndefined();
       vi.advanceTimersByTime(3000);
-      expect(held.link.worth()).toEqual({ kind: 'stream' });
+      expect(held.link.worth()).toEqual({ kind: 'stream', again: AGAIN });
     });
 
     it('does not count down for a transcript nobody is reading', () => {

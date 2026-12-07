@@ -34,16 +34,12 @@ import {
   type Unreached,
   type Withdrawal,
 } from './models';
+import { type Streamed, following } from './following-stream';
 import { type Known } from './modes';
 import { type Picture, fetchedAt, thumbnailAt } from './picture';
 import { type Answers, type Notes } from './questions';
 
-/** What the event stream yields: a message, or a change in the connection. */
-export type Streamed =
-  | { kind: 'event'; event: Timed; seq: number }
-  | { kind: 'reset' }
-  | { kind: 'caught-up' }
-  | { kind: 'offline' };
+export type { Streamed } from './following-stream';
 
 @Injectable({ providedIn: 'root' })
 export class ConsoleApi {
@@ -214,20 +210,7 @@ export class ConsoleApi {
 
   /** The session's events from `after`, then live, as server-sent events. */
   follow(id: string, after: number): Observable<Streamed> {
-    return new Observable<Streamed>((to) => {
-      const url = `${session(id)}/events`;
-      const source = new EventSource(after > 0 ? `${url}?after=${after}` : url);
-      source.addEventListener('reset', () => to.next({ kind: 'reset' }));
-      source.addEventListener('caught-up', () => to.next({ kind: 'caught-up' }));
-      source.onerror = () => to.next({ kind: 'offline' });
-      source.onmessage = (message: MessageEvent<unknown>) => {
-        const event = parse(message.data);
-        if (event) {
-          to.next({ kind: 'event', event, seq: Number.parseInt(message.lastEventId, 10) || 0 });
-        }
-      };
-      return () => source.close();
-    });
+    return following(`${session(id)}/events`, after, parse);
   }
 }
 

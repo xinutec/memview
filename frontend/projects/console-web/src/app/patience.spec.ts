@@ -10,8 +10,8 @@ describe('Patience', () => {
 
   it('says nothing about trouble that is gone before anyone could read it', () => {
     // The blink this exists to prevent. A burst of polls fails together while the
-    // key is renewed, and the browser retries a dropped stream about every three
-    // seconds: both are the ORDINARY case, not news.
+    // key is renewed, and a dropped stream is asked for again within seconds:
+    // both are the ORDINARY case, not news.
     const patience = new Patience();
     patience.wrong(TROUBLE);
     vi.advanceTimersByTime(3000);
@@ -45,6 +45,16 @@ describe('Patience', () => {
     patience.wrong({ kind: 'runner', what: 'the runner answered 503' });
     vi.advanceTimersByTime(8000);
     expect(patience.worth()).toEqual({ kind: 'runner', what: 'the runner answered 503' });
+  });
+
+  it('keeps what is on screen up with the trouble', () => {
+    // A stream that fails again says when it is next asked for: the banner
+    // already up has to say the new time, not the first.
+    const patience = new Patience();
+    patience.wrong({ kind: 'stream', again: 1000 });
+    vi.advanceTimersByTime(8000);
+    patience.wrong({ kind: 'stream', again: 24_000 });
+    expect(patience.worth()).toEqual({ kind: 'stream', again: 24_000 });
   });
 
   it('clears what is on screen the moment things are well', () => {

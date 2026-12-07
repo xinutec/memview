@@ -181,7 +181,7 @@ export class SessionStore {
         case 'offline':
           // Timed from here and cancelled by the next event, so a stream that keeps
           // reconnecting never reaches the banner.
-          held.link.wrong({ kind: 'stream' });
+          held.link.wrong({ kind: 'stream', again: from.again });
           held.unanswered.set(true);
           break;
         default:

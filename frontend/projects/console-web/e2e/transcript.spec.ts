@@ -1387,13 +1387,15 @@ test('a stream that stays dead says so, and says it once @ phone width', async (
   // session that is thinking. This is that case.
   //
   // The clock is driven, not waited out. The marker is deliberately patient
-  // — the browser retries on its own about every three seconds — so a real wait
-  // would put eight seconds into this suite to watch a timer.
+  // — the stream is asked for again within seconds — so a real wait would put
+  // eight seconds into this suite to watch a timer.
   await page.clock.install();
   await mockRunner(page);
   // Registered after `mockRunner`'s, so this one wins: playwright matches the
   // last route first.
-  await page.route('**/api/sessions/*/events', (r) => r.abort());
+  const dead = '**/api/sessions/*/events';
+  const refuse: Parameters<typeof page.route>[1] = (r) => r.abort();
+  await page.route(dead, refuse);
   await page.goto(`/s/${RUNNING.id}`);
 
   const marker = page.getByText('Not live.');
@@ -1407,8 +1409,22 @@ test('a stream that stays dead says so, and says it once @ phone width', async (
   // sentence is recapitalised.
   await expect(page.getByText(/cannot reach the runner/i)).toBeHidden();
   expect(await marker.count(), 'the marker was drawn more than once').toBe(1);
+  // When it is next asked for, counting down: the wait is this app's own.
+  const trying = page.getByText(/Trying again in \d+s\./);
+  await expect(trying).toBeVisible();
+  const said = await trying.textContent();
+  await page.clock.runFor(1000);
+  await expect(trying).not.toHaveText(said ?? '');
 
   await expectCleanLayout(page, testInfo);
+
+  // The stream answers again: the next attempt finds it, and the marker goes.
+  // This handler only: with none named, the mock's own route for it goes too.
+  await page.unroute(dead, refuse);
+  // Run to just past that attempt and no further: the mock's stream ends once
+  // served, which the page rightly takes for another drop.
+  await page.clock.runFor('00:06');
+  await expect(marker).toBeHidden();
 });
 
 test('a message sent mid-answer does not cut the answer in half @ phone width', async ({

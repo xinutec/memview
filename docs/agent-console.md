@@ -889,6 +889,11 @@ CLASS`.
 - **`EventSource` sends `Last-Event-ID` only for its own reconnects.** A new one
   opened by a page returning knows nothing, hence `?after=` on the events route,
   with the header winning when both are present.
+- **The phone reconnects a dropped stream itself** (`following-stream.ts`): it
+  closes the `EventSource` and opens a new one with `?after=` after a wait that
+  doubles from one second to fifteen. The browser's own retry does not say when
+  it comes, so the banner could not count down to it, and stops for good after
+  an answer that is an error.
 
 ### The certificate has to be valid, not merely pinned
 
@@ -1951,7 +1956,7 @@ than spawning any.
   value is in force — `ps -Eww -o command= -p <pid>` does.
 - **The listening sockets are deliberately not carried.** They stay
   close-on-exec, so the port frees the instant the image is replaced and the new
-  one binds it. Clients reconnect quoting `Last-Event-ID`.
+  one binds it. Clients reconnect quoting `Last-Event-ID` or `?after=`.
 - **A failed exec returns rather than exits**, leaving the old console running.
   Exiting would leave live `claude` processes with nobody holding their stdin.
 - An adopted session has no `Child` handle: it reports its end by **stdout

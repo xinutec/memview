@@ -5,7 +5,7 @@ import type { Notice } from './notice';
 /**
  * How long trouble must last before the reader hears about it. One number for
  * both things this console waits on, so two banners cannot disagree about how
- * bad things are. Comfortably past the browser's own reconnect, and past a burst
+ * bad things are. Comfortably past the stream's first attempts, and past a burst
  * of polls failing together while `host.ts` renews the key.
  */
 export const WAIT_MS = 8000;
@@ -38,6 +38,8 @@ export class Patience {
    */
   wrong(notice: Notice): void {
     this.latest = notice;
+    // Already said: what is said keeps up with the trouble.
+    if (this.shown() !== undefined) this.shown.set(notice);
     this.timer ??= setTimeout(() => this.shown.set(this.latest), WAIT_MS);
   }
 

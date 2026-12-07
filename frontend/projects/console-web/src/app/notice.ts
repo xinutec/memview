@@ -1,4 +1,4 @@
-import { Component, computed, input } from '@angular/core';
+import { Component, computed, effect, input, signal } from '@angular/core';
 import { MatIconModule } from '@angular/material/icon';
 
 import { clock } from './clock';
@@ -24,8 +24,11 @@ export type Notice =
       readonly since?: number;
       readonly answered?: number;
     }
-  /** This conversation's stream has stopped arriving. See [[SessionStore]]. */
-  | { readonly kind: 'stream' };
+  /**
+   * This conversation's stream has stopped arriving. See [[SessionStore]].
+   * `again` is when it is next asked for, in epoch milliseconds.
+   */
+  | { readonly kind: 'stream'; readonly again?: number };
 
 /**
  * The one thing worth saying, of everything that might be. An action the reader
@@ -51,7 +54,7 @@ export interface Worded {
   readonly quiet?: true;
 }
 
-export function worded(notice: Notice): Worded {
+export function worded(notice: Notice, now: number = Date.now()): Worded {
   switch (notice.kind) {
     case 'acting':
       return { icon: 'error_outline', what: notice.what };
@@ -70,10 +73,19 @@ export function worded(notice: Notice): Worded {
       return {
         icon: 'cloud_off',
         lead: 'Not live.',
-        what: 'The stream dropped, so anything said since is not below yet.',
+        what: ['The stream dropped, so anything said since is not below yet.']
+          .concat(trying(notice.again, now))
+          .join(' '),
         quiet: true,
       };
   }
+}
+
+/** When the stream is next asked for, in whole seconds still to go. */
+function trying(again: number | undefined, now: number): string[] {
+  if (again === undefined) return [];
+  const left = Math.ceil((again - now) / 1000);
+  return [left > 0 ? `Trying again in ${left}s.` : 'Trying again now.'];
 }
 
 /** The one banner. Angular Material has none, so this is the card, done once. */
@@ -85,5 +97,17 @@ export function worded(notice: Notice): Worded {
 })
 export class NoticeBar {
   readonly notice = input.required<Notice>();
-  protected readonly said = computed(() => worded(this.notice()));
+  /** The time, kept only while what is said counts down. */
+  private readonly now = signal(Date.now());
+  protected readonly said = computed(() => worded(this.notice(), this.now()));
+
+  constructor() {
+    effect((done) => {
+      const notice = this.notice();
+      if (notice.kind !== 'stream' || notice.again === undefined) return;
+      this.now.set(Date.now());
+      const ticking = setInterval(() => this.now.set(Date.now()), 1000);
+      done(() => clearInterval(ticking));
+    });
+  }
 }
