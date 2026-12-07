@@ -558,10 +558,8 @@ fn a_measured_reset_within_one_window_is_believed() {
         fresher(&before, &after),
         "a later measurement of the same window is believed even when it falls"
     );
-    // Under A the pre-reset high CAN return, because a higher reading is
-    // believed as real new usage from any source — the console cannot tell a
-    // stale echo of 62% from usage that genuinely climbed back to 62%, and it
-    // chose to trust the everyday rise over instantly latching a rare reset.
+    // The pre-reset high can return only in a reading that arrives after the
+    // reset: a higher figure is believed as real new usage from any source.
     // What it must NOT do is let an OLDER low reading undo the reset: an
     // out-of-order measurement stamped before the reset does not win.
     let stale_low = held_measured(0.06, TURNS, 500);
@@ -569,6 +567,36 @@ fn a_measured_reset_within_one_window_is_believed() {
         !fresher(&after, &stale_low),
         "a measurement older than the reset does not lower it further out of order"
     );
+}
+
+/// Every session keeps what it last heard, and all of them are folded together
+/// on each poll, in no order. After a reset the sessions not asked since still
+/// hold the old, higher figures: as "usage that rose" one of them displaced the
+/// new measurement, and the strip showed whichever session was folded last.
+#[test]
+fn what_was_heard_before_a_measurement_does_not_displace_it() {
+    let after = held_measured(0.02, TURNS, 9_000);
+    for before in [held_measured(0.64, TURNS, 1_000), held(0.64, TURNS, 1_000)] {
+        assert!(
+            !fresher(&after, &before),
+            "a higher figure from before the reset is not new usage"
+        );
+        // Whichever way round the sessions are folded, and however often.
+        for order in [[&after, &before], [&before, &after]] {
+            let mut known = BTreeMap::new();
+            for _ in 0..2 {
+                for one in order {
+                    console::usage::remember(
+                        &mut known,
+                        [("model:Fable".to_string(), one.clone())],
+                    );
+                }
+            }
+            assert_eq!(known["model:Fable"].utilization, Some(0.02));
+        }
+    }
+    // Usage that really rose arrives after the measurement, and is believed.
+    assert!(fresher(&after, &held(0.05, TURNS, 9_500)));
 }
 
 #[test]

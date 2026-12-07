@@ -137,12 +137,14 @@ impl Usage {
 /// idle session repeats cached headers. In order:
 ///
 /// - A later window instance wins outright.
-/// - Within one instance the figure only rises, so the higher reading is later.
+/// - What arrived before a measurement was taken is older than it, and loses
+///   whatever it says: every session keeps what it last heard, so after a reset
+///   the old figures are still held, and higher.
+/// - Otherwise a higher reading wins whatever its source, or the figure stops
+///   tracking your own messages.
 /// - A fall is believed only from a `measured` reading — a real request, or the
-///   dashboard. A `get_usage` reply is a cache of unknowable age: it may raise the
+///   dashboard. An undated echo is a cache of unknowable age: it may raise the
 ///   figure, never lower it.
-/// - A higher reading wins whatever its source, or the figure stops tracking your
-///   own messages.
 /// - An equal reading still wins, on arrival time: `at` is when this was last
 ///   confirmed.
 ///
@@ -151,6 +153,8 @@ pub fn fresher(held: &Seen, candidate: &Seen) -> bool {
     match (held.resets_at, candidate.resets_at) {
         // A different reset instant is a later window instance, and wins outright.
         (Some(theirs), Some(ours)) if !same_window(theirs, ours) => ours > theirs,
+        // Arrived before the measurement held: older than it.
+        (Some(_), Some(_)) if held.measured && candidate.at < held.at => false,
         // Rose: believed from any source.
         (Some(_), Some(_)) if candidate.utilization > held.utilization => true,
         // Fell: only a measurement at least as recent; a falling echo is stale.
