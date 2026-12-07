@@ -1302,7 +1302,7 @@ test('no answer from the runner says since when, and the stretch is handed over 
   const banner = page.locator('app-notice');
   await expect(banner).toContainText(/No answer from the runner since \d/, { timeout: 20_000 });
   await expect(banner).not.toContainText(/phone|Mac|asleep|unlock/i);
-  await expect(banner).toContainText(/Trying again (in \d+s|now)\./);
+  await expect(banner).toContainText(/Trying again in \d+s\./);
   await expectCleanLayout(page, testInfo, { root: 'app-notice' });
   await page.screenshot({ path: testInfo.outputPath('no-answer.png') });
 
@@ -1342,7 +1342,7 @@ test('a runner that is silent is asked less and less, and everything resumes tog
   await page.clock.runFor('01:00');
 
   const banner = page.locator('app-notice');
-  await expect(banner).toContainText(/Trying again (in \d+s|now)\./);
+  await expect(banner).toContainText(/Trying again in \d+s\./);
   const lists = asked.filter((path) => path === '/api/state').length;
   // On a five-second beat that is twelve; waits of 1, 2, 4, 8 and then 15
   // seconds fit six or seven attempts into the minute.

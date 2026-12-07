@@ -89,7 +89,8 @@ export function worded(notice: Notice, now: number = Date.now()): Worded {
 function trying(again: number | undefined, now: number): string[] {
   if (again === undefined) return [];
   const left = Math.ceil((again - now) / 1000);
-  return [left > 0 ? `Trying again in ${left}s.` : 'Trying again now.'];
+  // Nothing while the attempt is being made: there is no wait to tell of.
+  return left > 0 ? [`Trying again in ${left}s.`] : [];
 }
 
 /** The one banner. Angular Material has none, so this is the card, done once. */

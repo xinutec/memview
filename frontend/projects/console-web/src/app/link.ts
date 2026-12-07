@@ -9,6 +9,13 @@ import { Observable, Subject } from 'rxjs';
 export const RETRY_MS = [1000, 2000, 4000, 8000, 15_000] as const;
 const LONGEST_MS = 15_000;
 
+/**
+ * How long an attempt has to be answered. A request on a connection that has
+ * gone quiet neither fails nor is answered, for minutes: without a limit of
+ * this app's own, that one attempt would be the last.
+ */
+export const ATTEMPT_MS = 10_000;
+
 /** How long to wait before attempt number `failed`, counted from none. */
 export function wait(failed: number): number {
   return RETRY_MS.at(failed) ?? LONGEST_MS;
@@ -41,6 +48,8 @@ export class Link {
   private readonly back = new Subject<void>();
   private failed = 0;
   private waiting?: ReturnType<typeof setTimeout>;
+  /** Running while an attempt made in silence has neither failed nor been answered. */
+  private overdue?: ReturnType<typeof setTimeout>;
   /** When everything was last asked together, in epoch milliseconds. */
   private attempted = 0;
   /** When the runner last began answering, in epoch milliseconds. */
@@ -95,6 +104,7 @@ export class Link {
   answered(): void {
     if (this.silent() === undefined) return;
     clearTimeout(this.waiting);
+    clearTimeout(this.overdue);
     this.waiting = undefined;
     this.since = Date.now();
     this.silent.set(undefined);
@@ -119,6 +129,7 @@ export class Link {
         one.timer = undefined;
       }
     }
+    clearTimeout(this.overdue);
     const pause = wait(this.failed);
     this.failed += 1;
     this.silent.set(Date.now() + pause);
@@ -130,6 +141,10 @@ export class Link {
 
   private attempt(): void {
     this.attempted = Date.now();
+    if (this.silent() !== undefined) {
+      clearTimeout(this.overdue);
+      this.overdue = setTimeout(() => this.unanswered(), ATTEMPT_MS);
+    }
     for (const one of [...this.repeated]) one.ask();
   }
 }

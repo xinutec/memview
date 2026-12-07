@@ -896,7 +896,9 @@ CLASS`.
   together after a wait that doubles from one second to fifteen, and the first
   answer of any kind — an error status included — starts the beats again. The
   request interceptor in `host.ts` reports every outcome, so a poll reports
-  nothing itself. Coming back to the front, or back online, asks at once. The
+  nothing itself. Coming back to the front, or back online, asks at once. An
+  attempt not answered within ten seconds counts as unanswered: a request on
+  a connection gone quiet neither fails nor returns, for minutes. The
   wait starts short again only after fifteen seconds of answers: one request
   unanswered while the rest are answered would otherwise be retried every
   second.

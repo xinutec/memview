@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { Link, RETRY_MS } from './link';
+import { ATTEMPT_MS, Link, RETRY_MS } from './link';
 import { last } from './testing';
 
 describe('the link to the runner', () => {
@@ -124,6 +124,22 @@ describe('the link to the runner', () => {
     expect(asked.length).toBe(before + 1);
     link.unanswered();
     expect(link.again(), 'the wait carried on from where it was').toBe(Date.now() + RETRY_MS[0]);
+  });
+
+  it('gives an attempt that hangs up as unanswered, and makes the next', () => {
+    // No signal on a phone: the request neither fails nor is answered.
+    const { asked, link } = polled();
+    link.unanswered();
+    vi.advanceTimersByTime(RETRY_MS[0]);
+    expect(asked.length).toBe(2);
+    vi.advanceTimersByTime(ATTEMPT_MS);
+    expect(link.again(), 'still waiting on the attempt that hung').toBe(Date.now() + RETRY_MS[1]);
+    vi.advanceTimersByTime(RETRY_MS[1]);
+    expect(asked.length).toBe(3);
+    // Answered in time, an attempt is not given up on afterwards.
+    link.answered();
+    vi.advanceTimersByTime(ATTEMPT_MS);
+    expect(link.again()).toBeUndefined();
   });
 
   it('asks nothing for work that was stopped', () => {

@@ -69,7 +69,8 @@ describe('worded', () => {
     expect(worded(dropped, 15_000).what).toMatch(/not below yet\. Trying again in 5s\.$/);
     // A part of a second left is a second on screen, never "in 0s".
     expect(worded(dropped, 19_400).what).toMatch(/Trying again in 1s\.$/);
-    expect(worded(dropped, 20_000).what).toMatch(/Trying again now\.$/);
+    // The attempt is under way: no wait to speak of, so nothing is said of it.
+    expect(worded(dropped, 20_000).what).toMatch(/not below yet\.$/);
     // Nothing known about the next attempt: nothing said about it.
     expect(worded({ kind: 'stream' }).what).toMatch(/not below yet\.$/);
   });
