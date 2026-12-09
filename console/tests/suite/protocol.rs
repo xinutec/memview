@@ -1334,6 +1334,17 @@ fn a_reply_the_cli_fetched_is_told_apart_from_an_echo() {
     );
 }
 
+/// Asked every minute of whichever session is idle: without `skip_behaviors`
+/// the CLI reads every transcript of the last seven days to answer, gigabytes
+/// of them, and the session asked read nothing sent to it meanwhile.
+#[test]
+fn the_usage_question_asks_for_the_limits_alone() {
+    let asked: serde_json::Value =
+        serde_json::from_str(&console::protocol::get_usage("usage-x")).expect("json");
+    assert_eq!(asked["request"]["subtype"], "get_usage");
+    assert_eq!(asked["request"]["skip_behaviors"], true);
+}
+
 /// A monitor says when it will end at the latest, and that deadline is kept: it
 /// is what ends the work when the closing notice comes in words this console
 /// does not know.

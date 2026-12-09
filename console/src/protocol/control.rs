@@ -336,11 +336,15 @@ pub fn commands_answer(parsed: &serde_json::Value) -> Option<Commands> {
 
 /// Ask the session what the account has spent — the only routine source, since
 /// `rate_limit_event` speaks only at thresholds. Experimental in the CLI.
+///
+/// The limits only: unasked, the CLI also reads every transcript of the last
+/// seven days for a section on habits, which took the session asked over a
+/// minute of every minute and kept it from reading what was sent to it.
 pub fn get_usage(request_id: &str) -> String {
     serde_json::json!({
         "type": "control_request",
         "request_id": request_id,
-        "request": {"subtype": "get_usage"},
+        "request": {"subtype": "get_usage", "skip_behaviors": true},
     })
     .to_string()
 }
