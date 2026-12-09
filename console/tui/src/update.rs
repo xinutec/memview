@@ -517,7 +517,9 @@ fn typing_key(model: &mut Model, key: KeyEvent) -> Step {
             }
             input.take();
         }
-        KeyCode::Esc => {
+        // Tab too: it came in from the list, and with nothing offered and no
+        // question it has no other meaning here.
+        KeyCode::Esc | KeyCode::Tab => {
             // Back to the question, where one waits; else to the list.
             match model.talk_mut() {
                 Some(talk) if talk.answer.writing == Writing::Message => {

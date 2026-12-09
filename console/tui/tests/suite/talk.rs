@@ -306,6 +306,26 @@ fn a_message_can_be_typed_while_a_question_waits() {
 }
 
 #[test]
+fn tab_goes_out_of_the_conversation_as_it_came_in() {
+    let mut model = opened();
+    assert_eq!(model.focus, Focus::Talk);
+    typed(&mut model, "half a thought");
+    key(&mut model, KeyCode::Tab);
+    assert_eq!(model.focus, Focus::List);
+    // What was typed stays for coming back to.
+    key(&mut model, KeyCode::Tab);
+    assert_eq!(model.focus, Focus::Talk);
+    assert_eq!(model.input.text, "half a thought");
+    // A command being offered takes Tab first: it completes, and stays.
+    model.input.take();
+    typed(&mut model, "/");
+    if !model.suggestions().is_empty() {
+        key(&mut model, KeyCode::Tab);
+        assert_eq!(model.focus, Focus::Talk);
+    }
+}
+
+#[test]
 fn choices_are_picked_by_number_and_sent_with_enter() {
     let mut model = opened();
     update(

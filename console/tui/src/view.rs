@@ -400,7 +400,7 @@ const KEYS: &[(&str, &str)] = &[
     ("↑ ↓ Home End", "move on the list"),
     ("type", "on the list: search it by name"),
     ("Enter  Tab", "to the conversation, to type to it"),
-    ("Esc", "back to the list"),
+    ("Esc  Tab", "back to the list"),
     ("Ctrl-N  Ctrl-P", "the next, the previous conversation"),
     ("Enter", "send what is typed"),
     ("Alt-Enter  Ctrl-J", "a new line in the message"),
