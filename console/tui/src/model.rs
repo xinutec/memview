@@ -706,6 +706,40 @@ impl Model {
     }
 }
 
+/// What to call a model, given the id the CLI reports: `claude-opus-5-5[1m]` is
+/// *Opus 5.5*. A `claude-` prefix or none, hyphens for dots, a build date on the
+/// end, a bracketed variant. An id not recognised is returned as it is: the id
+/// is at least true.
+pub fn model_name(id: &str) -> String {
+    const FAMILIES: [&str; 4] = ["opus", "sonnet", "haiku", "fable"];
+    let bare = id.find('[').map_or(id, |at| &id[..at]);
+    let mut parts: Vec<&str> = bare
+        .strip_prefix("claude-")
+        .unwrap_or(bare)
+        .split('-')
+        .collect();
+    let family = parts.remove(0);
+    if !FAMILIES.contains(&family) {
+        return id.to_string();
+    }
+    // A build date is not part of the name anybody says out loud.
+    if parts
+        .last()
+        .is_some_and(|last| last.len() == 8 && last.bytes().all(|b| b.is_ascii_digit()))
+    {
+        parts.pop();
+    }
+    let mut named = family.to_string();
+    if let Some(first) = named.get_mut(..1) {
+        first.make_ascii_uppercase();
+    }
+    if parts.is_empty() {
+        named
+    } else {
+        format!("{named} {}", parts.join("."))
+    }
+}
+
 /// What a session is doing, in a few words.
 pub fn doing(row: &Row) -> String {
     let session = &row.session;

@@ -306,6 +306,47 @@ fn a_message_can_be_typed_while_a_question_waits() {
 }
 
 #[test]
+fn the_title_of_a_conversation_names_its_model_as_it_is_said() {
+    use console_tui::model::model_name;
+    assert_eq!(model_name("claude-opus-5-5[1m]"), "Opus 5.5");
+    assert_eq!(model_name("claude-fable-5-2"), "Fable 5.2");
+    assert_eq!(model_name("opus"), "Opus");
+    // A build date is dropped; an id not recognised is shown as it is.
+    assert_eq!(model_name("claude-haiku-5-5-20261001"), "Haiku 5.5");
+    assert_eq!(model_name("gpt-9"), "gpt-9");
+    assert_eq!(model_name(""), "");
+
+    let mut model = opened();
+    assert!(
+        !first_line(&model).contains("Fable"),
+        "{}",
+        first_line(&model)
+    );
+    let overview: Overview = serde_json::from_value(json!({
+        "dirs": [], "repos": [], "gists": {}, "drafts": {}, "unreached": [],
+        "tasks": {"sessions": {}, "elsewhere": []},
+        "sessions": [{
+            "id": ID, "taken": 1, "dir": "/Users/me/Code/memview", "started": 1_796_000_000,
+            "touched": NOON, "alive": true, "working": false, "interactions": 3,
+            "cost_usd": 0.5, "name": "memview", "waiting": 0, "unread": 0,
+            "model": "claude-fable-5-2",
+        }],
+    }))
+    .expect("reads");
+    update(&mut model, Msg::Listed(Ok(Box::new(overview))));
+    assert!(
+        first_line(&model).contains("memview · Fable 5.2 · idle"),
+        "{}",
+        first_line(&model)
+    );
+}
+
+/// The top line of the screen, where the panes' titles are.
+fn first_line(model: &Model) -> String {
+    drawn(model).lines().next().unwrap_or_default().to_string()
+}
+
+#[test]
 fn tab_goes_out_of_the_conversation_as_it_came_in() {
     let mut model = opened();
     assert_eq!(model.focus, Focus::Talk);

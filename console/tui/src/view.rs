@@ -1,7 +1,7 @@
 //! The model, drawn. Reads the model and changes nothing.
 
 use crate::heat::{cache_heat, context_heat};
-use crate::model::{Focus, LIST_WIDTH, Model, Rank, Row, Talk, Writing, doing};
+use crate::model::{Focus, LIST_WIDTH, Model, Rank, Row, Talk, Writing, doing, model_name};
 use crate::usage::{Pace, bars};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Position, Rect};
@@ -237,12 +237,17 @@ fn conversation(frame: &mut Frame, area: Rect, model: &Model, talk: &Talk) {
     let row = model.open.as_deref().and_then(|id| model.row(id));
     let title = match row {
         Some(row) => {
-            let mut parts = vec![row.title(), doing(row)];
+            let mut parts = vec![row.title()];
+            if let Some(model) = &row.session.model {
+                parts.push(model_name(model));
+            }
             if let (Some(used), Some(window)) = (row.session.context, row.session.window)
                 && window > 0
             {
                 parts.push(format!("{}%", used * 100 / window));
             }
+            // Last, being the part of any length: it is what a narrow pane cuts.
+            parts.push(doing(row));
             format!(" {} ", parts.join(" · "))
         }
         None => " … ".to_string(),

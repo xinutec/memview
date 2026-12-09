@@ -121,7 +121,7 @@ fn the_list_is_drawn_beside_the_conversation_of_the_session_under_the_cursor() {
     ));
     let screen = drawn(&model, 70, 8);
     for line in [
-        "┌ sessions ──────────────────┐┌ memview · working: Bash · 34% ───────┐",
+        "┌ sessions ──────────────────┐┌ memview · Fable 5.2 · 34% · working: ┐",
         "│● memview            34% 12s││",
         "│? health                  3m││",
         "│◐ recall                 10m││",
@@ -142,7 +142,7 @@ fn the_list_is_drawn_beside_the_conversation_of_the_session_under_the_cursor() {
         key(&mut model, KeyCode::Down).cmds,
         [Cmd::Rest { moved: 2 }]
     );
-    assert!(drawn(&model, 70, 8).contains("┌ memview · working: Bash "));
+    assert!(drawn(&model, 70, 8).contains("┌ memview · Fable 5.2 "));
     assert_eq!(update(&mut model, Msg::Rested(1)), Step::default());
     let step = update(&mut model, Msg::Rested(2));
     assert!(matches!(
