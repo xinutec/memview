@@ -942,6 +942,57 @@ test('session strip — a background call is named, not counted @ phone width', 
   await expectCleanLayout(page, testInfo);
 });
 
+test('prompts set for later are said, on the card and in the session @ phone width', async ({
+  page,
+}, testInfo) => {
+  // A `/loop` between turns and a job made with `CronCreate` were invisible: the
+  // session read `idle`, and then started by itself.
+  await page.clock.install({ time: new Date(2026, 11, 9, 12, 0) });
+  await mockRunner(page);
+  const id = RUNNING.id;
+  await page.route('**/api/state', (r) =>
+    r.fulfill({
+      json: {
+        ...STATE,
+        sessions: [
+          {
+            ...RUNNING,
+            id,
+            scheduled: [
+              {
+                id: 'a5335f38',
+                label: 'Resume the typed-automation work. Start task #60 — the migr…',
+                schedule: '3 4 7 8 *',
+                recurring: false,
+              },
+              {
+                id: 'wakeup',
+                label: 'Check whether the verify sweep finished.',
+                recurring: false,
+                at: new Date(2026, 11, 9, 14, 44).getTime(),
+              },
+            ],
+          },
+          ...STATE.sessions.slice(1),
+        ],
+      } satisfies Overview,
+    }),
+  );
+  await page.goto('/');
+  const card = page.locator('.session').filter({ hasText: '2 scheduled' });
+  await expect(card).toHaveCount(1);
+  await expectCleanLayout(page, testInfo);
+
+  await page.goto(`/s/${id}`);
+  const set = page.locator('.update.set');
+  await expect(set).toHaveCount(2);
+  await expect(set.first()).toContainText(/once .*Aug.*4:03/);
+  await expect(set.first()).toContainText('Resume the typed-automation work.');
+  await expect(set.nth(1)).toContainText(/wakes (0?2|14):44/);
+  await expectCleanLayout(page, testInfo);
+  await page.screenshot({ path: testInfo.outputPath('scheduled.png') });
+});
+
 test('a session that has ended dates its background work @ phone width', async ({
   page,
 }, testInfo) => {

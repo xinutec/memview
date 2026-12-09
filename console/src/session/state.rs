@@ -113,6 +113,8 @@ pub(super) struct State {
     /// The latest end each piece of background work declared, by call id, in epoch
     /// milliseconds. Only decides when an entry is overdue.
     pub(super) deadlines: std::collections::BTreeMap<String, i64>,
+    /// Prompts set to reach the session later.
+    pub(super) scheduled: crate::protocol::Schedule,
     /// The last few tool calls, by call id, so a background one can be named. A
     /// ring, for a process that runs for days.
     pub(super) called: std::collections::VecDeque<(String, crate::protocol::Called)>,
@@ -431,6 +433,21 @@ impl State {
             }
             self.called
                 .push_back((id.clone(), crate::protocol::called(name, does)));
+        }
+        // A prompt set for later, read off the answer of the call that set it.
+        if let Event::ToolResult { id, ok, detail, .. } = &event
+            && let Some((_, call)) = self.called.iter().find(|(called, _)| called == id)
+        {
+            self.scheduled.answered(
+                &call.tool,
+                call.label.as_deref(),
+                *ok,
+                detail,
+                at.unwrap_or(now),
+            );
+        }
+        if let Event::Prompt { text, .. } = &event {
+            self.scheduled.prompted(text);
         }
         // Work left running is decided where the events are read — [`protocol::running`].
         match protocol::running(&event) {

@@ -188,6 +188,11 @@ impl Session {
             window: state.window,
             background: state.background.len(),
             running: state.background.values().cloned().collect(),
+            scheduled: if state.alive {
+                state.scheduled.pending(now())
+            } else {
+                Vec::new()
+            },
             asked: state.asked.clone(),
             // Filled by the roster.
             name: None,

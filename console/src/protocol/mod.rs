@@ -8,16 +8,18 @@
 
 mod background;
 mod control;
+mod scheduled;
 
 use background::{finished, is_notification};
 
-pub use background::{Called, Ended, Named, Running, called, running};
+pub use background::{Called, Ended, Named, Running, called, labelled, running};
 pub use control::{
     Annotation, Annotations, Answer, Answers, COMMANDS, Commands, ModeReply, ModelChoice, Picture,
     QUESTION_TOOL, Reply, SET_MODE, SlashCommand, UsageReply, WITHDRAW, commands_reply, decision,
     get_usage, initialize, mode_reply, prompt, prompt_with_images, rename, set_mode, shown,
     usage_reply, withdraw,
 };
+pub use scheduled::{Schedule, Scheduled, WAKEUP, WAKEUP_GRACE_MS};
 
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;

@@ -3,6 +3,7 @@ import type { Allowance } from "./Allowance";
 import type { Called } from "./Called";
 import type { Effort } from "./Effort";
 import type { Mode } from "./Mode";
+import type { Scheduled } from "./Scheduled";
 import type { Stamp } from "./Stamp";
 
 /**
@@ -58,6 +59,12 @@ background?: number,
  * The background calls still running, by name.
  */
 running: Array<Called>, 
+/**
+ * The prompts set to reach this session later, still to come — a `/loop`'s
+ * next turn, and jobs made with `CronCreate`. None for a session not running:
+ * they live in its process.
+ */
+scheduled?: Array<Scheduled>, 
 /**
  * The account's verdict on its rate limit, once it has given one.
  */

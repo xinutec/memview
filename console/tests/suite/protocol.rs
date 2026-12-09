@@ -1345,6 +1345,94 @@ fn the_usage_question_asks_for_the_limits_alone() {
     assert_eq!(asked["request"]["skip_behaviors"], true);
 }
 
+/// Prompts a session set for later are read off what the tools answered, in
+/// the CLI's own words (2.1.326) — they are kept nowhere a host could look.
+#[test]
+fn prompts_set_for_later_are_kept_until_they_fire_or_are_dropped() {
+    use console::protocol::{Schedule, WAKEUP, WAKEUP_GRACE_MS};
+    const AT: i64 = 1_796_800_000_000;
+    const DAY: i64 = 86_400_000;
+    let ids = |held: &Schedule, now: i64| -> Vec<String> {
+        held.pending(now).into_iter().map(|job| job.id).collect()
+    };
+    let mut held = Schedule::default();
+    held.answered(
+        "CronCreate",
+        Some("Resume the typed-automation work."),
+        true,
+        "Scheduled one-shot task a5335f38 (3 4 7 8 *). Session-only (not written to disk, dies when Claude exits). It will fire once then auto-delete.",
+        AT,
+    );
+    held.answered(
+        "CronCreate",
+        Some("check the deploy"),
+        true,
+        "Scheduled recurring job 1e90a79a (every 5 minutes). Next run: 14:05. Session-only (not written to disk, dies when Claude exits). Auto-expires after 7 days. Use CronDelete to cancel sooner.",
+        AT,
+    );
+    held.answered(
+        "ScheduleWakeup",
+        Some("Check whether the sweep finished."),
+        true,
+        "Next wakeup scheduled for 14:44:00 (in 1533s). Nothing more to do this turn — the harness re-invokes you when the wakeup fires or a task-notification arrives.",
+        AT,
+    );
+    let jobs = held.pending(AT);
+    assert_eq!(ids(&held, AT), ["1e90a79a", "a5335f38", WAKEUP]);
+    assert_eq!(jobs[0].schedule.as_deref(), Some("every 5 minutes"));
+    assert!(jobs[0].recurring);
+    assert_eq!(jobs[1].schedule.as_deref(), Some("3 4 7 8 *"));
+    assert_eq!(
+        jobs[1].label.as_deref(),
+        Some("Resume the typed-automation work.")
+    );
+    assert!(!jobs[1].recurring);
+    assert_eq!(jobs[2].at, Some(AT + 1_533_000));
+
+    // A refused call, and any other tool's answer, set nothing.
+    held.answered(
+        "CronCreate",
+        None,
+        false,
+        "Scheduled one-shot task ffffffff (1 2 3 4 *).",
+        AT,
+    );
+    held.answered(
+        "Bash",
+        None,
+        true,
+        "Scheduled one-shot task eeeeeeee (1 2 3 4 *).",
+        AT,
+    );
+    assert_eq!(ids(&held, AT).len(), 3);
+
+    // A wakeup is past once its time is, give or take; the jobs are not.
+    let late = AT + 1_533_000 + WAKEUP_GRACE_MS;
+    assert_eq!(ids(&held, late - 1).len(), 3);
+    assert_eq!(ids(&held, late), ["1e90a79a", "a5335f38"]);
+    // The next turn of the loop sets another, and asking to stop takes it off.
+    held.answered(
+        "ScheduleWakeup",
+        None,
+        true,
+        "Next wakeup scheduled for 15:00:00 (in 60s).",
+        late,
+    );
+    assert_eq!(ids(&held, late).len(), 3);
+    held.answered("ScheduleWakeup", None, true, "Loop stopped.", late);
+    assert_eq!(ids(&held, late), ["1e90a79a", "a5335f38"]);
+
+    // A one-shot fires as its own words; a recurring job is told again and stays.
+    held.prompted("check the deploy");
+    assert_eq!(ids(&held, late).len(), 2);
+    held.prompted("Resume the typed-automation work.");
+    assert_eq!(ids(&held, late), ["1e90a79a"]);
+    // Until it is cancelled, or the CLI lets it lapse.
+    assert_eq!(ids(&held, AT + 7 * DAY), [] as [&str; 0]);
+    held.answered("CronDelete", None, true, "Cancelled job 1e90a79a.", late);
+    assert_eq!(ids(&held, late), [] as [&str; 0]);
+}
+
 /// A monitor says when it will end at the latest, and that deadline is kept: it
 /// is what ends the work when the closing notice comes in words this console
 /// does not know.

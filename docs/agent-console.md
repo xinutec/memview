@@ -93,8 +93,10 @@ WebView wrapper.
 ### What phase 1 actually does
 
 `console/src/`: `protocol/` reads the CLI's stream-json into a small closed set
-of events — `background.rs` the work left running, `control.rs` what the console
-writes back; `session/` owns one subprocess and its transcript — `state.rs` how
+of events — `background.rs` the work left running, `scheduled.rs` the prompts
+set to arrive later (a `/loop`'s next turn, `CronCreate` jobs: they live in the
+CLI's memory, so they are read off what those tools answer), `control.rs` what
+the console writes back; `session/` owns one subprocess and its transcript — `state.rs` how
 each event changes it, `input.rs` what is written to it, `view.rs` what it
 answers; `roster.rs` holds
 them all; `api.rs` serves them, streaming with SSE. Four modules work off disk

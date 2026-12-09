@@ -49,6 +49,7 @@ import { PICTURE } from './rendered';
 import { MOST, type Picture, looking, pointedAt, shrink } from './picture';
 import { Outbox, type Standing, age, behindRefused, standing } from './outbox';
 import { Roster } from './roster';
+import { when } from './scheduled';
 import { SignInSheet } from './signin-sheet';
 import { Held, SessionStore, unseen } from './session-store';
 import { Telemetry } from './telemetry';
@@ -291,6 +292,10 @@ export class SessionView implements OnDestroy {
   readonly filled = computed(() => filled(this.session()?.context, this.session()?.window));
   readonly background = computed(() => this.session()?.background ?? 0);
   readonly running = computed(() => this.session()?.running ?? []);
+  /** The prompts set to reach this session later, each with when — [[when]]. */
+  readonly scheduled = computed(() =>
+    (this.session()?.scheduled ?? []).map((job) => ({ ...job, when: when(job) })),
+  );
   readonly mode = computed(() => modeTitle(this.session()?.mode));
   readonly modeIcon = computed(() => modeIcon(this.session()?.mode));
   readonly loud = computed(() => modeIsLoud(this.session()?.mode));

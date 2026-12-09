@@ -170,7 +170,8 @@ app-notice {
   text-align: center;
 }
 
-.update.running {
+.update.running,
+.update.set {
   display: flex;
   gap: 0.4rem;
   align-items: baseline;

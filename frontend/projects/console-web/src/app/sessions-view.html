@@ -114,6 +114,11 @@
               }
             </span>
           }
+          <!-- Prompts set to reach it later: a session that reads `idle` and will
+               start by itself is not one to stop, or to wonder at when it does. -->
+          @if (session.scheduled?.length; as set) {
+            <span class="tasks">{{ set }} scheduled</span>
+          }
         } @else if (row.past?.busy) {
           <span class="ended">in use</span>
         } @else {

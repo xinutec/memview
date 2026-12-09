@@ -164,6 +164,14 @@
     </p>
   }
 }
+@for (job of scheduled(); track job.id) {
+  <p class="update set">
+    <span class="tool">{{ job.when }}</span>
+    @if (job.label) {
+      <span class="label">{{ job.label }}</span>
+    }
+  </p>
+}
 <app-composer
   [(text)]="text"
   [commands]="commands()"

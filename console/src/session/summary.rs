@@ -136,6 +136,15 @@ pub struct Summary {
     /// The background calls still running, by name.
     #[serde(default)]
     pub running: Vec<crate::protocol::Called>,
+    /// The prompts set to reach this session later, still to come — a `/loop`'s
+    /// next turn, and jobs made with `CronCreate`. None for a session not running:
+    /// they live in its process.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(
+        feature = "ts",
+        ts(as = "Option<Vec<crate::protocol::Scheduled>>", optional)
+    )]
+    pub scheduled: Vec<crate::protocol::Scheduled>,
     /// The account's verdict on its rate limit, once it has given one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]

@@ -270,18 +270,20 @@ const LABEL_MAX: usize = 60;
 /// A call as the running strip names it: the tool, and [`crate::call::Call::label`]
 /// flattened to one line and cut to [`LABEL_MAX`].
 pub fn called(tool: &str, does: &crate::call::Call) -> Called {
-    let label = does.label().map(|text| {
-        let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
-        if flat.chars().count() > LABEL_MAX {
-            let cut: String = flat.chars().take(LABEL_MAX).collect();
-            format!("{}…", cut.trim_end())
-        } else {
-            flat
-        }
-    });
     Called {
         tool: tool.to_owned(),
-        label,
+        label: does.label().map(labelled),
         task: None,
+    }
+}
+
+/// A text as a label: on one line, cut to [`LABEL_MAX`].
+pub fn labelled(text: &str) -> String {
+    let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if flat.chars().count() > LABEL_MAX {
+        let cut: String = flat.chars().take(LABEL_MAX).collect();
+        format!("{}…", cut.trim_end())
+    } else {
+        flat
     }
 }
