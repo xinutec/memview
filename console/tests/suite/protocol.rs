@@ -1349,8 +1349,11 @@ fn the_usage_question_asks_for_the_limits_alone() {
 /// the CLI's own words (2.1.326) — they are kept nowhere a host could look.
 #[test]
 fn prompts_set_for_later_are_kept_until_they_fire_or_are_dropped() {
-    use console::protocol::{Schedule, WAKEUP, WAKEUP_GRACE_MS};
-    const AT: i64 = 1_796_800_000_000;
+    use console::protocol::{GRACE_MS, Schedule, WAKEUP};
+    // Local, as the CLI reads a cron line: 22:12 on 9 December, set for 04:00 on
+    // the 10th — the job found still listed at 08:41, hours after it fired.
+    let at = local(2026, 12, 9, 22, 12);
+    let four = local(2026, 12, 10, 4, 0);
     const DAY: i64 = 86_400_000;
     let ids = |held: &Schedule, now: i64| -> Vec<String> {
         held.pending(now).into_iter().map(|job| job.id).collect()
@@ -1358,36 +1361,36 @@ fn prompts_set_for_later_are_kept_until_they_fire_or_are_dropped() {
     let mut held = Schedule::default();
     held.answered(
         "CronCreate",
-        Some("Resume the typed-automation work."),
+        Some("Scheduled job iphy asked for on 2026-12-09: refresh the TokT…"),
         true,
-        "Scheduled one-shot task a5335f38 (3 4 7 8 *). Session-only (not written to disk, dies when Claude exits). It will fire once then auto-delete.",
-        AT,
+        "Scheduled one-shot task 2a620ad8 (0 4 10 12 *). Session-only (not written to disk, dies when Claude exits). It will fire once then auto-delete.",
+        at,
     );
     held.answered(
         "CronCreate",
         Some("check the deploy"),
         true,
-        "Scheduled recurring job 1e90a79a (every 5 minutes). Next run: 14:05. Session-only (not written to disk, dies when Claude exits). Auto-expires after 7 days. Use CronDelete to cancel sooner.",
-        AT,
+        "Scheduled recurring job 1e90a79a (*/5 * * * *). Session-only (not written to disk, dies when Claude exits). Auto-expires after 7 days. Use CronDelete to cancel sooner.",
+        at,
     );
     held.answered(
         "ScheduleWakeup",
         Some("Check whether the sweep finished."),
         true,
-        "Next wakeup scheduled for 14:44:00 (in 1533s). Nothing more to do this turn — the harness re-invokes you when the wakeup fires or a task-notification arrives.",
-        AT,
+        "Next wakeup scheduled for 22:37:33 (in 1533s). Nothing more to do this turn — the harness re-invokes you when the wakeup fires or a task-notification arrives.",
+        at,
     );
-    let jobs = held.pending(AT);
-    assert_eq!(ids(&held, AT), ["1e90a79a", "a5335f38", WAKEUP]);
-    assert_eq!(jobs[0].schedule.as_deref(), Some("every 5 minutes"));
+    let jobs = held.pending(at);
+    assert_eq!(ids(&held, at), ["1e90a79a", "2a620ad8", WAKEUP]);
     assert!(jobs[0].recurring);
-    assert_eq!(jobs[1].schedule.as_deref(), Some("3 4 7 8 *"));
+    assert_eq!(jobs[0].at, None, "a recurring job's next time moves on");
+    assert_eq!(jobs[1].schedule.as_deref(), Some("0 4 10 12 *"));
     assert_eq!(
-        jobs[1].label.as_deref(),
-        Some("Resume the typed-automation work.")
+        jobs[1].at,
+        Some(four),
+        "a one-shot fires at its line's next match"
     );
-    assert!(!jobs[1].recurring);
-    assert_eq!(jobs[2].at, Some(AT + 1_533_000));
+    assert_eq!(jobs[2].at, Some(at + 1_533_000));
 
     // A refused call, and any other tool's answer, set nothing.
     held.answered(
@@ -1395,42 +1398,100 @@ fn prompts_set_for_later_are_kept_until_they_fire_or_are_dropped() {
         None,
         false,
         "Scheduled one-shot task ffffffff (1 2 3 4 *).",
-        AT,
+        at,
     );
     held.answered(
         "Bash",
         None,
         true,
         "Scheduled one-shot task eeeeeeee (1 2 3 4 *).",
-        AT,
+        at,
     );
-    assert_eq!(ids(&held, AT).len(), 3);
+    assert_eq!(ids(&held, at).len(), 3);
 
-    // A wakeup is past once its time is, give or take; the jobs are not.
-    let late = AT + 1_533_000 + WAKEUP_GRACE_MS;
-    assert_eq!(ids(&held, late - 1).len(), 3);
-    assert_eq!(ids(&held, late), ["1e90a79a", "a5335f38"]);
-    // The next turn of the loop sets another, and asking to stop takes it off.
+    // Whatever fires once is past once its time is, give or take: its firing
+    // is not on the stream.
+    let woken = at + 1_533_000 + GRACE_MS;
+    assert_eq!(ids(&held, woken - 1).len(), 3);
+    assert_eq!(ids(&held, woken), ["1e90a79a", "2a620ad8"]);
+    assert_eq!(ids(&held, four + GRACE_MS - 1), ["1e90a79a", "2a620ad8"]);
+    assert_eq!(ids(&held, four + GRACE_MS), ["1e90a79a"]);
+    // The next turn of a loop sets another, and asking to stop takes it off.
     held.answered(
         "ScheduleWakeup",
         None,
         true,
-        "Next wakeup scheduled for 15:00:00 (in 60s).",
-        late,
+        "Next wakeup scheduled for 22:40:00 (in 60s).",
+        woken,
     );
-    assert_eq!(ids(&held, late).len(), 3);
-    held.answered("ScheduleWakeup", None, true, "Loop stopped.", late);
-    assert_eq!(ids(&held, late), ["1e90a79a", "a5335f38"]);
+    assert_eq!(ids(&held, woken).len(), 3);
+    held.answered("ScheduleWakeup", None, true, "Loop stopped.", woken);
+    assert_eq!(ids(&held, woken).len(), 2);
 
-    // A one-shot fires as its own words; a recurring job is told again and stays.
-    held.prompted("check the deploy");
-    assert_eq!(ids(&held, late).len(), 2);
-    held.prompted("Resume the typed-automation work.");
-    assert_eq!(ids(&held, late), ["1e90a79a"]);
-    // Until it is cancelled, or the CLI lets it lapse.
-    assert_eq!(ids(&held, AT + 7 * DAY), [] as [&str; 0]);
-    held.answered("CronDelete", None, true, "Cancelled job 1e90a79a.", late);
-    assert_eq!(ids(&held, late), [] as [&str; 0]);
+    // A recurring job stays until it is cancelled, or the CLI lets it lapse.
+    assert_eq!(ids(&held, at + 7 * DAY), [] as [&str; 0]);
+    held.answered("CronDelete", None, true, "Cancelled job 1e90a79a.", woken);
+    assert_eq!(ids(&held, woken), ["2a620ad8"]);
+}
+
+/// A cron line read in local time: the first minute after the moment given.
+#[test]
+fn a_cron_line_matches_its_next_minute_in_local_time() {
+    use console::protocol::next_match;
+    let at = local(2026, 12, 9, 22, 12);
+    // Pinned: next year, if this year's has gone.
+    assert_eq!(
+        next_match("0 4 10 12 *", at),
+        Some(local(2026, 12, 10, 4, 0))
+    );
+    assert_eq!(next_match("0 4 9 12 *", at), Some(local(2027, 12, 9, 4, 0)));
+    // Never the minute it was set in.
+    assert_eq!(
+        next_match("12 22 9 12 *", at),
+        Some(local(2027, 12, 9, 22, 12))
+    );
+    // Steps, ranges and lists.
+    assert_eq!(
+        next_match("*/15 * * * *", at),
+        Some(local(2026, 12, 9, 22, 15))
+    );
+    assert_eq!(
+        next_match("5,50 9-17 * * *", at),
+        Some(local(2026, 12, 10, 9, 5))
+    );
+    // Days of the week, 7 Sunday as well as 0: 9 December 2026 is a Wednesday.
+    assert_eq!(next_match("0 9 * * 7", at), Some(local(2026, 12, 13, 9, 0)));
+    assert_eq!(
+        next_match("0 9 * * 1-5", at),
+        Some(local(2026, 12, 10, 9, 0))
+    );
+    // Day of month and of week both given: either will do.
+    assert_eq!(
+        next_match("0 9 25 * 0", at),
+        Some(local(2026, 12, 13, 9, 0))
+    );
+    // What is not a five-field line of numbers is not guessed at.
+    for unread in [
+        "every 5 minutes",
+        "0 4 10 12",
+        "61 * * * *",
+        "0 4 * JAN *",
+        "*/0 * * * *",
+    ] {
+        assert_eq!(next_match(unread, at), None, "{unread}");
+    }
+    // A date that never comes matches nothing.
+    assert_eq!(next_match("0 0 31 2 *", at), None);
+}
+
+/// A local wall-clock minute, as epoch milliseconds.
+fn local(year: i32, month: u32, day: u32, hour: u32, minute: u32) -> i64 {
+    use chrono::TimeZone;
+    chrono::Local
+        .with_ymd_and_hms(year, month, day, hour, minute, 0)
+        .earliest()
+        .expect("a minute that exists")
+        .timestamp_millis()
 }
 
 /// A monitor says when it will end at the latest, and that deadline is kept: it

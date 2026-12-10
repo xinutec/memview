@@ -49,6 +49,9 @@ reader = { path = "../reader" }
 # For the descriptor work an upgrade needs: clearing close-on-exec, going
 # non-blocking, and killing a session whose Child handle exec'd away.
 libc = "0.2"
+# This machine's local time, which a scheduled job's cron line is read in: the
+# CLI that fires it runs here. The workspace's own, so nothing new is fetched.
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 
 # TLS with a pinned client key. `ring` rather than the default aws-lc-rs
 # provider: aws-lc needs cmake and a C toolchain in every environment that ever

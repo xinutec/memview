@@ -2,6 +2,10 @@
 //! next turn by `ScheduleWakeup` — read off what those tools answer. They live
 //! in the CLI's memory alone: the answers are the only place a host sees them,
 //! and the CLI itself rebuilds them from the same answers when it resumes.
+//!
+//! A firing is not on the stream: the CLI starts a turn and writes the prompt
+//! to the transcript only. So a prompt that fires once is taken as gone once
+//! its time is past, which for a job is read off its cron line.
 
 use serde::{Deserialize, Serialize};
 
@@ -11,9 +15,9 @@ use super::between;
 /// has no id of its own.
 pub const WAKEUP: &str = "wakeup";
 
-/// How long after its time a wakeup is still taken to be coming: the CLI fires
-/// early or late, and a turn that follows sets the next one.
-pub const WAKEUP_GRACE_MS: i64 = 120_000;
+/// How long after its time a prompt that fires once is still taken to be
+/// coming: the CLI fires early or late, and only while the session is idle.
+pub const GRACE_MS: i64 = 120_000;
 
 /// A prompt set to reach the session later.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -32,7 +36,8 @@ pub struct Scheduled {
     pub schedule: Option<String>,
     /// Whether it fires again after firing.
     pub recurring: bool,
-    /// When it fires, in epoch milliseconds, where the answer says.
+    /// When it fires, in epoch milliseconds: a wakeup's, and a one-shot job's
+    /// where its cron line could be read.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(type = "number", optional))]
     pub at: Option<i64>,
@@ -45,7 +50,7 @@ pub struct Scheduled {
 impl Scheduled {
     /// Whether it is still to come at `now`.
     pub fn pending(&self, now: i64) -> bool {
-        let fired = self.id == WAKEUP && self.at.is_some_and(|at| at + WAKEUP_GRACE_MS <= now);
+        let fired = !self.recurring && self.at.is_some_and(|at| at + GRACE_MS <= now);
         let expired = self.expires.is_some_and(|expires| expires <= now);
         !fired && !expired
     }
@@ -70,14 +75,6 @@ impl Schedule {
             }
             Scheduling::Quiet => {}
         }
-    }
-
-    /// The session was told `text`. A one-shot is gone once it has fired, and
-    /// its firing is its own words arriving: the CLI says nothing else of it.
-    pub fn prompted(&mut self, text: &str) {
-        let said = super::labelled(text);
-        self.jobs
-            .retain(|id, job| job.recurring || id == WAKEUP || job.label.as_deref() != Some(&said));
     }
 
     /// Those still to come at `now`.
@@ -150,7 +147,13 @@ fn created(said: &str, at: i64) -> Option<Scheduled> {
         label: None,
         schedule: Some(schedule.to_string()),
         recurring,
-        at: None,
+        // A recurring job's next time moves on with each firing; a one-shot's is
+        // the first match after it was set.
+        at: if recurring {
+            None
+        } else {
+            next_match(schedule, at)
+        },
         expires,
     })
 }
@@ -173,4 +176,88 @@ fn woken(said: &str, at: i64) -> Option<Scheduled> {
         at: Some(at + seconds * 1000),
         expires: None,
     })
+}
+
+/// The first minute after `after` (epoch milliseconds) that a five-field cron
+/// line matches, in this machine's local time, as epoch milliseconds. Numbers,
+/// `*`, ranges, steps and lists; day of month and day of week either matching
+/// when both are given, as cron has it. None for a line this does not read, or
+/// one that matches nothing within a year.
+pub fn next_match(line: &str, after: i64) -> Option<i64> {
+    use chrono::{Datelike, Duration, Local, NaiveTime, TimeZone, Timelike};
+    let fields: Vec<&str> = line.split_whitespace().collect();
+    let [minute, hour, day, month, weekday] = fields.as_slice() else {
+        return None;
+    };
+    let minutes = field(minute, 0, 59)?;
+    let hours = field(hour, 0, 23)?;
+    let days = field(day, 1, 31)?;
+    let months = field(month, 1, 12)?;
+    // 7 is Sunday too.
+    let mut weekdays = field(weekday, 0, 7)?;
+    weekdays[0] |= weekdays[7];
+    let either = *day != "*" && *weekday != "*";
+    let from = Local
+        .timestamp_millis_opt(after)
+        .single()?
+        .with_second(0)?
+        .with_nanosecond(0)?
+        + Duration::minutes(1);
+    let first = from.date_naive();
+    for ahead in 0..=366 {
+        let date = first + Duration::days(ahead);
+        let on_day = days[date.day() as usize];
+        let on_weekday = weekdays[date.weekday().num_days_from_sunday() as usize];
+        let today = if either {
+            on_day || on_weekday
+        } else {
+            on_day && on_weekday
+        };
+        if !months[date.month() as usize] || !today {
+            continue;
+        }
+        for h in (0..24).filter(|h| hours[*h]) {
+            for m in (0..60).filter(|m| minutes[*m]) {
+                let time = NaiveTime::from_hms_opt(h as u32, m as u32, 0)?;
+                // A minute a clock change skips is not a minute anything fires in.
+                let Some(when) = Local.from_local_datetime(&date.and_time(time)).earliest() else {
+                    continue;
+                };
+                if when >= from {
+                    return Some(when.timestamp_millis());
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Which values of `low..=high` one cron field takes, indexed by value.
+fn field(text: &str, low: usize, high: usize) -> Option<Vec<bool>> {
+    let mut takes = vec![false; high + 1];
+    for part in text.split(',') {
+        let (range, step) = match part.split_once('/') {
+            Some((range, step)) => (range, step.parse::<usize>().ok().filter(|s| *s > 0)?),
+            None => (part, 1),
+        };
+        let (from, to) = match range {
+            "*" => (low, high),
+            _ => match range.split_once('-') {
+                Some((from, to)) => (from.parse().ok()?, to.parse().ok()?),
+                // `5/15` runs from 5 to the end, as `5-59/15`.
+                None if step > 1 => (range.parse().ok()?, high),
+                None => {
+                    let only = range.parse().ok()?;
+                    (only, only)
+                }
+            },
+        };
+        if from < low || to > high || from > to {
+            return None;
+        }
+        for value in (from..=to).step_by(step) {
+            takes[value] = true;
+        }
+    }
+    Some(takes)
 }

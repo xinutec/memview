@@ -19,7 +19,7 @@ pub use control::{
     get_usage, initialize, mode_reply, prompt, prompt_with_images, rename, set_mode, shown,
     usage_reply, withdraw,
 };
-pub use scheduled::{Schedule, Scheduled, WAKEUP, WAKEUP_GRACE_MS};
+pub use scheduled::{GRACE_MS, Schedule, Scheduled, WAKEUP, next_match};
 
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;

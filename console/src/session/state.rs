@@ -446,9 +446,6 @@ impl State {
                 at.unwrap_or(now),
             );
         }
-        if let Event::Prompt { text, .. } = &event {
-            self.scheduled.prompted(text);
-        }
         // Work left running is decided where the events are read — [`protocol::running`].
         match protocol::running(&event) {
             protocol::Running::Began {

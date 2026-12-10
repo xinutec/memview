@@ -21,7 +21,8 @@ schedule?: string,
  */
 recurring: boolean, 
 /**
- * When it fires, in epoch milliseconds, where the answer says.
+ * When it fires, in epoch milliseconds: a wakeup's, and a one-shot job's
+ * where its cron line could be read.
  */
 at?: number, 
 /**

@@ -964,6 +964,7 @@ test('prompts set for later are said, on the card and in the session @ phone wid
                 label: 'Resume the typed-automation work. Start task #60 — the migr…',
                 schedule: '3 4 7 8 *',
                 recurring: false,
+                at: new Date(2027, 7, 7, 4, 3).getTime(),
               },
               {
                 id: 'wakeup',
