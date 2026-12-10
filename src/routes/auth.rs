@@ -27,15 +27,18 @@ pub(crate) fn session_cookie(value: String) -> Cookie<'static> {
         .build()
 }
 
-/// Only same-site internal paths as a post-login redirect target. The test is
-/// on the character AFTER the leading slash: `/\host` is protocol-relative too,
-/// since the URL Standard treats a backslash as a slash for http(s). A backslash
-/// anywhere LATER is an ordinary path character.
+/// Same-site paths only, judged where a browser lands: the WHATWG parser drops
+/// tabs and newlines and folds `\` to `/`, so `/\t/host` is `//host`. Returns
+/// the path as that parser resolves it.
 // dev-lint: sanitises redirect — resolved where the browser lands, and only the same origin passes
 pub fn validate_return_to(return_to: Option<&str>) -> String {
-    match return_to {
-        Some(p) if p.starts_with('/') && !matches!(p.as_bytes().get(1), Some(b'/' | b'\\')) => {
-            p.to_string()
+    let site = url::Url::parse("https://site.invalid/").expect("a fixed URL");
+    match return_to
+        .filter(|p| p.starts_with('/'))
+        .map(|p| site.join(p))
+    {
+        Some(Ok(dest)) if dest.origin() == site.origin() => {
+            dest[url::Position::BeforePath..].to_string()
         }
         _ => "/".to_string(),
     }

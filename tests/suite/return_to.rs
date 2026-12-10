@@ -41,6 +41,12 @@ fn refuses_every_spelling_that_leaves_the_site() {
         "https://attacker.example",
         "http://attacker.example",
         r"\/attacker.example",
+        // A browser drops tabs and newlines before it parses, so each of these
+        // lands on `//attacker.example` though its second byte is not a slash.
+        "/\t/attacker.example",
+        "/\n/attacker.example",
+        "/\r/attacker.example",
+        "/\t\\attacker.example",
         // No scheme-relative form survives either.
         "attacker.example",
         "javascript:alert(1)",
