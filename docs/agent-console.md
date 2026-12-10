@@ -93,7 +93,8 @@ WebView wrapper.
 ### What phase 1 actually does
 
 `console/src/`: `protocol/` reads the CLI's stream-json into a small closed set
-of events — `background.rs` the work left running, `scheduled.rs` the prompts
+of events — `effect.rs` what a call did, read off its tool's structured answer
+(the CLI's copy of a tool's output beside the words the model reads), `background.rs` the work left running, `scheduled.rs` the prompts
 set to arrive later (a `/loop`'s next turn, `CronCreate` jobs: they live in the
 CLI's memory, so they are read off those tools' structured answers, and a firing is not
 on the stream, so one that fires once is past once its time is), `control.rs` what

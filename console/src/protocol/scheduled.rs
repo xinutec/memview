@@ -10,6 +10,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::effect::{Acting, Effect};
 use super::{Called, between};
 
 /// The key a `/loop`'s wakeup is held under: there is one at a time, and it
@@ -64,21 +65,21 @@ pub struct Schedule {
 }
 
 impl Schedule {
-    /// `call` was answered: `set` is what its structured answer said, `said`
+    /// `call` was answered: `effect` is what its structured answer said it did, `said`
     /// its words, read only for how long a recurring job lasts.
     pub fn answered(
         &mut self,
         call: &Called,
         ok: bool,
-        set: Option<&Setting>,
+        effect: Option<&Effect>,
         said: &str,
         at: i64,
     ) {
-        let tool = Setter::named(&call.tool);
-        match (tool, set) {
+        let tool = Acting::named(&call.tool);
+        match (tool, effect) {
             (
-                Setter::CronCreate,
-                Some(Setting::Job {
+                Acting::CronCreate,
+                Some(Effect::Job {
                     id,
                     schedule,
                     recurring,
@@ -97,13 +98,13 @@ impl Schedule {
                 };
                 self.jobs.insert(job.id.clone(), job);
             }
-            (Setter::CronDelete, Some(Setting::Cancelled { id, ended_loop })) if ok => {
+            (Acting::CronDelete, Some(Effect::Cancelled { id, ended_loop })) if ok => {
                 self.jobs.remove(id);
                 if *ended_loop {
                     self.jobs.remove(WAKEUP);
                 }
             }
-            (Setter::ScheduleWakeup, Some(Setting::Wakeup { at })) if ok => {
+            (Acting::ScheduleWakeup, Some(Effect::Wakeup { at })) if ok => {
                 let wakeup = Scheduled {
                     id: WAKEUP.to_string(),
                     label: call.label.clone(),
@@ -115,16 +116,16 @@ impl Schedule {
                 self.jobs.insert(WAKEUP.to_string(), wakeup);
             }
             // Asked to stop, or refused: either way no wakeup is coming.
-            (Setter::ScheduleWakeup, _) => {
+            (Acting::ScheduleWakeup, _) => {
                 self.jobs.remove(WAKEUP);
             }
             // Said and not read: the CLI's shape has moved, and what it set is not
             // shown. Out loud, or the list is quietly short.
-            (Setter::CronCreate | Setter::CronDelete, _) if ok => tracing::warn!(
+            (Acting::CronCreate | Acting::CronDelete, _) if ok => tracing::warn!(
                 "{} answered in a shape this does not read; what it set is not shown",
                 call.tool
             ),
-            (Setter::CronCreate | Setter::CronDelete | Setter::Other, _) => {}
+            _ => {}
         }
     }
 
@@ -138,24 +139,6 @@ impl Schedule {
     }
 }
 
-/// The tools whose answers set and drop prompts for later.
-#[derive(Clone, Copy, Deserialize)]
-enum Setter {
-    CronCreate,
-    CronDelete,
-    ScheduleWakeup,
-    #[serde(other)]
-    Other,
-}
-
-impl Setter {
-    /// The tool a CLI name stands for, by serde's own reading of the name.
-    fn named(name: &str) -> Setter {
-        Setter::deserialize(serde::de::value::StrDeserializer::<serde::de::value::Error>::new(name))
-            .unwrap_or(Setter::Other)
-    }
-}
-
 const DAY_MS: i64 = 86_400_000;
 
 /// How many days a recurring job lasts, as its answer words it: `… Auto-expires
@@ -163,85 +146,6 @@ const DAY_MS: i64 = 86_400_000;
 /// is shown until it is cancelled.
 fn lasts(said: &str) -> Option<i64> {
     between(said, "Auto-expires after ", " days")?.parse().ok()
-}
-
-/// What a scheduling tool's structured answer says, by its shape. The tool it
-/// came from is checked where it is used.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Setting {
-    /// `CronCreate`'s: the job, and when it next fires where the CLI says.
-    Job {
-        id: String,
-        schedule: String,
-        recurring: bool,
-        next: Option<i64>,
-    },
-    /// `ScheduleWakeup`'s: when the loop's next turn comes.
-    Wakeup { at: i64 },
-    /// `CronDelete`'s: the job taken off, and whether that ended a loop.
-    Cancelled { id: String, ended_loop: bool },
-}
-
-/// A tool's structured answer as the stream and the transcript carry it, read
-/// only as far as the three shapes [`Setting`] has; anything else is passed over.
-#[derive(Debug, Deserialize)]
-#[serde(untagged)]
-pub(super) enum Output {
-    #[serde(rename_all = "camelCase")]
-    Job {
-        id: String,
-        human_schedule: String,
-        recurring: bool,
-        /// Epoch milliseconds, the CLI's offset included; fractional.
-        #[serde(default)]
-        next_fire_at: Option<f64>,
-    },
-    #[serde(rename_all = "camelCase")]
-    Wakeup {
-        scheduled_for: f64,
-    },
-    Cancelled(Cancelled),
-    Other(serde::de::IgnoredAny),
-}
-
-/// `CronDelete`'s answer, exactly: any wider shape is some other tool's.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields, rename_all = "camelCase")]
-pub(super) struct Cancelled {
-    id: String,
-    #[serde(default)]
-    ended_loop_wakeup: bool,
-}
-
-impl Output {
-    pub(super) fn setting(self) -> Option<Setting> {
-        // Whole milliseconds: the CLI's are fractional.
-        let ms = |at: f64| at.round() as i64;
-        match self {
-            Output::Job {
-                id,
-                human_schedule,
-                recurring,
-                next_fire_at,
-            } => Some(Setting::Job {
-                id,
-                schedule: human_schedule,
-                recurring,
-                next: next_fire_at.map(ms),
-            }),
-            Output::Wakeup { scheduled_for } => Some(Setting::Wakeup {
-                at: ms(scheduled_for),
-            }),
-            Output::Cancelled(Cancelled {
-                id,
-                ended_loop_wakeup,
-            }) => Some(Setting::Cancelled {
-                id,
-                ended_loop: ended_loop_wakeup,
-            }),
-            Output::Other(_) => None,
-        }
-    }
 }
 
 /// The first minute after `after` (epoch milliseconds) that a five-field cron

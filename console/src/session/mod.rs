@@ -383,7 +383,7 @@ impl Session {
                 }
                 _ => {}
             }
-            if let protocol::Running::Ended(named) = protocol::running(&event) {
+            if let protocol::Running::Ended(named) = protocol::running(&event, None) {
                 state::forget(&mut background, &named);
             }
         }

@@ -130,18 +130,19 @@ while IFS= read -r line; do
       ;;
     # Work that is started and left running. The call comes straight back saying
     # so — and that answer, not the arguments it was given, is what the runner
-    # counts; see `protocol::detached`. The notification below is the only signal
+    # counts: its structured copy, as the CLI puts it beside the words; see
+    # `protocol::effect`. The notification below is the only signal
     # that it has finished.
     # A monitor, which declares its own deadline when it starts — here one
     # second — and whose closing notice never comes.
     *'watch it briefly'*)
       printf '{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_mon","name":"Monitor","input":{"command":"tail -f log","description":"build log"}}]},"session_id":"%s"}\n' "$session"
-      printf '{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_mon","content":"Monitor started (task bmon1, expires in 1s unless the source ends first). You will be notified on each event."}]},"session_id":"%s"}\n' "$session"
+      printf '{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_mon","content":"Monitor started (task bmon1, expires in 1s unless the source ends first). You will be notified on each event."}]},"tool_use_result":{"taskId":"bmon1","timeoutMs":1000,"persistent":false},"session_id":"%s"}\n' "$session"
       printf '{"type":"result","subtype":"success","total_cost_usd":0,"num_turns":1,"duration_ms":1,"session_id":"%s"}\n' "$session"
       ;;
     *'in the background'*)
       printf '{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_bg","name":"Bash","input":{"command":"sleep 600","run_in_background":true}}]},"session_id":"%s"}\n' "$session"
-      printf '{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_bg","content":"Command running in background with ID: bh0ynhbpb"}]},"session_id":"%s"}\n' "$session"
+      printf '{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_bg","content":"Command running in background with ID: bh0ynhbpb"}]},"tool_use_result":{"stdout":"","stderr":"","interrupted":false,"isImage":false,"noOutputExpected":false,"backgroundTaskId":"bh0ynhbpb"},"session_id":"%s"}\n' "$session"
       printf '{"type":"result","subtype":"success","total_cost_usd":0,"num_turns":1,"duration_ms":1,"session_id":"%s"}\n' "$session"
       ;;
     # Stopping one, which is the ending that reports nothing afterwards. The
@@ -150,7 +151,7 @@ while IFS= read -r line; do
     # `toolu_bg`, and no notification follows.
     *'stop that'*)
       printf '{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_stop","name":"TaskStop","input":{"taskId":"bh0ynhbpb"}}]},"session_id":"%s"}\n' "$session"
-      printf '{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_stop","content":"{\\"message\\":\\"Successfully stopped task: bh0ynhbpb (sleep 600)\\"}"}]},"session_id":"%s"}\n' "$session"
+      printf '{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_stop","content":"{\\"message\\":\\"Successfully stopped task: bh0ynhbpb (sleep 600)\\"}"}]},"tool_use_result":{"message":"Successfully stopped task: bh0ynhbpb (sleep 600)","task_id":"bh0ynhbpb","task_type":"local_bash","command":"sleep 600"},"session_id":"%s"}\n' "$session"
       printf '{"type":"result","subtype":"success","total_cost_usd":0,"num_turns":1,"duration_ms":1,"session_id":"%s"}\n' "$session"
       ;;
     # The harness reporting that one has finished, in its own shape: a user

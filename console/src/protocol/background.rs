@@ -1,8 +1,10 @@
-//! Work a tool call left running: how a launch, an ending and a kill are read
-//! off what the tools answer and what the harness notifies.
+//! Work a tool call left running: a launch and a kill read off the tools'
+//! structured answers — [`super::effect`] — and an ending off what the harness
+//! notifies.
 
 use serde::{Deserialize, Serialize};
 
+use super::effect::{Acting, Effect};
 use super::{Event, between};
 
 /// What one event says about work left running — a decision, testable alone.
@@ -36,18 +38,24 @@ pub enum Named {
     Task(String),
 }
 
-/// Read one event for what it says about work left running. `Joined` resets the
+/// Read one event for what it says about work left running. `tool` names the
+/// call a result answers, which decides what its structured answer can mean: the
+/// to-do tool answers with a `taskId` as a monitor does. `Joined` resets the
 /// count; `Started` does not, since every turn opens with one.
-pub fn running(event: &Event) -> Running {
+pub fn running(event: &Event, tool: Option<&str>) -> Running {
     match event {
-        Event::ToolResult { id, detail, .. } => match (detached(detail), stopped(detail)) {
-            (Some(task), _) => Running::Began {
-                tool: id.clone(),
-                task,
-                expires_in: declared_expiry(detail),
-            },
-            (None, Some(task)) => Running::Killed(task),
-            (None, None) => Running::Quiet,
+        Event::ToolResult { id, effect, .. } => match (tool.map(Acting::named), effect) {
+            (Some(tool), Some(Effect::Detached { task, expires_in })) if tool.detaches() => {
+                Running::Began {
+                    tool: id.clone(),
+                    task: Some(task.clone()),
+                    expires_in: *expires_in,
+                }
+            }
+            (Some(Acting::TaskStop), Some(Effect::Stopped { task })) => {
+                Running::Killed(task.clone())
+            }
+            _ => Running::Quiet,
         },
         Event::Background { tool, task, .. } => match (tool, task) {
             (Some(call), _) => Running::Ended(Named::Call(call.clone())),
@@ -58,92 +66,6 @@ pub fn running(event: &Event) -> Running {
         Event::Joined { .. } => Running::Gone,
         _ => Running::Quiet,
     }
-}
-
-/// The task id a tool's answer says it left running — `Some(None)` when the id
-/// cannot be read. Read off the answer's opening words, not the arguments: a
-/// timed-out foreground command is backgrounded too, and a quoting result is not.
-fn detached(said: &str) -> Option<Option<String>> {
-    /// How a result opens when it left work running, and what precedes its id.
-    struct Opening {
-        opens: &'static str,
-        before_id: &'static str,
-    }
-    const SAYS: [Opening; 5] = [
-        // Bash, asked to detach.
-        Opening {
-            opens: "Command running in background with ID: ",
-            before_id: "Command running in background with ID: ",
-        },
-        // Bash, backgrounded at its timeout; the varying timeout precedes the id.
-        Opening {
-            opens: "Command did not complete within its",
-            before_id: "and was moved to the background (ID: ",
-        },
-        // Agent; its id is on the next line, matched here and rendered nowhere.
-        Opening {
-            opens: "Async agent launched successfully",
-            before_id: "\nagentId: ",
-        },
-        // Workflow, which has no foreground form.
-        Opening {
-            opens: "Workflow launched in background. Task ID: ",
-            before_id: "Workflow launched in background. Task ID: ",
-        },
-        // Monitor.
-        Opening {
-            opens: "Monitor started (task ",
-            before_id: "Monitor started (task ",
-        },
-    ];
-    let opening = SAYS
-        .iter()
-        .find(|opening| said.starts_with(opening.opens))?;
-    Some(
-        said.split_once(opening.before_id)
-            .and_then(|(_, id)| id_at(id)),
-    )
-}
-
-/// The deadline a monitor declares, in milliseconds: `expires in 30m`, or the older
-/// `timeout 1800000ms`. Passing it ends the work whatever its notice says.
-fn declared_expiry(said: &str) -> Option<i64> {
-    let opened = said.strip_prefix("Monitor started (task ")?;
-    if let Some((_, rest)) = opened.split_once("timeout ") {
-        let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
-        return rest[digits.len()..]
-            .starts_with("ms")
-            .then(|| digits.parse().ok())
-            .flatten();
-    }
-    let rest = opened.split_once("expires in ")?.1;
-    let span: String = rest
-        .chars()
-        .take_while(|c| c.is_ascii_alphanumeric())
-        .collect();
-    let (digits, unit) = span.split_at(span.find(|c: char| !c.is_ascii_digit())?);
-    let count: i64 = digits.parse().ok()?;
-    let unit_ms = match unit {
-        "s" => 1_000,
-        "m" => 60_000,
-        "h" => 3_600_000,
-        _ => return None,
-    };
-    Some(count * unit_ms)
-}
-
-/// The task a kill ended, from its JSON answer's opening.
-fn stopped(said: &str) -> Option<String> {
-    id_at(said.strip_prefix(r#"{"message":"Successfully stopped task: "#)?)
-}
-
-/// The alphanumeric id starting here.
-fn id_at(rest: &str) -> Option<String> {
-    let id: String = rest
-        .chars()
-        .take_while(char::is_ascii_alphanumeric)
-        .collect();
-    (!id.is_empty()).then_some(id)
 }
 
 /// The call a task notification is about, and how it ended.
@@ -241,11 +163,18 @@ fn number(text: &str) -> bool {
 }
 
 /// Whether a call was asked to leave its work running: a `Monitor` or a
-/// `Workflow` always, having no foreground form; a `Bash` or an `Agent` when
-/// asked to.
+/// `Workflow` always, having no foreground form; an `Agent` unless told not to;
+/// anything else when asked to.
 pub(super) fn detaches(tool: &str, input: &serde_json::Value) -> bool {
-    matches!(tool, "Monitor" | "Workflow")
-        || input.get("run_in_background") == Some(&serde_json::Value::Bool(true))
+    let asked = input
+        .get("run_in_background")
+        .and_then(serde_json::Value::as_bool);
+    match Acting::named(tool) {
+        Acting::Monitor | Acting::Workflow => true,
+        // In the background unless told otherwise.
+        Acting::Agent => asked != Some(false),
+        _ => asked == Some(true),
+    }
 }
 
 /// Whether a notification names neither a call nor a task, as no shape this

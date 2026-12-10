@@ -538,7 +538,7 @@ pub fn counted(path: &Path, so_far: Counted) -> Appended {
                 // See [`Appended::finished`].
                 ref background @ crate::protocol::Event::Background { .. } => {
                     if let crate::protocol::Running::Ended(named) =
-                        crate::protocol::running(background)
+                        crate::protocol::running(background, None)
                     {
                         finished.push(named);
                     }

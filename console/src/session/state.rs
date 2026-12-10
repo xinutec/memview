@@ -446,16 +446,25 @@ impl State {
             id,
             ok,
             detail,
-            set,
+            effect,
             ..
         } = &event
             && let Some((_, call, _)) = self.called.iter().find(|(called, ..)| called == id)
         {
             self.scheduled
-                .answered(call, *ok, set.as_ref(), detail, at.unwrap_or(now));
+                .answered(call, *ok, effect.as_ref(), detail, at.unwrap_or(now));
         }
         // Work left running is decided where the events are read — [`protocol::running`].
-        match protocol::running(&event) {
+        // The tool a result answers, which says what its answer can mean.
+        let answering = match &event {
+            Event::ToolResult { id, .. } => self
+                .called
+                .iter()
+                .find(|(called, ..)| called == id)
+                .map(|(_, call, _)| call.tool.clone()),
+            _ => None,
+        };
+        match protocol::running(&event, answering.as_deref()) {
             protocol::Running::Began {
                 tool,
                 task,
@@ -489,14 +498,14 @@ impl State {
                 self.deadlines.clear();
             }
             // Asked to run in the background, answered, and not read as having done
-            // so: the CLI's words have moved, and the work is not counted.
+            // so: the CLI's answer has moved, and the work is not counted.
             protocol::Running::Quiet => {
                 if let Event::ToolResult { id, ok: true, .. } = &event
                     && let Some((_, call, true)) =
                         self.called.iter().find(|(called, ..)| called == id)
                 {
                     tracing::warn!(
-                        "{} {id} was to run in the background, and its answer does not say so in words this reads: it is not counted as running",
+                        "{} {id} was to run in the background, and its answer does not say so in a shape this reads: it is not counted as running",
                         call.tool
                     );
                 }

@@ -778,64 +778,68 @@ fn a_reply_says_whether_it_lists_the_models() {
     assert!(!unlisted.models_listed);
 }
 
-/// What a call answered, as the stream reports it.
-fn answered(id: &str, said: &str) -> Event {
-    Event::ToolResult {
-        id: id.to_string(),
-        ok: true,
-        detail: said.to_string(),
-        cut: None,
-        image: false,
-        set: None,
-    }
+/// What `running` makes of `tool`'s answer saying `said`, its structured copy
+/// `output`, as a line on the stream carries both.
+fn left(tool: &str, said: &str, output: &str) -> console::protocol::Running {
+    let line = format!(
+        r#"{{"type":"user","message":{{"role":"user","content":[{{"tool_use_id":"toolu_bg","type":"tool_result","content":{}}}]}},"tool_use_result":{output}}}"#,
+        serde_json::to_string(said).expect("json")
+    );
+    let events = read(&line);
+    let [event @ Event::ToolResult { .. }] = events.as_slice() else {
+        panic!("not one result: {events:?}");
+    };
+    console::protocol::running(event, Some(tool))
 }
 
 #[test]
 fn every_way_a_tool_says_it_left_something_running() {
-    // Verbatim openings, taken off this machine's own transcripts. The
-    // decision about what counts is made from what a call *answers* rather than
-    // from what it was asked to do, because `run_in_background` is a request only
-    // `Bash` accepts — measured across 27,731 calls, it appears on nothing else.
-    // These five are the phrases the CLI actually emits; see `protocol::detached`
-    // for the precision and recall behind them.
-    // Each also yields the task id, which is the name the *kill* speaks and the
-    // only one it speaks. Every opening carry one; it was readable on every
-    // one of the 7,405 launches measured.
-    for (what, task, said) in [
+    // Read off the structured answer beside the words. Measured against the
+    // sentences read before, over this machine's transcripts: the same task id
+    // on all 97,609 launches those found — 86,289 commands asked to detach,
+    // 4,878 moved there at their timeout, 3,533 monitors, 888 agents, 21
+    // workflows — and 26 more they missed, commands moved at their timeout
+    // after printing, whose answers open with the printing.
+    // The task id is the name a kill speaks, and the only one it speaks.
+    use console::protocol::Running;
+    for (what, tool, task, said, output) in [
         (
             "a shell command asked to detach",
+            "Bash",
             "bh0ynhbpb",
             "Command running in background with ID: bh0ynhbpb. Output is being written to /tmp/x",
+            r#"{"stdout":"","stderr":"","interrupted":false,"isImage":false,"noOutputExpected":false,"backgroundTaskId":"bh0ynhbpb"}"#,
         ),
         (
-            // The one no rule about arguments could have found: its input says
-            // `run_in_background: false`, because that is what was asked for.
+            // Its input says `run_in_background: false`, because that is what was
+            // asked for; and it had printed before it was moved.
             "a shell command moved there for outliving its timeout",
-            "bzfolz7cw",
-            "Command did not complete within its 120s timeout and was moved to the background (ID: bzfolz7cw). Output is being written to /tmp/x",
+            "Bash",
+            "bc0edib5w",
+            "feas=100\nCommand did not complete within its 600s timeout and was moved to the background (ID: bc0edib5w).",
+            r#"{"interrupted":false,"isImage":false,"noOutputExpected":false,"backgroundTaskId":"bc0edib5w","timedOutAfterMs":600000}"#,
         ),
         (
             "a subagent, which detaches unless told not to",
+            "Agent",
             "a57ea009199806c73",
-            "Async agent launched successfully. (This tool result is internal metadata\nagentId: a57ea009199806c73 (internal ID - do not mention to user.",
+            "Async agent launched successfully.",
+            r#"{"isAsync":true,"status":"async_launched","agentId":"a57ea009199806c73","description":"probe"}"#,
         ),
         (
             "a workflow, which always runs in the background",
+            "Workflow",
             "wpzk9pgqb",
-            "Workflow launched in background. Task ID: wpzk9pgqb\nSummary: Rewrite long comment blocks\nRun ID: wf_0480c7f6-60f",
-        ),
-        (
-            "a monitor, the tool this whole rule came from",
-            "bajuqh4xe",
-            "Monitor started (task bajuqh4xe, timeout 1800000ms). You will be notified on each event",
+            "Workflow launched in background. Task ID: wpzk9pgqb",
+            r#"{"taskId":"wpzk9pgqb"}"#,
         ),
     ] {
         assert_eq!(
-            console::protocol::running(&answered("toolu_bg", said)),
-            console::protocol::Running::Began {
+            left(tool, said, output),
+            Running::Began {
                 tool: "toolu_bg".to_string(),
                 task: Some(task.to_string()),
-                expires_in: (said.starts_with("Monitor started")).then_some(1_800_000),
+                expires_in: None,
             },
             "{what}"
         );
@@ -843,77 +847,55 @@ fn every_way_a_tool_says_it_left_something_running() {
 }
 
 #[test]
-fn quoting_the_phrase_is_not_saying_it() {
-    // This test is itself the reason for the rule. A `contains` matched
-    // any result that merely repeated one of the openings — a grep for them, a
-    // `Read` of `protocol::detached`, a `Read` of the list above — so opening
-    // the file that defines the count added to it. Measured over this machine's
-    // transcripts: 7,416 results matched anywhere against 7,405 at the front,
-    // and every one of the 11 was a quotation.
-    for (what, said) in [
+fn a_shape_another_tool_shares_is_not_a_launch() {
+    // The to-do tool answers with a `taskId`, as a monitor does: 3,350 of its
+    // answers on this machine. Read by shape alone, every to-do tick would
+    // have been work left running, and a count that never came down.
+    use console::protocol::Running;
+    for (what, tool, said, output) in [
         (
-            "a file read back with line numbers",
-            "   537	        \"Command running in background with ID:\",\n   538	        // Bash",
+            "a to-do item updated",
+            "TaskUpdate",
+            "Updated task #1 status",
+            r#"{"success":true,"taskId":"1","updatedFields":["status"],"statusChange":{"from":"pending","to":"in_progress"}}"#,
         ),
         (
-            "a grep counting the openings",
-            "3 matches\nAsync agent launched successfully\nMonitor started (task ",
+            "a file read back that quotes a launch",
+            "Read",
+            "   537\t        \"Command running in background with ID:\",",
+            r#"{"type":"text","file":{"filePath":"/a","content":"x"}}"#,
         ),
         (
-            "a tally that names them",
-            "notified/marked  495\n--- marked but never notified:\n    Monitor :: Monitor started (task b7rsrkzgb",
+            "an agent that ran to the end in the foreground",
+            "Agent",
+            "ok",
+            r#"{"status":"completed","agentId":"a1","content":[]}"#,
+        ),
+        (
+            "an ordinary command",
+            "Bash",
+            "done",
+            r#"{"stdout":"done","stderr":"","interrupted":false}"#,
         ),
     ] {
-        assert_eq!(
-            console::protocol::running(&answered("toolu_read", said)),
-            console::protocol::Running::Quiet,
-            "{what}"
-        );
+        assert_eq!(left(tool, said, output), Running::Quiet, "{what}");
     }
 }
 
 #[test]
 fn a_kill_is_the_ending_that_announces_nothing() {
-    // The only ending with no notification behind it. Stopping a task
-    // answers on the *stopping* call, and the call that started the work — the
-    // one the count is keyed by — is never heard from again. Measured: 162 kills
-    // across this machine's transcripts, every one matched to a launch we had
-    // recorded, and not one of them notified afterwards. They were 162 of the
-    // 209 counts that never came down.
-    //
-    // Named by task rather than by call for the same reason: the kill has only
-    // that name to give. JSON rather than prose because this tool, alone among
-    // them, answers in it.
+    // The only ending with no notification behind it in a transcript. Stopping
+    // a task answers on the *stopping* call, and the call that started the work
+    // — the one the count is keyed by — is never heard from again. Named by task
+    // for the same reason: the kill has only that name to give.
     assert_eq!(
-        console::protocol::running(&answered(
-            "toolu_stop",
-            r#"{"message":"Successfully stopped task: bpb1qb1ty (cd /home/example && until ! pgrep -qf \"cargo clippy\"; do sleep 20; done)"}"#,
-        )),
-        console::protocol::Running::Killed("bpb1qb1ty".to_string())
+        left(
+            "TaskStop",
+            r#"{"message":"Successfully stopped task: bavgljfuo (sleep 120)","task_id":"bavgljfuo"}"#,
+            r#"{"message":"Successfully stopped task: bavgljfuo (sleep 120)","task_id":"bavgljfuo","task_type":"local_bash","command":"sleep 120"}"#,
+        ),
+        console::protocol::Running::Killed("bavgljfuo".to_string())
     );
-}
-
-#[test]
-fn an_ordinary_answer_says_nothing_about_it() {
-    // The common case by a wide margin — 13,340 of the 13,858 calls measured —
-    // and the one that matters most: a false match would be a count that never
-    // comes down, where a missed one is only the undercount this replaced.
-    for said in [
-        "",
-        "3",
-        "done",
-        "error: unknown flag",
-        "wrote 40 lines to src/main.rs",
-        // Near misses on purpose: talking about background work is not doing any.
-        "the runner keeps a background sweep for gists",
-        "Monitor the log and tell me when it settles",
-    ] {
-        assert_eq!(
-            console::protocol::running(&answered("toolu_fg", said)),
-            console::protocol::Running::Quiet,
-            "{said:?}"
-        );
-    }
 }
 
 #[test]
@@ -921,11 +903,14 @@ fn the_harness_notification_is_what_closes_one() {
     // Named by the call that started it, which is why the two are matched by id
     // rather than by order — background work finishes out of order by nature.
     assert_eq!(
-        console::protocol::running(&Event::Background {
-            tool: Some("toolu_bg".to_string()),
-            task: None,
-            status: Some(console::protocol::Ended::Completed),
-        }),
+        console::protocol::running(
+            &Event::Background {
+                tool: Some("toolu_bg".to_string()),
+                task: None,
+                status: Some(console::protocol::Ended::Completed),
+            },
+            None,
+        ),
         console::protocol::Running::Ended(console::protocol::Named::Call("toolu_bg".to_string()))
     );
 }
@@ -938,11 +923,14 @@ fn an_ending_that_knows_only_the_task_says_so_rather_than_guessing() {
     // try it as a call, then as a task — this would pass today on the shapes of
     // `toolu_…` and `b…`, and break in silence the day either changes.
     assert_eq!(
-        console::protocol::running(&Event::Background {
-            tool: None,
-            task: Some("b9drzo2f6".to_string()),
-            status: None,
-        }),
+        console::protocol::running(
+            &Event::Background {
+                tool: None,
+                task: Some("b9drzo2f6".to_string()),
+                status: None,
+            },
+            None,
+        ),
         console::protocol::Running::Ended(console::protocol::Named::Task("b9drzo2f6".to_string()))
     );
 }
@@ -960,11 +948,14 @@ fn a_new_turn_does_not_forget_what_is_still_running() {
     // to guard is already covered by `Joined`, which is pushed after the replay
     // and clears whatever the transcript's own history put there.
     assert_eq!(
-        console::protocol::running(&Event::Started {
-            model: "claude-opus-5".to_string(),
-            cwd: "/home/example/Code".to_string(),
-            tools: 1,
-        }),
+        console::protocol::running(
+            &Event::Started {
+                model: "claude-opus-5".to_string(),
+                cwd: "/home/example/Code".to_string(),
+                tools: 1,
+            },
+            None,
+        ),
         console::protocol::Running::Quiet
     );
 }
@@ -976,14 +967,17 @@ fn the_seed_boundary_forgets_what_the_transcript_replayed() {
     // all. A replayed transcript is full of calls that were backgrounded once —
     // history, not now. `Joined` is pushed after the replay for exactly this.
     assert_eq!(
-        console::protocol::running(&Event::Joined {
-            earlier: 400,
-            from: 12_345,
-            // A pickup, which is the only thing that pushes a `Joined` into the
-            // log — a reader's copy is synthesised on the wire and never reaches
-            // this. See `Event::Joined::restarted`.
-            restarted: true,
-        }),
+        console::protocol::running(
+            &Event::Joined {
+                earlier: 400,
+                from: 12_345,
+                // A pickup, which is the only thing that pushes a `Joined` into the
+                // log — a reader's copy is synthesised on the wire and never reaches
+                // this. See `Event::Joined::restarted`.
+                restarted: true,
+            },
+            None,
+        ),
         console::protocol::Running::Gone
     );
 }
@@ -1364,7 +1358,7 @@ fn prompts_set_for_later_are_kept_until_they_fire_or_are_dropped() {
         |held: &mut Schedule, tool: &str, label: Option<&str>, events: Vec<Event>, at: i64| {
             let [
                 Event::ToolResult {
-                    ok, detail, set, ..
+                    ok, detail, effect, ..
                 },
             ] = events.as_slice()
             else {
@@ -1375,7 +1369,7 @@ fn prompts_set_for_later_are_kept_until_they_fire_or_are_dropped() {
                 label: label.map(str::to_string),
                 task: None,
             };
-            held.answered(&call, *ok, set.as_ref(), detail, at);
+            held.answered(&call, *ok, effect.as_ref(), detail, at);
         };
     let ids = |held: &Schedule, now: i64| -> Vec<String> {
         held.pending(now).into_iter().map(|job| job.id).collect()
@@ -1574,6 +1568,12 @@ fn a_call_asked_to_run_in_the_background_is_marked_so() {
         "Agent",
         r#"{"prompt":"look","run_in_background":true}"#
     ));
+    // An agent is in the background unless told otherwise.
+    assert!(asked("Agent", r#"{"prompt":"look"}"#));
+    assert!(!asked(
+        "Agent",
+        r#"{"prompt":"look","run_in_background":false}"#
+    ));
     // No foreground form.
     assert!(asked("Monitor", r#"{"command":"tail -f log"}"#));
     assert!(asked("Workflow", r#"{"script":"x"}"#));
@@ -1590,31 +1590,29 @@ fn a_call_asked_to_run_in_the_background_is_marked_so() {
 }
 
 /// A monitor says when it will end at the latest, and that deadline is kept: it
-/// is what ends the work when the closing notice comes in words this console
-/// does not know.
+/// is what ends the work when the closing notice never comes.
 #[test]
-fn a_monitor_declares_its_deadline_in_either_wording() {
-    for (said, ms) in [
+fn a_monitor_declares_its_deadline_unless_it_is_persistent() {
+    for (output, ms) in [
         (
-            "Monitor started (task b2ib6ix9q, expires in 30m unless the source ends first; you get one notice at expiry — re-arm if you still need the watch). You will be notified on each event.",
+            r#"{"taskId":"b3wdnyznc","timeoutMs":30000,"persistent":false}"#,
+            Some(30_000),
+        ),
+        (
+            r#"{"taskId":"b2ib6ix9q","timeoutMs":1800000}"#,
             Some(1_800_000),
         ),
         (
-            "Monitor started (task br0kou18u, expires in 1m unless the source ends first; you get one notice at expiry — re-arm if you still need the watch).",
-            Some(60_000),
+            r#"{"taskId":"bq1","timeoutMs":3600000,"persistent":true}"#,
+            None,
         ),
-        (
-            "Monitor started (task bajuqh4xe, timeout 1800000ms). You will be notified on each event",
-            Some(1_800_000),
-        ),
-        ("Command running in background with ID: bh0ynhbpb", None),
     ] {
         assert!(
             matches!(
-                console::protocol::running(&answered("toolu_bg", said)),
+                left("Monitor", "Monitor started (task …).", output),
                 console::protocol::Running::Began { expires_in, .. } if expires_in == ms
             ),
-            "{said}"
+            "{output}"
         );
     }
 }
@@ -1813,7 +1811,7 @@ fn a_background_task_ending_live_ends_it() {
         "{events:?}"
     );
     assert!(matches!(
-        console::protocol::running(&events[0]),
+        console::protocol::running(&events[0], None),
         console::protocol::Running::Ended(_)
     ));
 }
@@ -1993,7 +1991,7 @@ fn one_of_each() -> Vec<Event> {
             detail: "a\n".to_string(),
             cut: Some(9000),
             image: false,
-            set: None,
+            effect: None,
         },
         Event::Edited {
             call: "t1".to_string(),

@@ -105,7 +105,7 @@
                going is not idle. Absent rather than `0 background tasks` — the harness
                cannot see a command backgrounded inside a shell. Past tense beside `ended`:
                the count is frozen there, and kept because orphaned work is worth a
-               look at `ps`. See `protocol::detached`. -->
+               look at `ps`. See `protocol::running`. -->
           @if (session.background; as running) {
             <span class="tasks" [class.past]="!session.alive">
               {{ running }} background task{{ running === 1 ? '' : 's' }}

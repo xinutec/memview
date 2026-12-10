@@ -8,6 +8,7 @@
 
 mod background;
 mod control;
+mod effect;
 mod scheduled;
 
 use background::{detaches, finished, is_notification, unnamed};
@@ -19,7 +20,8 @@ pub use control::{
     get_usage, initialize, mode_reply, prompt, prompt_with_images, rename, set_mode, shown,
     usage_reply, withdraw,
 };
-pub use scheduled::{GRACE_MS, Schedule, Scheduled, Setting, WAKEUP, next_match};
+pub use effect::{Acting, Effect};
+pub use scheduled::{GRACE_MS, Schedule, Scheduled, WAKEUP, next_match};
 
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
@@ -136,11 +138,11 @@ pub enum Event {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         #[cfg_attr(feature = "ts", ts(as = "Option<bool>", optional))]
         image: bool,
-        /// What a scheduling tool's structured answer said — [`Setting`]. The
-        /// runner's own: a client reads the session's list instead.
+        /// What the call did, as its structured answer says, where the runner acts
+        /// on it — [`Effect`]. The runner's own: a client reads the session's lists.
         #[serde(skip)]
         #[cfg_attr(feature = "ts", ts(skip))]
-        set: Option<Setting>,
+        effect: Option<Effect>,
     },
     /// What a `Bash` call is predicted to change. See [`crate::edits`].
     Edited {
@@ -267,9 +269,9 @@ enum Line {
         #[serde(default)]
         uuid: Option<String>,
         /// The tool's structured answer beside the words the model reads, where
-        /// it is one this reads — [`scheduled::Output`]. `toolUseResult` on disk.
+        /// it is one this reads — [`effect::Output`]. `toolUseResult` on disk.
         #[serde(default, alias = "toolUseResult")]
-        tool_use_result: Option<scheduled::Output>,
+        tool_use_result: Option<effect::Output>,
     },
     Result(Turn),
     /// The CLI parking a message it has been handed but not read. The earliest
@@ -748,12 +750,8 @@ fn events(parsed: Line) -> Vec<Event> {
 
 /// Everything one user message says, live or on disk, read across its blocks: a
 /// message with pictures is their image blocks and one text block.
-fn from_user(
-    content: Content,
-    id: Option<String>,
-    output: Option<scheduled::Output>,
-) -> Vec<Event> {
-    let set = output.and_then(scheduled::Output::setting);
+fn from_user(content: Content, id: Option<String>, output: Option<effect::Output>) -> Vec<Event> {
+    let effect = output.and_then(effect::Output::effect);
     let blocks = content.blocks();
     let carries = blocks.iter().any(|block| matches!(block, Block::Image));
     blocks
@@ -771,7 +769,7 @@ fn from_user(
                     detail,
                     cut,
                     image,
-                    set: set.clone(),
+                    effect: effect.clone(),
                 }]
             }
             Block::Text { text } if carries => {

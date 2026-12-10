@@ -146,7 +146,7 @@ async fn work_left_running_is_counted_until_the_harness_says_it_is_done() {
     //
     // A detached call answers at once, saying that it has left something
     // running — which is what the runner counts, rather than the arguments it
-    // was called with; see `protocol::detached`. The only signal that the work
+    // was called with; see `protocol::effect`. The only signal that the work
     // has finished is the harness's notification, which arrives filed as a user
     // message nobody typed.
     let dir = std::env::temp_dir();
@@ -233,9 +233,8 @@ async fn killing_one_brings_the_count_down_because_nothing_else_will() {
 
 #[tokio::test]
 async fn work_past_its_declared_deadline_is_taken_off_the_count() {
-    // A monitor names its own deadline when it starts. If the closing notice is
-    // in words this console does not know, nothing else would ever bring the
-    // count down — seen on the health session, two monitors counted as running
+    // A monitor names its own deadline when it starts. If the closing notice
+    // never arrives, nothing else would ever bring the count down — seen on the health session, two monitors counted as running
     // for hours after both had expired.
     let dir = std::env::temp_dir();
     let roster = roster(&dir);
