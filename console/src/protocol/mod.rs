@@ -10,7 +10,7 @@ mod background;
 mod control;
 mod scheduled;
 
-use background::{finished, is_notification};
+use background::{detaches, finished, is_notification, unnamed};
 
 pub use background::{Called, Ended, Named, Running, called, labelled, running};
 pub use control::{
@@ -102,6 +102,11 @@ pub enum Event {
         id: String,
         name: String,
         does: crate::call::Call,
+        /// Whether the call was asked to leave its work running — [`detaches`].
+        /// The runner's own: an answer that does not say so is said in its log.
+        #[serde(skip)]
+        #[cfg_attr(feature = "ts", ts(skip))]
+        detaches: bool,
     },
     /// Background work the harness says has ended, by whichever id it gave — exactly
     /// one of the two. Built only by [`finished`].
@@ -780,7 +785,17 @@ fn from_user(
             }
             Block::Text { text } => match finished(&text) {
                 Some(event) => vec![event],
-                None if is_notification(&text) => Vec::new(),
+                None if is_notification(&text) => {
+                    // Naming neither the call nor the task, its ending is lost and
+                    // the work counted as running for ever.
+                    if unnamed(&text) {
+                        tracing::warn!(
+                            "a task notification naming no call or task this reads: {}",
+                            text.chars().take(160).collect::<String>()
+                        );
+                    }
+                    Vec::new()
+                }
                 None => match commanded(&text) {
                     Some(text) => vec![Event::Command { text }],
                     None if !is_plumbing(&text) => vec![Event::Prompt {
@@ -843,6 +858,7 @@ fn assistant(message: Message, error: Option<String>, words: Words) -> Vec<Event
                 .filter_map(|block| match block {
                     Block::ToolUse { id, name, input } => Some(Event::Tool {
                         does: crate::call::Call::read(&name, &input),
+                        detaches: detaches(&name, &input),
                         id,
                         name,
                     }),

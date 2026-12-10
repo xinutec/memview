@@ -187,7 +187,7 @@ pub fn fold(entries: &mut Vec<Entry>, timed: Timed, zone: Zone) {
                 at,
             },
         ),
-        Event::Tool { id, name, does } => {
+        Event::Tool { id, name, does, .. } => {
             if call_in(entries, &id).is_none() {
                 let text = describe(&name, &does);
                 add(

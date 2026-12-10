@@ -115,9 +115,10 @@ pub(super) struct State {
     pub(super) deadlines: std::collections::BTreeMap<String, i64>,
     /// Prompts set to reach the session later.
     pub(super) scheduled: crate::protocol::Schedule,
-    /// The last few tool calls, by call id, so a background one can be named. A
-    /// ring, for a process that runs for days.
-    pub(super) called: std::collections::VecDeque<(String, crate::protocol::Called)>,
+    /// The last few tool calls, by call id, so a background one can be named, and
+    /// whether each was asked to leave its work running. A ring, for a process
+    /// that runs for days.
+    pub(super) called: std::collections::VecDeque<(String, crate::protocol::Called, bool)>,
     /// When the process last wrote a line, in epoch milliseconds — [`Session::heard`].
     pub(super) heard: i64,
     /// Whether the transcript was searched for the origin — which `asked: None`
@@ -427,12 +428,18 @@ impl State {
             _ => {}
         }
         // Remember what each call is, so a detached one can be named — `State::called`.
-        if let Event::Tool { id, name, does } = &event {
+        if let Event::Tool {
+            id,
+            name,
+            does,
+            detaches,
+        } = &event
+        {
             if self.called.len() >= CALLED_RING {
                 self.called.pop_front();
             }
             self.called
-                .push_back((id.clone(), crate::protocol::called(name, does)));
+                .push_back((id.clone(), crate::protocol::called(name, does), *detaches));
         }
         // A prompt set for later, read off the answer of the call that set it.
         if let Event::ToolResult {
@@ -442,7 +449,7 @@ impl State {
             set,
             ..
         } = &event
-            && let Some((_, call)) = self.called.iter().find(|(called, _)| called == id)
+            && let Some((_, call, _)) = self.called.iter().find(|(called, ..)| called == id)
         {
             self.scheduled
                 .answered(call, *ok, set.as_ref(), detail, at.unwrap_or(now));
@@ -462,8 +469,8 @@ impl State {
                 let mut named = self
                     .called
                     .iter()
-                    .find(|(id, _)| *id == tool)
-                    .map(|(_, called)| called.clone())
+                    .find(|(id, ..)| *id == tool)
+                    .map(|(_, called, _)| called.clone())
                     .unwrap_or_else(|| crate::protocol::Called {
                         tool: String::from("tool"),
                         label: None,
@@ -481,7 +488,19 @@ impl State {
                 self.background.clear();
                 self.deadlines.clear();
             }
-            protocol::Running::Quiet => {}
+            // Asked to run in the background, answered, and not read as having done
+            // so: the CLI's words have moved, and the work is not counted.
+            protocol::Running::Quiet => {
+                if let Event::ToolResult { id, ok: true, .. } = &event
+                    && let Some((_, call, true)) =
+                        self.called.iter().find(|(called, ..)| called == id)
+                {
+                    tracing::warn!(
+                        "{} {id} was to run in the background, and its answer does not say so in words this reads: it is not counted as running",
+                        call.tool
+                    );
+                }
+            }
         }
         self.issued += 1;
         let stamped = Stamped {

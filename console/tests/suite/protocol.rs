@@ -1548,6 +1548,47 @@ fn local(year: i32, month: u32, day: u32, hour: u32, minute: u32) -> i64 {
         .timestamp_millis()
 }
 
+/// Which calls were asked to leave their work running, from what they were
+/// given: the runner says so in its log when such a call's answer is not read
+/// as having done it.
+#[test]
+fn a_call_asked_to_run_in_the_background_is_marked_so() {
+    use console::protocol::{Event, read};
+    let asked = |name: &str, input: &str| -> bool {
+        let line = format!(
+            r#"{{"type":"assistant","message":{{"role":"assistant","content":[{{"type":"tool_use","id":"t1","name":"{name}","input":{input}}}]}}}}"#
+        );
+        let events = read(&line);
+        let Some(Event::Tool { detaches, .. }) =
+            events.iter().find(|e| matches!(e, Event::Tool { .. }))
+        else {
+            panic!("no call in {events:?}");
+        };
+        *detaches
+    };
+    assert!(asked(
+        "Bash",
+        r#"{"command":"sleep 3","run_in_background":true}"#
+    ));
+    assert!(asked(
+        "Agent",
+        r#"{"prompt":"look","run_in_background":true}"#
+    ));
+    // No foreground form.
+    assert!(asked("Monitor", r#"{"command":"tail -f log"}"#));
+    assert!(asked("Workflow", r#"{"script":"x"}"#));
+    // In the foreground, or only quoting the flag.
+    assert!(!asked("Bash", r#"{"command":"sleep 3"}"#));
+    assert!(!asked(
+        "Bash",
+        r#"{"command":"sleep 3","run_in_background":false}"#
+    ));
+    assert!(!asked(
+        "Read",
+        r#"{"file_path":"/a","run_in_background":"true"}"#
+    ));
+}
+
 /// A monitor says when it will end at the latest, and that deadline is kept: it
 /// is what ends the work when the closing notice comes in words this console
 /// does not know.
@@ -1889,11 +1930,13 @@ fn one_of_each() -> Vec<Event> {
         },
         Event::Context { tokens: 1200 },
         Event::Tool {
+            detaches: false,
             id: "t1".to_string(),
             name: "Bash".to_string(),
             does: bash.clone(),
         },
         Event::Tool {
+            detaches: false,
             id: "t2".to_string(),
             name: "Edit".to_string(),
             does: Call::Edit {
@@ -1904,6 +1947,7 @@ fn one_of_each() -> Vec<Event> {
             },
         },
         Event::Tool {
+            detaches: false,
             id: "t3".to_string(),
             name: "AskUserQuestion".to_string(),
             does: Call::Question {
@@ -1919,11 +1963,13 @@ fn one_of_each() -> Vec<Event> {
             },
         },
         Event::Tool {
+            detaches: false,
             id: "t4".to_string(),
             name: "Workflow".to_string(),
             does: Call::Workflow { name: None },
         },
         Event::Tool {
+            detaches: false,
             id: "t5".to_string(),
             name: "Read".to_string(),
             does: Call::Other {

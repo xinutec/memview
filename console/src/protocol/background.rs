@@ -240,6 +240,22 @@ fn number(text: &str) -> bool {
     !text.is_empty() && text.chars().all(|c| c.is_ascii_digit())
 }
 
+/// Whether a call was asked to leave its work running: a `Monitor` or a
+/// `Workflow` always, having no foreground form; a `Bash` or an `Agent` when
+/// asked to.
+pub(super) fn detaches(tool: &str, input: &serde_json::Value) -> bool {
+    matches!(tool, "Monitor" | "Workflow")
+        || input.get("run_in_background") == Some(&serde_json::Value::Bool(true))
+}
+
+/// Whether a notification names neither a call nor a task, as no shape this
+/// reads does. A monitor's events name their task and are not endings; this is
+/// a notification moved on from the words read here.
+pub(super) fn unnamed(text: &str) -> bool {
+    between(text, "<tool-use-id>", "</tool-use-id>").is_none()
+        && between(text, "<task-id>", "</task-id>").is_none()
+}
+
 /// Whether this text is a task notification — even one that will not parse, which
 /// must still not become a prompt. It must end the message, or a quoting summary
 /// would match.
