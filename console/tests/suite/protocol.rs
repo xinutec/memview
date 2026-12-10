@@ -275,7 +275,7 @@ mod detail {
         let line = result("3 matches in src/main.rs", false);
         assert!(matches!(
             read_recorded(&line).as_slice(),
-            [Event::ToolResult { id, ok, detail, cut, image: false }]
+            [Event::ToolResult { id, ok, detail, cut, image: false, .. }]
                 if id == "t1" && *ok && detail == "3 matches in src/main.rs" && cut.is_none()
         ));
     }
@@ -786,6 +786,7 @@ fn answered(id: &str, said: &str) -> Event {
         detail: said.to_string(),
         cut: None,
         image: false,
+        set: None,
     }
 }
 
@@ -1345,93 +1346,146 @@ fn the_usage_question_asks_for_the_limits_alone() {
     assert_eq!(asked["request"]["skip_behaviors"], true);
 }
 
-/// Prompts a session set for later are read off what the tools answered, in
-/// the CLI's own words (2.1.326) — they are kept nowhere a host could look.
+/// Prompts a session set for later are read off the tools' structured answers,
+/// as the stream carries them (2.1.326, 2.1.289) and a transcript keeps them.
 #[test]
 fn prompts_set_for_later_are_kept_until_they_fire_or_are_dropped() {
-    use console::protocol::{GRACE_MS, Schedule, WAKEUP};
-    // Local, as the CLI reads a cron line: 22:12 on 9 December, set for 04:00 on
-    // the 10th — the job found still listed at 08:41, hours after it fired.
-    let at = local(2026, 12, 9, 22, 12);
-    let four = local(2026, 12, 10, 4, 0);
+    use console::protocol::{Called, Event, GRACE_MS, Schedule, WAKEUP, read, read_recorded};
     const DAY: i64 = 86_400_000;
+    let at = local(2026, 12, 9, 22, 12);
+    // A user line answering call `call` with `said`, carrying `output`.
+    let line = |call: &str, said: &str, output: &str, key: &str| {
+        format!(
+            r#"{{"type":"user","message":{{"role":"user","content":[{{"tool_use_id":"{call}","type":"tool_result","content":{}}}]}},"{key}":{output}}}"#,
+            serde_json::to_string(said).expect("json")
+        )
+    };
+    let answer =
+        |held: &mut Schedule, tool: &str, label: Option<&str>, events: Vec<Event>, at: i64| {
+            let [
+                Event::ToolResult {
+                    ok, detail, set, ..
+                },
+            ] = events.as_slice()
+            else {
+                panic!("not one tool result: {events:?}");
+            };
+            let call = Called {
+                tool: tool.to_string(),
+                label: label.map(str::to_string),
+                task: None,
+            };
+            held.answered(&call, *ok, set.as_ref(), detail, at);
+        };
     let ids = |held: &Schedule, now: i64| -> Vec<String> {
         held.pending(now).into_iter().map(|job| job.id).collect()
     };
     let mut held = Schedule::default();
-    held.answered(
-        "CronCreate",
-        Some("Scheduled job iphy asked for on 2026-12-09: refresh the TokT…"),
-        true,
+
+    // 2.1.326 says when it fires, its own offset included.
+    let live = line(
+        "t1",
+        "Scheduled one-shot task 133cb986 (0 3 1 1 *). Next run: Jan 1 3:00am. Session-only (not written to disk, dies when Claude exits). It will fire once then auto-delete.",
+        r#"{"id":"133cb986","humanSchedule":"0 3 1 1 *","recurring":false,"durable":false,"nextFireAt":1798772393236.92}"#,
+        "tool_use_result",
+    );
+    answer(&mut held, "CronCreate", Some("probe only"), read(&live), at);
+    // 2.1.289 does not, and the line is read for it; this is the toktok job, as
+    // its transcript keeps it.
+    let kept = line(
+        "t2",
         "Scheduled one-shot task 2a620ad8 (0 4 10 12 *). Session-only (not written to disk, dies when Claude exits). It will fire once then auto-delete.",
+        r#"{"id":"2a620ad8","humanSchedule":"0 4 10 12 *","recurring":false,"durable":false}"#,
+        "toolUseResult",
+    );
+    answer(
+        &mut held,
+        "CronCreate",
+        Some("refresh the TokTok image"),
+        read_recorded(&kept),
         at,
     );
-    held.answered(
+    let recurring = line(
+        "t3",
+        "Scheduled recurring job 1e90a79a (*/5 * * * *). Session-only (not written to disk, dies when Claude exits). Auto-expires after 7 days. Use CronDelete to cancel sooner.",
+        r#"{"id":"1e90a79a","humanSchedule":"*/5 * * * *","recurring":true,"durable":false}"#,
+        "tool_use_result",
+    );
+    answer(
+        &mut held,
         "CronCreate",
         Some("check the deploy"),
-        true,
-        "Scheduled recurring job 1e90a79a (*/5 * * * *). Session-only (not written to disk, dies when Claude exits). Auto-expires after 7 days. Use CronDelete to cancel sooner.",
+        read(&recurring),
         at,
     );
-    held.answered(
+    let wakeup = line(
+        "t4",
+        "Next wakeup scheduled for 22:37:33 (in 1533s). Nothing more to do this turn.",
+        &format!(
+            r#"{{"scheduledFor":{},"clampedDelaySeconds":1500,"wasClamped":false}}"#,
+            at + 1_533_000
+        ),
+        "tool_use_result",
+    );
+    answer(
+        &mut held,
         "ScheduleWakeup",
-        Some("Check whether the sweep finished."),
-        true,
-        "Next wakeup scheduled for 22:37:33 (in 1533s). Nothing more to do this turn — the harness re-invokes you when the wakeup fires or a task-notification arrives.",
+        Some("Check the sweep."),
+        read(&wakeup),
         at,
     );
-    let jobs = held.pending(at);
-    assert_eq!(ids(&held, at), ["1e90a79a", "2a620ad8", WAKEUP]);
-    assert!(jobs[0].recurring);
-    assert_eq!(jobs[0].at, None, "a recurring job's next time moves on");
-    assert_eq!(jobs[1].schedule.as_deref(), Some("0 4 10 12 *"));
-    assert_eq!(
-        jobs[1].at,
-        Some(four),
-        "a one-shot fires at its line's next match"
-    );
-    assert_eq!(jobs[2].at, Some(at + 1_533_000));
 
-    // A refused call, and any other tool's answer, set nothing.
-    held.answered(
-        "CronCreate",
-        None,
-        false,
-        "Scheduled one-shot task ffffffff (1 2 3 4 *).",
-        at,
+    let jobs = held.pending(at);
+    assert_eq!(ids(&held, at), ["133cb986", "1e90a79a", "2a620ad8", WAKEUP]);
+    assert_eq!(jobs[0].at, Some(1_798_772_393_237));
+    assert_eq!(jobs[0].label.as_deref(), Some("probe only"));
+    assert_eq!(jobs[1].at, None, "a recurring job's next time moves on");
+    assert_eq!(jobs[1].expires, Some(at + 7 * DAY));
+    assert_eq!(jobs[2].at, Some(local(2026, 12, 10, 4, 0)));
+    assert_eq!(jobs[3].at, Some(at + 1_533_000));
+
+    // Another tool's structured answer, and a refusal, set nothing.
+    let bash = line(
+        "t5",
+        "ok",
+        r#"{"stdout":"ok","stderr":"","interrupted":false}"#,
+        "tool_use_result",
     );
-    held.answered(
-        "Bash",
-        None,
-        true,
-        "Scheduled one-shot task eeeeeeee (1 2 3 4 *).",
-        at,
+    answer(&mut held, "Bash", None, read(&bash), at);
+    let refused = r#"{"type":"user","message":{"role":"user","content":[{"tool_use_id":"t6","type":"tool_result","is_error":true,"content":"no"}]}}"#;
+    answer(&mut held, "CronCreate", None, read(refused), at);
+    // A shape this does not read sets nothing either, and says so in the log.
+    let moved = line(
+        "t7",
+        "Scheduled.",
+        r#"{"job":{"id":"ffffffff"}}"#,
+        "tool_use_result",
     );
-    assert_eq!(ids(&held, at).len(), 3);
+    answer(&mut held, "CronCreate", None, read(&moved), at);
+    assert_eq!(ids(&held, at).len(), 4);
 
     // Whatever fires once is past once its time is, give or take: its firing
     // is not on the stream.
     let woken = at + 1_533_000 + GRACE_MS;
-    assert_eq!(ids(&held, woken - 1).len(), 3);
-    assert_eq!(ids(&held, woken), ["1e90a79a", "2a620ad8"]);
-    assert_eq!(ids(&held, four + GRACE_MS - 1), ["1e90a79a", "2a620ad8"]);
-    assert_eq!(ids(&held, four + GRACE_MS), ["1e90a79a"]);
-    // The next turn of a loop sets another, and asking to stop takes it off.
-    held.answered(
-        "ScheduleWakeup",
-        None,
-        true,
-        "Next wakeup scheduled for 22:40:00 (in 60s).",
-        woken,
-    );
+    assert_eq!(ids(&held, woken - 1).len(), 4);
     assert_eq!(ids(&held, woken).len(), 3);
-    held.answered("ScheduleWakeup", None, true, "Loop stopped.", woken);
-    assert_eq!(ids(&held, woken).len(), 2);
+    let four = local(2026, 12, 10, 4, 0) + GRACE_MS;
+    assert_eq!(ids(&held, four), ["133cb986", "1e90a79a"]);
 
-    // A recurring job stays until it is cancelled, or the CLI lets it lapse.
-    assert_eq!(ids(&held, at + 7 * DAY), [] as [&str; 0]);
-    held.answered("CronDelete", None, true, "Cancelled job 1e90a79a.", woken);
-    assert_eq!(ids(&held, woken), ["2a620ad8"]);
+    // Cancelling takes a job off; one that ended a loop takes its wakeup too.
+    answer(&mut held, "ScheduleWakeup", None, read(&wakeup), at);
+    let cancelled = line(
+        "t8",
+        "Cancelled job 1e90a79a.",
+        r#"{"id":"1e90a79a","endedLoopWakeup":true}"#,
+        "tool_use_result",
+    );
+    answer(&mut held, "CronDelete", None, read(&cancelled), at);
+    assert_eq!(ids(&held, at), ["133cb986", "2a620ad8"]);
+    // A loop asked to stop leaves no wakeup, whatever it answers.
+    answer(&mut held, "ScheduleWakeup", None, read(&wakeup), at);
+    answer(&mut held, "ScheduleWakeup", None, read(&bash), at);
+    assert_eq!(ids(&held, at), ["133cb986", "2a620ad8"]);
 }
 
 /// A cron line read in local time: the first minute after the moment given.
@@ -1893,6 +1947,7 @@ fn one_of_each() -> Vec<Event> {
             detail: "a\n".to_string(),
             cut: Some(9000),
             image: false,
+            set: None,
         },
         Event::Edited {
             call: "t1".to_string(),

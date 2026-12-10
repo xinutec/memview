@@ -95,7 +95,7 @@ WebView wrapper.
 `console/src/`: `protocol/` reads the CLI's stream-json into a small closed set
 of events — `background.rs` the work left running, `scheduled.rs` the prompts
 set to arrive later (a `/loop`'s next turn, `CronCreate` jobs: they live in the
-CLI's memory, so they are read off what those tools answer, and a firing is not
+CLI's memory, so they are read off those tools' structured answers, and a firing is not
 on the stream, so one that fires once is past once its time is), `control.rs` what
 the console writes back; `session/` owns one subprocess and its transcript — `state.rs` how
 each event changes it, `input.rs` what is written to it, `view.rs` what it

@@ -435,16 +435,17 @@ impl State {
                 .push_back((id.clone(), crate::protocol::called(name, does)));
         }
         // A prompt set for later, read off the answer of the call that set it.
-        if let Event::ToolResult { id, ok, detail, .. } = &event
+        if let Event::ToolResult {
+            id,
+            ok,
+            detail,
+            set,
+            ..
+        } = &event
             && let Some((_, call)) = self.called.iter().find(|(called, _)| called == id)
         {
-            self.scheduled.answered(
-                &call.tool,
-                call.label.as_deref(),
-                *ok,
-                detail,
-                at.unwrap_or(now),
-            );
+            self.scheduled
+                .answered(call, *ok, set.as_ref(), detail, at.unwrap_or(now));
         }
         // Work left running is decided where the events are read — [`protocol::running`].
         match protocol::running(&event) {

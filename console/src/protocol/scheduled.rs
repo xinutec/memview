@@ -1,15 +1,16 @@
 //! Prompts a session has set to reach it later — `CronCreate`, and a `/loop`'s
-//! next turn by `ScheduleWakeup` — read off what those tools answer. They live
-//! in the CLI's memory alone: the answers are the only place a host sees them,
-//! and the CLI itself rebuilds them from the same answers when it resumes.
+//! next turn by `ScheduleWakeup` — read off those tools' structured answers.
+//! They live in the CLI's memory alone: the answers are the only place a host
+//! sees them, and the CLI itself rebuilds them from the same answers when it
+//! resumes.
 //!
 //! A firing is not on the stream: the CLI starts a turn and writes the prompt
 //! to the transcript only. So a prompt that fires once is taken as gone once
-//! its time is past, which for a job is read off its cron line.
+//! its time is past.
 
 use serde::{Deserialize, Serialize};
 
-use super::between;
+use super::{Called, between};
 
 /// The key a `/loop`'s wakeup is held under: there is one at a time, and it
 /// has no id of its own.
@@ -63,17 +64,67 @@ pub struct Schedule {
 }
 
 impl Schedule {
-    /// A tool answered: `label` is what its call was to tell the session.
-    pub fn answered(&mut self, tool: &str, label: Option<&str>, ok: bool, said: &str, at: i64) {
-        match scheduling(Setter::named(tool), ok, said, at) {
-            Scheduling::Set(mut job) => {
-                job.label = label.map(str::to_owned);
+    /// `call` was answered: `set` is what its structured answer said, `said`
+    /// its words, read only for how long a recurring job lasts.
+    pub fn answered(
+        &mut self,
+        call: &Called,
+        ok: bool,
+        set: Option<&Setting>,
+        said: &str,
+        at: i64,
+    ) {
+        let tool = Setter::named(&call.tool);
+        match (tool, set) {
+            (
+                Setter::CronCreate,
+                Some(Setting::Job {
+                    id,
+                    schedule,
+                    recurring,
+                    next,
+                }),
+            ) if ok => {
+                let job = Scheduled {
+                    id: id.clone(),
+                    label: call.label.clone(),
+                    schedule: Some(schedule.clone()),
+                    recurring: *recurring,
+                    // Where the CLI does not say (2.1.289), a one-shot's is its line's
+                    // next match; a recurring job's moves on with each firing.
+                    at: next.or_else(|| (!recurring).then(|| next_match(schedule, at)).flatten()),
+                    expires: lasts(said).map(|days| at + days * DAY_MS),
+                };
                 self.jobs.insert(job.id.clone(), job);
             }
-            Scheduling::Dropped(id) => {
-                self.jobs.remove(&id);
+            (Setter::CronDelete, Some(Setting::Cancelled { id, ended_loop })) if ok => {
+                self.jobs.remove(id);
+                if *ended_loop {
+                    self.jobs.remove(WAKEUP);
+                }
             }
-            Scheduling::Quiet => {}
+            (Setter::ScheduleWakeup, Some(Setting::Wakeup { at })) if ok => {
+                let wakeup = Scheduled {
+                    id: WAKEUP.to_string(),
+                    label: call.label.clone(),
+                    schedule: None,
+                    recurring: false,
+                    at: Some(*at),
+                    expires: None,
+                };
+                self.jobs.insert(WAKEUP.to_string(), wakeup);
+            }
+            // Asked to stop, or refused: either way no wakeup is coming.
+            (Setter::ScheduleWakeup, _) => {
+                self.jobs.remove(WAKEUP);
+            }
+            // Said and not read: the CLI's shape has moved, and what it set is not
+            // shown. Out loud, or the list is quietly short.
+            (Setter::CronCreate | Setter::CronDelete, _) if ok => tracing::warn!(
+                "{} answered in a shape this does not read; what it set is not shown",
+                call.tool
+            ),
+            (Setter::CronCreate | Setter::CronDelete | Setter::Other, _) => {}
         }
     }
 
@@ -105,77 +156,92 @@ impl Setter {
     }
 }
 
-/// What one tool's answer says about prompts set for later.
-enum Scheduling {
-    /// A job was set. Its label is the call's, which the answer does not repeat.
-    Set(Scheduled),
-    /// The job of this id was taken off.
-    Dropped(String),
-    /// This answer sets or drops nothing.
-    Quiet,
+const DAY_MS: i64 = 86_400_000;
+
+/// How many days a recurring job lasts, as its answer words it: `… Auto-expires
+/// after 7 days.` The one thing the structured answer leaves out; unread, the job
+/// is shown until it is cancelled.
+fn lasts(said: &str) -> Option<i64> {
+    between(said, "Auto-expires after ", " days")?.parse().ok()
 }
 
-/// Read the answer `said` by `tool` at `at` (epoch milliseconds).
-fn scheduling(tool: Setter, ok: bool, said: &str, at: i64) -> Scheduling {
-    match tool {
-        Setter::CronCreate if ok => created(said, at).map_or(Scheduling::Quiet, Scheduling::Set),
-        Setter::CronDelete if ok => between(said, "Cancelled job ", ".")
-            .map_or(Scheduling::Quiet, |id| Scheduling::Dropped(id.to_string())),
-        // Asked to stop, or refused: either way no wakeup is coming.
-        Setter::ScheduleWakeup => {
-            woken(said, at).map_or_else(|| Scheduling::Dropped(WAKEUP.to_string()), Scheduling::Set)
+/// What a scheduling tool's structured answer says, by its shape. The tool it
+/// came from is checked where it is used.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Setting {
+    /// `CronCreate`'s: the job, and when it next fires where the CLI says.
+    Job {
+        id: String,
+        schedule: String,
+        recurring: bool,
+        next: Option<i64>,
+    },
+    /// `ScheduleWakeup`'s: when the loop's next turn comes.
+    Wakeup { at: i64 },
+    /// `CronDelete`'s: the job taken off, and whether that ended a loop.
+    Cancelled { id: String, ended_loop: bool },
+}
+
+/// A tool's structured answer as the stream and the transcript carry it, read
+/// only as far as the three shapes [`Setting`] has; anything else is passed over.
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+pub(super) enum Output {
+    #[serde(rename_all = "camelCase")]
+    Job {
+        id: String,
+        human_schedule: String,
+        recurring: bool,
+        /// Epoch milliseconds, the CLI's offset included; fractional.
+        #[serde(default)]
+        next_fire_at: Option<f64>,
+    },
+    #[serde(rename_all = "camelCase")]
+    Wakeup {
+        scheduled_for: f64,
+    },
+    Cancelled(Cancelled),
+    Other(serde::de::IgnoredAny),
+}
+
+/// `CronDelete`'s answer, exactly: any wider shape is some other tool's.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub(super) struct Cancelled {
+    id: String,
+    #[serde(default)]
+    ended_loop_wakeup: bool,
+}
+
+impl Output {
+    pub(super) fn setting(self) -> Option<Setting> {
+        // Whole milliseconds: the CLI's are fractional.
+        let ms = |at: f64| at.round() as i64;
+        match self {
+            Output::Job {
+                id,
+                human_schedule,
+                recurring,
+                next_fire_at,
+            } => Some(Setting::Job {
+                id,
+                schedule: human_schedule,
+                recurring,
+                next: next_fire_at.map(ms),
+            }),
+            Output::Wakeup { scheduled_for } => Some(Setting::Wakeup {
+                at: ms(scheduled_for),
+            }),
+            Output::Cancelled(Cancelled {
+                id,
+                ended_loop_wakeup,
+            }) => Some(Setting::Cancelled {
+                id,
+                ended_loop: ended_loop_wakeup,
+            }),
+            Output::Other(_) => None,
         }
-        Setter::CronCreate | Setter::CronDelete | Setter::Other => Scheduling::Quiet,
     }
-}
-
-/// `Scheduled recurring job 1a2b3c4d (every 5 minutes). … Auto-expires after 7 days.`
-/// or `Scheduled one-shot task 1a2b3c4d (16 14 2 9 *). …`.
-fn created(said: &str, at: i64) -> Option<Scheduled> {
-    const DAY_MS: i64 = 86_400_000;
-    let (recurring, rest) = match said.strip_prefix("Scheduled recurring job ") {
-        Some(rest) => (true, rest),
-        None => (false, said.strip_prefix("Scheduled one-shot task ")?),
-    };
-    let (id, rest) = rest.split_once(" (")?;
-    let (schedule, rest) = rest.split_once(").")?;
-    let expires = between(rest, "Auto-expires after ", " days")
-        .and_then(|days| days.parse::<i64>().ok())
-        .map(|days| at + days * DAY_MS);
-    Some(Scheduled {
-        id: id.to_string(),
-        label: None,
-        schedule: Some(schedule.to_string()),
-        recurring,
-        // A recurring job's next time moves on with each firing; a one-shot's is
-        // the first match after it was set.
-        at: if recurring {
-            None
-        } else {
-            next_match(schedule, at)
-        },
-        expires,
-    })
-}
-
-/// `Next wakeup scheduled for 14:16:05 (in 270s). …`: the seconds, being the
-/// part that needs no clock of this machine's to read.
-fn woken(said: &str, at: i64) -> Option<Scheduled> {
-    let seconds: i64 = between(
-        said.strip_prefix("Next wakeup scheduled for ")?,
-        "(in ",
-        "s)",
-    )?
-    .parse()
-    .ok()?;
-    Some(Scheduled {
-        id: WAKEUP.to_string(),
-        label: None,
-        schedule: None,
-        recurring: false,
-        at: Some(at + seconds * 1000),
-        expires: None,
-    })
 }
 
 /// The first minute after `after` (epoch milliseconds) that a five-field cron

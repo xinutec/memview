@@ -19,7 +19,7 @@ pub use control::{
     get_usage, initialize, mode_reply, prompt, prompt_with_images, rename, set_mode, shown,
     usage_reply, withdraw,
 };
-pub use scheduled::{GRACE_MS, Schedule, Scheduled, WAKEUP, next_match};
+pub use scheduled::{GRACE_MS, Schedule, Scheduled, Setting, WAKEUP, next_match};
 
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
@@ -131,6 +131,11 @@ pub enum Event {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         #[cfg_attr(feature = "ts", ts(as = "Option<bool>", optional))]
         image: bool,
+        /// What a scheduling tool's structured answer said — [`Setting`]. The
+        /// runner's own: a client reads the session's list instead.
+        #[serde(skip)]
+        #[cfg_attr(feature = "ts", ts(skip))]
+        set: Option<Setting>,
     },
     /// What a `Bash` call is predicted to change. See [`crate::edits`].
     Edited {
@@ -256,6 +261,10 @@ enum Line {
         /// The message's id: the client's, when it gave one. See [`crate::sent`].
         #[serde(default)]
         uuid: Option<String>,
+        /// The tool's structured answer beside the words the model reads, where
+        /// it is one this reads — [`scheduled::Output`]. `toolUseResult` on disk.
+        #[serde(default, alias = "toolUseResult")]
+        tool_use_result: Option<scheduled::Output>,
     },
     Result(Turn),
     /// The CLI parking a message it has been handed but not read. The earliest
@@ -673,7 +682,11 @@ fn events(parsed: Line) -> Vec<Event> {
         Line::Assistant { message, error } => assistant(message, error, Words::Unstreamed),
         // A replayed prompt: what this console sent, coming back — read by the same
         // function that reads one out of a transcript, so a picture appears when sent.
-        Line::User { message, uuid } => from_user(message.content, uuid),
+        Line::User {
+            message,
+            uuid,
+            tool_use_result,
+        } => from_user(message.content, uuid, tool_use_result),
         // The delivery of a message sent while the session was working, read as the
         // prompt it is, so the echo that clears "waiting to be read" arrives.
         Line::Attachment {
@@ -682,7 +695,7 @@ fn events(parsed: Line) -> Vec<Event> {
                     prompt,
                     source_uuid,
                 },
-        } => from_user(prompt, source_uuid),
+        } => from_user(prompt, source_uuid, None),
         Line::Attachment { .. } => Vec::new(),
         Line::Result(turn) => vec![Event::Turn {
             // Whichever model answered; the largest is the honest answer if a turn ever
@@ -730,7 +743,12 @@ fn events(parsed: Line) -> Vec<Event> {
 
 /// Everything one user message says, live or on disk, read across its blocks: a
 /// message with pictures is their image blocks and one text block.
-fn from_user(content: Content, id: Option<String>) -> Vec<Event> {
+fn from_user(
+    content: Content,
+    id: Option<String>,
+    output: Option<scheduled::Output>,
+) -> Vec<Event> {
+    let set = output.and_then(scheduled::Output::setting);
     let blocks = content.blocks();
     let carries = blocks.iter().any(|block| matches!(block, Block::Image));
     blocks
@@ -748,6 +766,7 @@ fn from_user(content: Content, id: Option<String>) -> Vec<Event> {
                     detail,
                     cut,
                     image,
+                    set: set.clone(),
                 }]
             }
             Block::Text { text } if carries => {
@@ -843,7 +862,11 @@ pub fn read_recorded(line: &str) -> Vec<Event> {
     };
     match parsed {
         Line::Assistant { message, error } => assistant(message, error, Words::All),
-        Line::User { message, uuid } => from_user(message.content, uuid),
+        Line::User {
+            message,
+            uuid,
+            tool_use_result,
+        } => from_user(message.content, uuid, tool_use_result),
         // The replay path needs this more than the live one: a message sent to a busy
         // session exists in the transcript only as this attachment.
         Line::Attachment {
@@ -852,7 +875,7 @@ pub fn read_recorded(line: &str) -> Vec<Event> {
                     prompt,
                     source_uuid,
                 },
-        } => from_user(prompt, source_uuid),
+        } => from_user(prompt, source_uuid, None),
         // Only what has just been handed over, and only a notification: `remove` is the
         // same message going the other way.
         Line::QueueOperation { operation, content } if operation == "enqueue" => content
