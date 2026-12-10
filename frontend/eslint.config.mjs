@@ -19,6 +19,11 @@ import tseslint from 'typescript-eslint';
 export default tseslint.config(
   // An eslint-disable that disables nothing is dead debt; ESLint only warns by default.
   { linterOptions: { reportUnusedDisableDirectives: 'error' } },
+  // A bare takeUntilDestroyed() throws outside an injection context (NG0203).
+  {
+    files: ['src/**/*.ts'],
+    rules: { '@angular-eslint/no-implicit-take-until-destroyed': 'error' },
+  },
   // Written by ts-rs from the Rust types; see scripts/gen-types.sh.
   { ignores: ['projects/*/src/app/generated/**'] },
   {
