@@ -24,3 +24,6 @@ frontend/projects/console-web/src/app/build-info.ts
 # re-fingerprints the package, which costs the gate's rustdoc row ~12s (#1673).
 /console/bindings/
 /reader/bindings/
+.kotlin/
+/result
+__pycache__/
