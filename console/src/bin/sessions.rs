@@ -184,7 +184,9 @@ fn desk() -> String {
 async fn overview() -> Result<Vec<Row>> {
     let addr = desk();
     let url = format!("http://{addr}/api/state");
-    let body = reqwest::get(&url)
+    let body = console::http::client()?
+        .get(&url)
+        .send()
         .await
         .with_context(|| format!("asking the console at {url} — is it running?"))?
         .error_for_status()?
@@ -400,7 +402,7 @@ async fn send(needle: &str, words: &[String]) -> Result<()> {
 
     let addr = desk();
     let url = format!("http://{addr}/api/sessions/{}/input", row.id);
-    let reply = reqwest::Client::new()
+    let reply = console::http::client()?
         .post(&url)
         .json(&serde_json::json!({ "text": text }))
         .send()

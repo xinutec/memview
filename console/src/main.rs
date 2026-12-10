@@ -279,7 +279,7 @@ async fn hook() -> Result<()> {
     let mut input = String::new();
     std::io::stdin().read_to_string(&mut input)?;
     let url = format!("http://{}/api/hook", Config::from_env().desk);
-    let client = reqwest::Client::new();
+    let client = console::http::client()?;
     let deadline = std::time::Instant::now() + HOOK_PATIENCE;
     loop {
         let sent = client
@@ -312,7 +312,9 @@ async fn sudo(command: String) -> Result<console::sudo::Ran> {
         command,
     };
     let url = format!("http://{}/api/sudo", Config::from_env().desk);
-    let ran = reqwest::Client::new()
+    // The console waits for a person to answer on the phone, then runs the
+    // command: an hour is longer than anyone leaves the prompt.
+    let ran = console::http::with_read(std::time::Duration::from_secs(3600))?
         .post(&url)
         .json(&asked)
         .send()

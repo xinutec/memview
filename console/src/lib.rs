@@ -14,6 +14,7 @@ pub mod drafts;
 pub mod edits;
 pub mod file;
 pub mod gist;
+pub mod http;
 pub mod images;
 pub mod login;
 pub mod marks;

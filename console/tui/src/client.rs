@@ -11,7 +11,7 @@ use tokio::sync::mpsc;
 pub fn http() -> reqwest::Client {
     // An `Err` is the provider already installed, which is what is wanted.
     let _installed = console::tls::provider().install_default();
-    reqwest::Client::new()
+    console::http::client().expect("a client with deadlines builds")
 }
 
 /// A reply's body, or the runner's own words for why not.
