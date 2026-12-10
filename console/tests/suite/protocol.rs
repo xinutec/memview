@@ -794,12 +794,12 @@ fn left(tool: &str, said: &str, output: &str) -> console::protocol::Running {
 
 #[test]
 fn every_way_a_tool_says_it_left_something_running() {
-    // Read off the structured answer beside the words. Measured against the
-    // sentences read before, over this machine's transcripts: the same task id
-    // on all 97,609 launches those found — 86,289 commands asked to detach,
-    // 4,878 moved there at their timeout, 3,533 monitors, 888 agents, 21
-    // workflows — and 26 more they missed, commands moved at their timeout
-    // after printing, whose answers open with the printing.
+    // Read off the structured answer beside the words. Checked against the
+    // sentences read before, over every transcript on this machine: the same
+    // task id on every launch those found — commands asked to detach or moved
+    // there at their timeout, monitors, agents, workflows — and more they
+    // missed, commands moved at their timeout after printing, whose answers
+    // open with the printing.
     // The task id is the name a kill speaks, and the only one it speaks.
     use console::protocol::Running;
     for (what, tool, task, said, output) in [
@@ -848,9 +848,9 @@ fn every_way_a_tool_says_it_left_something_running() {
 
 #[test]
 fn a_shape_another_tool_shares_is_not_a_launch() {
-    // The to-do tool answers with a `taskId`, as a monitor does: 3,350 of its
-    // answers on this machine. Read by shape alone, every to-do tick would
-    // have been work left running, and a count that never came down.
+    // The to-do tool answers with a `taskId`, as a monitor does. Read by shape
+    // alone, every to-do tick would have been work left running, and a count
+    // that never came down.
     use console::protocol::Running;
     for (what, tool, said, output) in [
         (
