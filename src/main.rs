@@ -36,12 +36,48 @@ async fn main() -> Result<()> {
         cfg.memory_dir
     );
 
-    let http = reqwest::Client::builder().build()?;
+    let http = reqwest::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(15))
+        .read_timeout(std::time::Duration::from_secs(120))
+        .build()?;
     let bind_addr = cfg.bind_addr.clone();
     let app = routes::router(AppState::new(cfg, http));
 
     let listener = tokio::net::TcpListener::bind(&bind_addr).await?;
     tracing::info!("memview listening on {bind_addr}");
-    axum::serve(listener, app).await?;
+    axum::serve(listener, app)
+        .with_graceful_shutdown(shutdown_signal())
+        .await?;
     Ok(())
+}
+
+/// Resolves when the platform asks us to stop, so `serve` finishes the requests
+/// already in flight instead of dropping them on every rollout. A handler that
+/// fails to install is logged and never fires: losing a clean stop is no reason
+/// to refuse to run.
+async fn shutdown_signal() {
+    use tokio::signal::unix::{SignalKind, signal};
+
+    let sigterm = async {
+        match signal(SignalKind::terminate()) {
+            Ok(mut s) => {
+                s.recv().await;
+            }
+            Err(e) => {
+                tracing::error!("cannot listen for SIGTERM, shutdown will not be graceful: {e:#}");
+                std::future::pending::<()>().await;
+            }
+        }
+    };
+    let sigint = async {
+        if let Err(e) = tokio::signal::ctrl_c().await {
+            tracing::error!("cannot listen for ctrl-c: {e:#}");
+            std::future::pending::<()>().await;
+        }
+    };
+
+    tokio::select! {
+        () = sigterm => tracing::info!("SIGTERM — draining in-flight requests"),
+        () = sigint => tracing::info!("interrupted — draining in-flight requests"),
+    }
 }
