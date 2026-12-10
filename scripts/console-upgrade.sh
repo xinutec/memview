@@ -61,7 +61,7 @@ fi
 
 # The pid listening on the desk port; `pgrep console` matches this script too.
 listening() {
-  lsof -nP -iTCP:"${DESK##*:}" -sTCP:LISTEN -Fp 2>/dev/null | sed -n 's/^p//p' | head -1
+  lsof -nP -iTCP:"${DESK##*:}" -sTCP:LISTEN -Fp 2>/dev/null | sed -n 's/^p//p' | sed -n 1p
 }
 before="$(listening)"
 if [ -z "$before" ]; then

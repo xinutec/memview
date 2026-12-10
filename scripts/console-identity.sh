@@ -30,7 +30,7 @@ if [ ${#ADDRESSES[@]} -eq 0 ]; then
     [ -n "$ADDR" ] && ADDRESSES+=("$ADDR")
   done
   # The VPN address is on a utun interface, which ipconfig does not answer for.
-  VPN="$(ifconfig 2>/dev/null | awk '/inet 10\.100\./ {print $2}' | head -1)"
+  VPN="$(ifconfig 2>/dev/null | awk '/inet 10\.100\./ {print $2}' | sed -n 1p)"
   [ -n "$VPN" ] && ADDRESSES+=("$VPN")
   # The address the phone actually uses: the way in's listener on isis, on no
   # interface here. Without it every handshake failed the name check before the

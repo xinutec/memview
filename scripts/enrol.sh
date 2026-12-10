@@ -28,7 +28,7 @@ CHALLENGE="$(openssl rand -hex 32)"
 for EP in "${1:-}" "10.100.0.12:5555"; do
   [ -z "$EP" ] && continue
   [[ "$EP" == *:* ]] || EP="$EP:5555"
-  "$ADB" connect "$EP" 2>&1 | grep -qiE "connected|already" || continue
+  "$ADB" connect "$EP" 2>&1 | grep -iE "connected|already" >/dev/null || continue
   MODEL="$("$ADB" -s "$EP" shell getprop ro.product.model 2>/dev/null | tr -d '\r')"
   [ "$MODEL" = "Pixel 9" ] && DEVICE="$EP" && break
   echo "  skip $EP — reports model '$MODEL', not 'Pixel 9'." >&2

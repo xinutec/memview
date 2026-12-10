@@ -52,5 +52,5 @@ for s in '$((08))' '$((10#08))' '$((16#ff))' '$((2#101))'; do
   printf -- '%-12s -> ' "$s"
   # `$((08))` is an invalid octal and errors — which IS the finding, so the
   # failure is expected rather than fatal.
-  (eval "echo $s") 2>&1 | head -1 || true
+  (eval "echo $s") 2>&1 | sed -n 1p || true
 done

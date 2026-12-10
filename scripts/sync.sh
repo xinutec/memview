@@ -32,7 +32,7 @@ echo "corpus: $count memories, ${bytes}K, from $MEMORY_DIR"
 
 if $dry_run; then
   echo "dry run — would push to $HOST, namespace $NAMESPACE"
-  find "$MEMORY_DIR" -type f | sed "s|^$MEMORY_DIR/||" | sort | head -5
+  find "$MEMORY_DIR" -type f | sed "s|^$MEMORY_DIR/||" | sort | sed -n 1,5p
   echo "  ..."
   exit 0
 fi

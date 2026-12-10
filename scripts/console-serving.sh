@@ -22,11 +22,11 @@ if ! index="$(fetch index.html)"; then
   exit 1
 fi
 
-entry="$(printf '%s' "$index" | grep -o 'main-[A-Za-z0-9]*\.js' | head -1)"
+entry="$(printf '%s' "$index" | grep -o 'main-[A-Za-z0-9]*\.js' | sed -n 1p)"
 [ -n "$entry" ] || { echo "the served index.html names no main bundle" >&2; exit 1; }
 
 # sha:"abc1234+": a trailing + marks a dirty tree.
-stamp="$(fetch "$entry" | grep -o 'sha:"[^"]*",builtAt:"[^"]*"' | head -1)"
+stamp="$(fetch "$entry" | grep -o 'sha:"[^"]*",builtAt:"[^"]*"' | sed -n 1p)"
 served_sha="$(printf '%s' "$stamp" | sed -n 's/.*sha:"\([^"]*\)".*/\1/p')"
 built_at="$(printf '%s' "$stamp" | sed -n 's/.*builtAt:"\([^"]*\)".*/\1/p')"
 # Against the last frontend commit, not HEAD: most commits cannot change the
@@ -62,7 +62,7 @@ fi
 
 # A different bundle on disk means this console started with another STATIC_DIR.
 if [ -r "$LIVE/index.html" ]; then
-  on_disk="$(grep -o 'main-[A-Za-z0-9]*\.js' "$LIVE/index.html" | head -1)"
+  on_disk="$(grep -o 'main-[A-Za-z0-9]*\.js' "$LIVE/index.html" | sed -n 1p)"
   if [ "$on_disk" != "$entry" ]; then
     echo "ELSEWHERE $LIVE holds $on_disk — this console is serving some other path" >&2
     ok=1
