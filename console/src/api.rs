@@ -455,6 +455,7 @@ pub struct ShownPicture {
 async fn picture(Path((id, name)): Path<(String, String)>) -> Response {
     match crate::images::find(&crate::images::images_root(), &id, &name) {
         Some((bytes, media_type)) => (
+            // dev-lint: allow-served-type-unsandboxed sniffed from the bytes: PNG, JPEG, GIF or WebP only
             [
                 (header::CONTENT_TYPE, media_type),
                 (
@@ -484,6 +485,7 @@ async fn elsewhere(Query(asked): Query<Elsewhere>) -> Response {
     };
     match fetched {
         Ok(got) => (
+            // dev-lint: allow-served-type-unsandboxed sniffed from the bytes: PNG, JPEG, GIF or WebP only
             [
                 (header::CONTENT_TYPE, got.media_type),
                 (header::CACHE_CONTROL, "no-store".to_string()),
