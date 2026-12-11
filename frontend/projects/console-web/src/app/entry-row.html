@@ -92,7 +92,7 @@
         {{ standing.line }}
       </span>
     }
-    <div class="body" [innerHTML]="entry.text | rendered"></div>
+    <div class="body" [innerHTML]="entry.text | rendered" [appCodeCopy]="entry.text"></div>
     <!-- Until the session reads it: its words go back into the box, to be sent
          again or not. See `outbox.ts`. -->
     @if (entry.waiting) {
@@ -130,11 +130,11 @@
       }
     </div>
     @if (entry.text) {
-      <div class="body" [innerHTML]="entry.text | rendered"></div>
+      <div class="body" [innerHTML]="entry.text | rendered" [appCodeCopy]="entry.text"></div>
     }
   }
   @case ('said') {
-    <div class="body" [innerHTML]="entry.text | rendered"></div>
+    <div class="body" [innerHTML]="entry.text | rendered" [appCodeCopy]="entry.text"></div>
   }
   @default {
     {{ entry.text }}

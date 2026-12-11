@@ -141,6 +141,26 @@ button[matIconButton] {
     background: var(--mat-sys-surface-container-high);
   }
 
+  // A code block and the button that copies it — see `CodeCopy`. The wrapper
+  // takes the block's place, so it takes the block's margins too, and the
+  // first- and last-child rules above reach it.
+  .code {
+    position: relative;
+    margin: 1em 0;
+
+    > pre {
+      margin: 0;
+      // The first line runs clear of the button.
+      padding-right: 2.75rem;
+    }
+
+    > app-copy-button {
+      position: absolute;
+      top: 0;
+      right: 0;
+    }
+  }
+
   table {
     display: block;
     overflow-x: auto;

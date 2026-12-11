@@ -78,7 +78,7 @@
           @if (said()[task.id]; as words) {
             <!-- Markdown, as the session wrote it. Styled in styles.scss: `[innerHTML]` puts
                  the content outside this component's encapsulation. -->
-            <div class="said" [innerHTML]="words | rendered"></div>
+            <div class="said" [innerHTML]="words | rendered" [appCodeCopy]="words"></div>
           } @else if (failed()[task.id]; as why) {
             <!-- Plain text, not `.said`: this sentence is ours. Tapping again is the retry. -->
             <p class="failed">{{ why }} — fold and open it again to retry</p>

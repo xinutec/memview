@@ -789,6 +789,42 @@ test('a table keeps the alignment its author wrote @ phone width', async ({ page
   expect(cells, 'the cascade is overriding the table').toEqual(['left', 'center', 'right', 'left']);
 });
 
+test('a code block has a button that copies exactly its code @ phone width', async ({
+  page,
+  context,
+}, testInfo) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await handControlOfTheStream(page);
+  await mockRunner(page);
+  await page.goto(`/s/${RUNNING.id}`);
+  await page.locator('.transcript').waitFor();
+  const code =
+    'cd /home/example/project && nix develop -c bash -c "cargo test -p console --test suite"\nif [ "$rc" -ne 0 ]; then echo "<failed & stopped>"; fi';
+  await say(
+    page,
+    { kind: 'text', text: `Run this:\n\n\`\`\`sh\n${code}\n\`\`\`\n\nthen tell me.` },
+    1,
+  );
+
+  const block = page.locator('.body .code');
+  const button = block.getByRole('button', { name: 'copy this code' });
+  await expect(button).toBeVisible();
+  // In the block's corner, and the code runs clear of it rather than under it.
+  const [box, pre, tap] = await Promise.all([
+    block.boundingBox(),
+    block.locator('pre').boundingBox(),
+    button.boundingBox(),
+  ]);
+  expect(tap && box && tap.x + tap.width).toBeCloseTo((box?.x ?? 0) + (box?.width ?? 0), 0);
+  expect(tap?.y).toBeCloseTo(pre?.y ?? 0, 0);
+  await expectCleanLayout(page, testInfo);
+  await page.screenshot({ path: testInfo.outputPath('copy.png') });
+
+  await button.click();
+  await expect(block.getByRole('button', { name: 'copied' })).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(code);
+});
+
 test('a task list says which of its items are done @ phone width', async ({ page }) => {
   // The rendered half of the same pair: the mark has to be on screen, and the
   // bullet that would sit beside it has to be gone.

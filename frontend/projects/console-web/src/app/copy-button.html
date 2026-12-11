@@ -1,0 +1,8 @@
+<button
+  matIconButton
+  type="button"
+  [attr.aria-label]="copied() ? 'copied' : 'copy this code'"
+  (click)="copy()"
+>
+  <mat-icon>{{ copied() ? 'check' : 'content_copy' }}</mat-icon>
+</button>

@@ -7,6 +7,7 @@ import { RouterLink } from '@angular/router';
 import { AskCard } from './ask-card';
 import { ConsoleApi } from './console-api';
 import { Clock } from './clock';
+import { CodeCopy } from './code-copy';
 import { Coloured } from './coloured';
 import { told } from './errors';
 import { Folding } from './folding';
@@ -24,7 +25,17 @@ import { PICTURE, Rendered } from './rendered';
   templateUrl: './entry-row.html',
   styleUrl: './entry-row.scss',
   host: { '[class]': 'drawn()', class: 'entry' },
-  imports: [AskCard, Clock, Coloured, Lasted, MatButtonModule, MatIconModule, Rendered, RouterLink],
+  imports: [
+    AskCard,
+    Clock,
+    CodeCopy,
+    Coloured,
+    Lasted,
+    MatButtonModule,
+    MatIconModule,
+    Rendered,
+    RouterLink,
+  ],
 })
 export class EntryRow {
   readonly entry = input.required<Entry>();

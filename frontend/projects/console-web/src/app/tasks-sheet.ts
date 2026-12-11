@@ -7,6 +7,7 @@ import { MatProgressBarModule } from '@angular/material/progress-bar';
 
 import { ConsoleApi } from './console-api';
 import { Status, Task } from './models';
+import { CodeCopy } from './code-copy';
 import { Rendered } from './rendered';
 import { reason } from './errors';
 
@@ -104,7 +105,14 @@ export function closedLabel(all: readonly Task[]): string {
   selector: 'app-tasks-sheet',
   templateUrl: './tasks-sheet.html',
   styleUrl: './tasks-sheet.scss',
-  imports: [MatButtonModule, MatButtonToggleModule, MatIconModule, MatProgressBarModule, Rendered],
+  imports: [
+    CodeCopy,
+    MatButtonModule,
+    MatButtonToggleModule,
+    MatIconModule,
+    MatProgressBarModule,
+    Rendered,
+  ],
 })
 export class TasksSheet {
   private api = inject(ConsoleApi);

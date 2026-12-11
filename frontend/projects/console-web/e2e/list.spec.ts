@@ -688,7 +688,8 @@ test('a refused sign-in says so on the list and on the session @ phone width', a
     'href',
     'https://claude.com/cai/oauth/authorize?state=e2e',
   );
-  await page.getByLabel('code').fill('the-code');
+  // Exact: a code block's copy button is labelled `copy this code`.
+  await page.getByLabel('code', { exact: true }).fill('the-code');
   await expectCleanLayout(page, testInfo, { root: 'mat-bottom-sheet-container' });
   await page.getByRole('button', { name: 'sign in', exact: true }).click();
   await expect(page.getByText('Login successful.')).toHaveCount(1);
