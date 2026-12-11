@@ -72,8 +72,8 @@ pub async fn record(Owner(user): Owner, Json(events): Json<Vec<TelemetryEvent>>)
         let label = one_line(&e.label.unwrap_or_default(), MAX_LABEL);
         tracing::info!(
             user = %user.user_id,
-            kind = %e.kind,
-            path = %e.path,
+            kind = %one_line(&e.kind, MAX_LABEL),
+            path = %one_line(&e.path, MAX_LABEL),
             label = %label,
             at = e.at,
             "client-event"

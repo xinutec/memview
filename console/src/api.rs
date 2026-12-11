@@ -339,7 +339,7 @@ async fn input(
     };
     // A receipt — a doubled message leaves no other trace. The length, not the words.
     tracing::info!(
-        "{id}: offered {} characters as {message}",
+        "{id:?}: offered {} characters as {message:?}",
         body.text.chars().count()
     );
     let line = crate::protocol::prompt(&body.text, Some(&message));
@@ -387,7 +387,7 @@ async fn withdraw(
         .map_err(|err| Refused::Plain(StatusCode::SERVICE_UNAVAILABLE, format!("{err:#}")))?;
     match withdrawn {
         crate::session::Withdrawal::Back(message) => {
-            tracing::info!("{id}: {} taken back", body.id);
+            tracing::info!("{id:?}: {:?} taken back", body.id);
             let (drafted, pictures) = message.map_or_else(Default::default, |it| {
                 (!body.keep && !it.text.is_empty(), it.pictures)
             });
@@ -568,7 +568,7 @@ async fn show(
         )
         .map_err(|why| (StatusCode::BAD_REQUEST, why))?;
         tracing::info!(
-            "showing {id} a {} of {} bytes, kept at {}",
+            "showing {id:?} a {:?} of {} bytes, kept at {}",
             held.media_type,
             bytes.len(),
             held.path.display()
@@ -766,7 +766,11 @@ async fn landmarks(
                 format!("could not read the transcript: {err}"),
             )
         })?;
-    tracing::info!("{id}: {} landmark(s) in {:?}", found.len(), began.elapsed());
+    tracing::info!(
+        "{id:?}: {} landmark(s) in {:?}",
+        found.len(),
+        began.elapsed()
+    );
     Ok(Json(found))
 }
 
@@ -784,7 +788,7 @@ async fn earlier(
     ))?;
     let page = crate::past::page(&path, asked.before);
     tracing::info!(
-        "{id}: {} earlier events before byte {:?}, page starts at {}",
+        "{id:?}: {} earlier events before byte {:?}, page starts at {}",
         page.events.len(),
         asked.before,
         page.from
@@ -895,7 +899,7 @@ async fn events(
         }),
     };
     tracing::info!(
-        "{id}: {} events for a reader at {after:?} ({}), holding through {through}",
+        "{id:?}: {} events for a reader at {after:?} ({}), holding through {through}",
         held.len(),
         if backlog.resumed {
             "resumed"
