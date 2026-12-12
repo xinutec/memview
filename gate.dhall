@@ -81,364 +81,10 @@ schema change must be COMMITTED in dev-lint before re-rendering here, or the two
 disagree. The gate says so when they do.
 
 -}
-
 let G = ../dev-lint/gate/schema.dhall
 
 in  { name = "memview"
-    , checks =
-      [ {-  Cargo loads EVERY workspace member's manifest before compiling
-            anything, so a member missing from a build's source tree kills that
-            build instantly. Three hand-maintained lists name them: `members` in
-            Cargo.toml, the Dockerfile's dep-caching stubs, and flake.nix's
-            fileset.
-
-            ⚠ **This is here because a comment asking for it failed twice.** When
-            `reader` arrived the image job was red for 21 runs while the gate
-            stayed green; when `bash-oracle` arrived it broke the flake locally
-            and the image on push. The gate does not build the image — too slow,
-            needs a registry — so nothing else can catch it before CI does.
-        -}
-        G.Check::{
-        , name = "workspace members are in every build that loads them"
-        , argv = [ "./scripts/workspace-members.sh" ]
-        , timeout_s = 60
-        }
-      , {-  The image is built from manifests alone before the sources arrive, and
-            nothing else here looks: the gate does not build the image.
-        -}
-        G.Check::{
-        , name = "the manifests parse without their sources"
-        , argv = G.inDevShell [ "./scripts/manifests-parse-from-stubs.sh" ]
-        , timeout_s = 120
-        }
-      , {-  The `tests` row below runs the integration targets only, so a
-            `#[test]` written under `src/` is never run and cargo says nothing.
-            This is what makes that fail instead.
-        -}
-        G.Check::{
-        , name = "every test lives in tests/"
-        , argv = [ "./scripts/tests-live-in-tests.sh" ]
-        , timeout_s = 60
-        }
-      , {-  Cargo never prunes stale artefacts and exec cost is O(files in the
-            directory), so the gate silts up its own build tree: 4,884 to
-            639,616 files in THREE DAYS, costing the rustdoc row 67s and the
-            whole run ~0.9 min. Nothing pruned it because nothing was ever
-            built to — the note said "check weekly", which is a chore nobody
-            scheduled. Cheap: `ls -f` neither sorts nor stats, ~2s at 640k.
-        -}
-        G.Check::{
-        , name = "the build tree has not silted up"
-        , argv = [ "./scripts/target-silt.sh" ]
-        , timeout_s = 120
-        }
-      , G.Check::{
-        , name = "formatting"
-        , argv = G.inDevShell [ "cargo", "fmt", "--all", "--check" ]
-        , timeout_s = 180
-        }
-      , {-  `--workspace`: the console is a member crate, and without this its
-            clippy and its tests are simply not run.
-        -}
-        G.Check::{
-        , name = "clippy"
-        , argv =
-            G.inDevShell
-              [ "cargo"
-              , "clippy"
-              , "--workspace"
-              , "--all-targets"
-              , "--"
-              , "-D"
-              , "warnings"
-              ]
-        , timeout_s = 1800
-        }
-      , G.cargoDoc
-      , {-  `--test '*'`: the integration targets, which is where every test in
-            this workspace lives. Without it cargo links and runs a harness for
-            each lib and bin too, nearly all of them empty, and macOS assesses
-            every freshly linked binary on its first execution — which costs more
-            than running the tests does.
-
-            ⚠ **What makes that safe is `every test lives in tests/` above**, not
-            this comment: cargo would skip a `#[test]` written under `src/`
-            without saying so.
-        -}
-        G.Check::{
-        , name = "tests"
-        , argv = G.inDevShell [ "cargo", "test", "--workspace", "--test", "*" ]
-        , timeout_s = 1800
-        }
-      , {-  The console's TypeScript wire types are written from the Rust ones by
-            ts-rs (scripts/gen-types.sh); this regenerates into scratch and diffs
-            it against what is committed, so an edit to a `#[derive(TS)]` type
-            — its doc comment included — fails here until the .ts is regenerated.
-        -}
-        G.Check::{
-        , name = "generated types are current"
-        , argv = G.inDevShell [ "scripts/gen-types.sh", "--check" ]
-        , timeout_s = 900
-        }
-      , {-  **Lanes, run beside each other** (2026-10-02, about 9 minutes of
-            medians in one lane): cargo in the main lane; the frontend from here
-            to the graph reports, which read its node_modules; dev-lint in its
-            own.
-
-            `--frozen-lockfile` is pnpm ci: install exactly pnpm-lock.yaml, or
-            fail. The gate has to run from a clean checkout — a fresh clone, or
-            the tree the fleetwatch collector runs in — not just a warm dev
-            machine.
-        -}
-        G.Check::{
-        , name = "frontend deps match the lockfile"
-        , lane = Some "frontend"
-        , cwd = "frontend"
-        , argv = G.inDevShell [ "pnpm", "install", "--frozen-lockfile" ]
-        , env = G.nonInteractive
-        , timeout_s = 900
-        }
-      , G.Check::{
-        , name = "frontend lint"
-        , lane = Some "frontend"
-        , cwd = "frontend"
-        , argv = G.inDevShell [ "pnpm", "run", "lint" ]
-        , env = G.nonInteractive
-        , timeout_s = 900
-        }
-      , {-  Prettier, which had a `format` script and a `format:check` script and
-            nothing running either — so sixteen files had drifted out of the
-            style the project declares for itself.
-
-            ⚠ **The cost of not gating this is not ugliness, it is other
-            people's diffs.** `pnpm run format` writes the whole project, so
-            anybody who ran it while doing something else swept those sixteen
-            files into their own change. That happened on 2026-08-24 and the
-            files had to be picked back out by hand before the commit could say
-            what it was.
-        -}
-        G.Check::{
-        , name = "frontend formatting"
-        , lane = Some "frontend"
-        , cwd = "frontend"
-        , argv = G.inDevShell [ "pnpm", "run", "format:check" ]
-        , env = G.nonInteractive
-        , timeout_s = 900
-        }
-      , {-  The layout harnesses and the Playwright configs. `ng build` compiles
-            only what `src/main.ts` imports and Playwright strips types with
-            esbuild rather than checking them, so without this the code that
-            guards how the console behaves on a phone is the least-checked in the
-            repository — proven with a planted type error that passed lint,
-            `ng build` and a Playwright run.
-        -}
-        G.Check::{
-        , name = "frontend typecheck (e2e)"
-        , lane = Some "frontend"
-        , cwd = "frontend"
-        , argv = G.inDevShell [ "pnpm", "run", "typecheck" ]
-        , env = G.nonInteractive
-        , timeout_s = 900
-        }
-      , {-  One row per project, as `pnpm test` chains them: the gate appends a
-            report path to the command, which reaches only the last of a chain.
-        -}
-        G.Check::{
-        , name = "frontend unit tests (memview-web)"
-        , lane = Some "frontend"
-        , cwd = "frontend"
-        , argv =
-            G.inDevShell
-              [ "pnpm", "exec", "ng", "test", "memview-web", "--watch=false" ]
-        , report = Some G.Report.Ng
-        , env = G.oneAngularWorker # G.nonInteractive
-        , timeout_s = 1800
-        }
-      , G.Check::{
-        , name = "frontend unit tests (console-web)"
-        , lane = Some "frontend"
-        , cwd = "frontend"
-        , argv =
-            G.inDevShell
-              [ "pnpm", "exec", "ng", "test", "console-web", "--watch=false" ]
-        , report = Some G.Report.Ng
-        , env = G.oneAngularWorker # G.nonInteractive
-        , timeout_s = 1800
-        }
-      , {-  A row of its own because it cannot be one of the above. The Angular
-            unit-test builder runs specs against a browser build of an
-            application; this is a node script that deletes files out of the
-            directory the phone is served from, so it is tested with node's own
-            runner against a real temporary tree.
-        -}
-        G.Check::{
-        , name = "the live-bundle pruner"
-        , lane = Some "frontend"
-        , cwd = "frontend"
-        , argv = G.inDevShell [ "node", "--test", "scripts/prune-live.test.mjs" ]
-        , timeout_s = 300
-        }
-      , {-  Both applications, and both output directories asserted on. The
-            `--expect` paths are ng's own output paths — `dist/console-live` is
-            an rsynced copy that exists so no build ever deletes a directory
-            somebody is being served from, and it is a build behind whenever
-            `ng build` runs on its own. Since 2026-08-11 it is a publish behind
-            as well: only `pnpm run publish:console` writes it, so a build for a
-            test cannot reach the phone.
-
-            `../../dev-lint`, not `../dev-lint`: cwd is `memview/frontend`.
-        -}
-        G.Check::{
-        , name = "frontend build (both applications)"
-        , lane = Some "frontend"
-        , cwd = "frontend"
-        , argv =
-            G.ngBuild
-              "../../"
-              [ "dist/memview-web/browser", "dist/console-build/browser" ]
-              [ "pnpm", "run", "build" ]
-        , env = G.nonInteractive
-        , timeout_s = 1800
-        }
-      , {-  Serves the freshly-built dist and asserts no overlap or overflow at
-            Pixel width, for both applications. Runs after the build, which is
-            why it is placed here — though placement is presentation only, and it
-            would run regardless.
-        -}
-        G.Check::{
-        , name = "frontend ui-check (phone-width layout harness)"
-        , lane = Some "frontend"
-        , cwd = "frontend"
-        , argv = G.inDevShell [ "pnpm", "run", "ui-check" ]
-        , {-  Playwright DELETES this at the start of every run, so the run made
-              to investigate a failure is the run that erases it — and no option
-              turns that off (`preserveOutput` is about PASSING tests). Declaring
-              it here makes the gate copy it aside when this check fails. #1545
-          -}
-          artifacts = [ "test-results" ]
-        , env = G.oneAngularWorker # G.nonInteractive
-        , timeout_s = 1800
-        }
-      , {-  The graph layout, measured rather than looked at. Every bug this view
-            has had was a picture that looked plausible — a zoom that was a silent
-            no-op, labels that overprinted, sections that smeared into one ball —
-            and none of them threw or failed a lint. These thresholds are the only
-            gate that can catch the next one before it ships.
-        -}
-        G.Check::{
-        , name = "graph layout report"
-        , lane = Some "frontend"
-        , argv = G.inDevShell [ "node", "scripts/graph-report.mjs" ]
-        , timeout_s = 900
-        }
-      , {-  The same report over a corpus that HAS co-use, because the affinity
-            guards cannot fire without one.
-
-            ⚠ The row above runs the plain synthetic graph, which carries no
-            affinities deliberately — the layout has to be sane without them. But
-            `affinityPull` returns null on an empty list, so every co-use
-            threshold short-circuited, and `graph-layout.ts`'s promise that this
-            "fails the build if this goes inert again" was never once evaluated
-            BY the build. Both properties are wanted, so both are run. Verified
-            by ablation: with the spring at zero this row fails and the row above
-            still passes (memview#1307).
-        -}
-        G.Check::{
-        , name = "graph layout report (with co-use, so the affinity guards run)"
-        , lane = Some "frontend"
-        , argv = G.inDevShell [ "node", "scripts/graph-report.mjs", "--affinities" ]
-        , timeout_s = 900
-        }
-      , {-  The corpus itself. Locally this is the check that matters most: the
-            app can be perfect and the document set still be falling apart.
-
-            ⚠ **It only fails on memories THIS session wrote.** The corpus is
-            shared, so failing on all of them meant failing whoever committed
-            next about somebody else's file — five times in a week, #1047. The
-            rest are printed and reported to fleetwatch by the nightly
-            (`mem_check.py`, `delivery` section), which still refuses to commit
-            a corpus with any error in it. See `lint::passed_for_session`.
-        -}
-        G.Check::{
-        , name = "memory-lint (the corpus)"
-        , argv =
-            G.inDevShell
-              [ "cargo", "run", "--release", "--quiet", "--bin", "memory-lint" ]
-        , timeout_s = 900
-        }
-      , {-  The conversations the corpus is mined from. Same argument as
-            memory-lint one row up, one layer down: the documents can be
-            well-formed and the evidence under them broken.
-
-            It earns a row rather than living in the tests because the tests
-            check the rules against fixtures, and this checks the rules against
-            what is actually on the disk — which is where the three severed
-            links were, unnoticed for three weeks, while every reader in the
-            workspace rendered them as though nothing were missing.
-
-            Unguarded, like memory-lint: CI writes its own steps in YAML and
-            never takes this gate, so the only machine that runs it is the one
-            where the transcripts always are. A file being appended to right now
-            reports `incomplete-tail`, which is not damage and does not fail.
-
-            ⚠ **It only fails on THIS session's transcript**, for a reason
-            sharper than memory-lint's row above: damage here is UNFIXABLE — a
-            rewrite drops a message and it is gone — so failing on any of it
-            failed forever, for everybody. That is not hypothetical; it is how
-            this gate became unpassable on 2026-08-21 (#1062). The count is
-            still printed, and the nightly trends it into fleetwatch
-            (`mem_check.py`, `delivery`). See `fatal_damage`.
-
-            ⚠ **And outside a session there is no "this session", so it fails on
-            NOTHING** — which this row left implicit and the code got wrong for
-            three weeks (#1546). The nightly runs unattended with no
-            `CLAUDE_CODE_SESSION_ID`, took the other branch, and held this row
-            red from 2026-08-20 over two permanently damaged files — hiding the
-            19 checks beside it that were green the whole time.
-        -}
-        G.Check::{
-        , name = "transcript-lint (the conversations)"
-        , argv =
-            G.inDevShell
-              [ "cargo"
-              , "run"
-              , {-  ⚠ **`--release`, because this walks 6.28 GB and a debug
-                    binary is 8.6x slower.** Measured 2026-08-30, both runs
-                    CPU-bound (`real` within 4% of `user`, so neither was
-                    waiting) and both printing the identical verdict:
-
-                        debug    4m51.3s
-                        release  0m34.0s
-
-                    The extra release build costs +24s incremental over the
-                    debug one the gate already pays (20.2s -> 44.3s), so the
-                    row is ~4m17 cheaper and the gate ~3m55 cheaper overall.
-                    memory-lint's row above is the same change for the same
-                    reason, worth a smaller 4.3s -> 2.2s.
-
-                    Found by dogfooding `scripts/gate-changed.sh`, which claims
-                    ~15s and took over ten minutes — the claim was written from
-                    a run whose cost was this row, misattributed.
-                -}
-                "--release"
-              , "--quiet"
-              , {-  `-p` is required and memory-lint's row does without it. That
-                    one is a bin of the ROOT package, and `default-run =
-                    "memview"` makes a bare `--bin` search only there — so
-                    naming a bin that lives in `reader` fails with "no bin
-                    target named transcript-lint in default-run packages"
-                    while listing that exact name as available.
-                -}
-                "-p"
-              , "reader"
-              , "--bin"
-              , "transcript-lint"
-              , "--"
-              , "--quiet"
-              ]
-        , timeout_s = 900
-        }
-      {-  The two packages and the drafts check run in CI, job `nix` in
+    , {-  The two packages and the drafts check run in CI, job `nix` in
           `.github/workflows/build.yml` (2026-10-02): over 30 days they cost
           2,094 gate-minutes for three failures, one also caught by `tests`. A
           broken package or drafts protocol now shows minutes after the push
@@ -447,8 +93,385 @@ in  { name = "memview"
           home-manager, the Rust runner against the RxDB client — is unchanged;
           only where it runs moved.
       -}
-      , G.checkTable "../dev-lint"
-      , G.devLint "../" // { lane = Some "dev-lint" }
-      ]
-      # G.acting "../dev-lint"
+      checks =
+          [ G.Check::{
+            , {-  Cargo loads EVERY workspace member's manifest before compiling
+                  anything, so a member missing from a build's source tree kills that
+                  build instantly. Three hand-maintained lists name them: `members` in
+                  Cargo.toml, the Dockerfile's dep-caching stubs, and flake.nix's
+                  fileset.
+
+                  ⚠ **This is here because a comment asking for it failed twice.** When
+                  `reader` arrived the image job was red for 21 runs while the gate
+                  stayed green; when `bash-oracle` arrived it broke the flake locally
+                  and the image on push. The gate does not build the image — too slow,
+                  needs a registry — so nothing else can catch it before CI does.
+              -}
+              name = "workspace members are in every build that loads them"
+            , argv = [ "./scripts/workspace-members.sh" ]
+            , timeout_s = 60
+            }
+          , G.Check::{
+            , {-  The image is built from manifests alone before the sources arrive, and
+                  nothing else here looks: the gate does not build the image.
+              -}
+              name = "the manifests parse without their sources"
+            , argv = G.inDevShell [ "./scripts/manifests-parse-from-stubs.sh" ]
+            , timeout_s = 120
+            }
+          , G.Check::{
+            , {-  The `tests` row below runs the integration targets only, so a
+                  `#[test]` written under `src/` is never run and cargo says nothing.
+                  This is what makes that fail instead.
+              -}
+              name = "every test lives in tests/"
+            , argv = [ "./scripts/tests-live-in-tests.sh" ]
+            , timeout_s = 60
+            }
+          , G.Check::{
+            , {-  Cargo never prunes stale artefacts and exec cost is O(files in the
+                  directory), so the gate silts up its own build tree: 4,884 to
+                  639,616 files in THREE DAYS, costing the rustdoc row 67s and the
+                  whole run ~0.9 min. Nothing pruned it because nothing was ever
+                  built to — the note said "check weekly", which is a chore nobody
+                  scheduled. Cheap: `ls -f` neither sorts nor stats, ~2s at 640k.
+              -}
+              name = "the build tree has not silted up"
+            , argv = [ "./scripts/target-silt.sh" ]
+            , timeout_s = 120
+            }
+          , G.Check::{
+            , name = "formatting"
+            , argv = G.inDevShell [ "cargo", "fmt", "--all", "--check" ]
+            , timeout_s = 180
+            }
+          , G.Check::{
+            , {-  `--workspace`: the console is a member crate, and without this its
+                  clippy and its tests are simply not run.
+              -}
+              name = "clippy"
+            , argv =
+                G.inDevShell
+                  [ "cargo"
+                  , "clippy"
+                  , "--workspace"
+                  , "--all-targets"
+                  , "--"
+                  , "-D"
+                  , "warnings"
+                  ]
+            , timeout_s = 1800
+            }
+          , G.cargoDoc
+          , G.Check::{
+            , {-  `--test '*'`: the integration targets, which is where every test in
+                  this workspace lives. Without it cargo links and runs a harness for
+                  each lib and bin too, nearly all of them empty, and macOS assesses
+                  every freshly linked binary on its first execution — which costs more
+                  than running the tests does.
+
+                  ⚠ **What makes that safe is `every test lives in tests/` above**, not
+                  this comment: cargo would skip a `#[test]` written under `src/`
+                  without saying so.
+              -}
+              name = "tests"
+            , argv =
+                G.inDevShell [ "cargo", "test", "--workspace", "--test", "*" ]
+            , timeout_s = 1800
+            }
+          , G.Check::{
+            , {-  The console's TypeScript wire types are written from the Rust ones by
+                  ts-rs (scripts/gen-types.sh); this regenerates into scratch and diffs
+                  it against what is committed, so an edit to a `#[derive(TS)]` type
+                  — its doc comment included — fails here until the .ts is regenerated.
+              -}
+              name = "generated types are current"
+            , argv = G.inDevShell [ "scripts/gen-types.sh", "--check" ]
+            , timeout_s = 900
+            }
+          , G.Check::{
+            , {-  **Lanes, run beside each other** (2026-10-02, about 9 minutes of
+                  medians in one lane): cargo in the main lane; the frontend from here
+                  to the graph reports, which read its node_modules; dev-lint in its
+                  own.
+
+                  `--frozen-lockfile` is pnpm ci: install exactly pnpm-lock.yaml, or
+                  fail. The gate has to run from a clean checkout — a fresh clone, or
+                  the tree the fleetwatch collector runs in — not just a warm dev
+                  machine.
+              -}
+              name = "frontend deps match the lockfile"
+            , lane = Some "frontend"
+            , cwd = "frontend"
+            , argv = G.inDevShell [ "pnpm", "install", "--frozen-lockfile" ]
+            , env = G.nonInteractive
+            , timeout_s = 900
+            }
+          , G.Check::{
+            , name = "frontend lint"
+            , lane = Some "frontend"
+            , cwd = "frontend"
+            , argv = G.inDevShell [ "pnpm", "run", "lint" ]
+            , env = G.nonInteractive
+            , timeout_s = 900
+            }
+          , G.Check::{
+            , {-  Prettier, which had a `format` script and a `format:check` script and
+                  nothing running either — so sixteen files had drifted out of the
+                  style the project declares for itself.
+
+                  ⚠ **The cost of not gating this is not ugliness, it is other
+                  people's diffs.** `pnpm run format` writes the whole project, so
+                  anybody who ran it while doing something else swept those sixteen
+                  files into their own change. That happened on 2026-08-24 and the
+                  files had to be picked back out by hand before the commit could say
+                  what it was.
+              -}
+              name = "frontend formatting"
+            , lane = Some "frontend"
+            , cwd = "frontend"
+            , argv = G.inDevShell [ "pnpm", "run", "format:check" ]
+            , env = G.nonInteractive
+            , timeout_s = 900
+            }
+          , G.Check::{
+            , {-  The layout harnesses and the Playwright configs. `ng build` compiles
+                  only what `src/main.ts` imports and Playwright strips types with
+                  esbuild rather than checking them, so without this the code that
+                  guards how the console behaves on a phone is the least-checked in the
+                  repository — proven with a planted type error that passed lint,
+                  `ng build` and a Playwright run.
+              -}
+              name = "frontend typecheck (e2e)"
+            , lane = Some "frontend"
+            , cwd = "frontend"
+            , argv = G.inDevShell [ "pnpm", "run", "typecheck" ]
+            , env = G.nonInteractive
+            , timeout_s = 900
+            }
+          , G.Check::{
+            , {-  One row per project, as `pnpm test` chains them: the gate appends a
+                  report path to the command, which reaches only the last of a chain.
+              -}
+              name = "frontend unit tests (memview-web)"
+            , lane = Some "frontend"
+            , cwd = "frontend"
+            , argv =
+                G.inDevShell
+                  [ "pnpm"
+                  , "exec"
+                  , "ng"
+                  , "test"
+                  , "memview-web"
+                  , "--watch=false"
+                  ]
+            , report = Some G.Report.Ng
+            , env = G.oneAngularWorker # G.nonInteractive
+            , timeout_s = 1800
+            }
+          , G.Check::{
+            , name = "frontend unit tests (console-web)"
+            , lane = Some "frontend"
+            , cwd = "frontend"
+            , argv =
+                G.inDevShell
+                  [ "pnpm"
+                  , "exec"
+                  , "ng"
+                  , "test"
+                  , "console-web"
+                  , "--watch=false"
+                  ]
+            , report = Some G.Report.Ng
+            , env = G.oneAngularWorker # G.nonInteractive
+            , timeout_s = 1800
+            }
+          , G.Check::{
+            , {-  A row of its own because it cannot be one of the above. The Angular
+                  unit-test builder runs specs against a browser build of an
+                  application; this is a node script that deletes files out of the
+                  directory the phone is served from, so it is tested with node's own
+                  runner against a real temporary tree.
+              -}
+              name = "the live-bundle pruner"
+            , lane = Some "frontend"
+            , cwd = "frontend"
+            , argv =
+                G.inDevShell [ "node", "--test", "scripts/prune-live.test.mjs" ]
+            , timeout_s = 300
+            }
+          , G.Check::{
+            , {-  Both applications, and both output directories asserted on. The
+                  `--expect` paths are ng's own output paths — `dist/console-live` is
+                  an rsynced copy that exists so no build ever deletes a directory
+                  somebody is being served from, and it is a build behind whenever
+                  `ng build` runs on its own. Since 2026-08-11 it is a publish behind
+                  as well: only `pnpm run publish:console` writes it, so a build for a
+                  test cannot reach the phone.
+
+                  `../../dev-lint`, not `../dev-lint`: cwd is `memview/frontend`.
+              -}
+              name = "frontend build (both applications)"
+            , lane = Some "frontend"
+            , cwd = "frontend"
+            , argv =
+                G.ngBuild
+                  "../../"
+                  [ "dist/memview-web/browser", "dist/console-build/browser" ]
+                  [ "pnpm", "run", "build" ]
+            , env = G.nonInteractive
+            , timeout_s = 1800
+            }
+          , G.Check::{
+            , {-  Serves the freshly-built dist and asserts no overlap or overflow at
+                  Pixel width, for both applications. Runs after the build, which is
+                  why it is placed here — though placement is presentation only, and it
+                  would run regardless.
+              -}
+              name = "frontend ui-check (phone-width layout harness)"
+            , lane = Some "frontend"
+            , cwd = "frontend"
+            , argv = G.inDevShell [ "pnpm", "run", "ui-check" ]
+            , {-  Playwright DELETES this at the start of every run, so the run made
+                  to investigate a failure is the run that erases it — and no option
+                  turns that off (`preserveOutput` is about PASSING tests). Declaring
+                  it here makes the gate copy it aside when this check fails. #1545
+              -}
+              artifacts =
+              [ "test-results" ]
+            , env = G.oneAngularWorker # G.nonInteractive
+            , timeout_s = 1800
+            }
+          , G.Check::{
+            , {-  The graph layout, measured rather than looked at. Every bug this view
+                  has had was a picture that looked plausible — a zoom that was a silent
+                  no-op, labels that overprinted, sections that smeared into one ball —
+                  and none of them threw or failed a lint. These thresholds are the only
+                  gate that can catch the next one before it ships.
+              -}
+              name = "graph layout report"
+            , lane = Some "frontend"
+            , argv = G.inDevShell [ "node", "scripts/graph-report.mjs" ]
+            , timeout_s = 900
+            }
+          , G.Check::{
+            , {-  The same report over a corpus that HAS co-use, because the affinity
+                  guards cannot fire without one.
+
+                  ⚠ The row above runs the plain synthetic graph, which carries no
+                  affinities deliberately — the layout has to be sane without them. But
+                  `affinityPull` returns null on an empty list, so every co-use
+                  threshold short-circuited, and `graph-layout.ts`'s promise that this
+                  "fails the build if this goes inert again" was never once evaluated
+                  BY the build. Both properties are wanted, so both are run. Verified
+                  by ablation: with the spring at zero this row fails and the row above
+                  still passes (memview#1307).
+              -}
+              name =
+                "graph layout report (with co-use, so the affinity guards run)"
+            , lane = Some "frontend"
+            , argv =
+                G.inDevShell
+                  [ "node", "scripts/graph-report.mjs", "--affinities" ]
+            , timeout_s = 900
+            }
+          , G.Check::{
+            , {-  The corpus itself. Locally this is the check that matters most: the
+                  app can be perfect and the document set still be falling apart.
+
+                  ⚠ **It only fails on memories THIS session wrote.** The corpus is
+                  shared, so failing on all of them meant failing whoever committed
+                  next about somebody else's file — five times in a week, #1047. The
+                  rest are printed and reported to fleetwatch by the nightly
+                  (`mem_check.py`, `delivery` section), which still refuses to commit
+                  a corpus with any error in it. See `lint::passed_for_session`.
+              -}
+              name = "memory-lint (the corpus)"
+            , argv =
+                G.inDevShell
+                  [ "cargo"
+                  , "run"
+                  , "--release"
+                  , "--quiet"
+                  , "--bin"
+                  , "memory-lint"
+                  ]
+            , timeout_s = 900
+            }
+          , G.Check::{
+            , {-  The conversations the corpus is mined from. Same argument as
+                  memory-lint one row up, one layer down: the documents can be
+                  well-formed and the evidence under them broken.
+
+                  It earns a row rather than living in the tests because the tests
+                  check the rules against fixtures, and this checks the rules against
+                  what is actually on the disk — which is where the three severed
+                  links were, unnoticed for three weeks, while every reader in the
+                  workspace rendered them as though nothing were missing.
+
+                  Unguarded, like memory-lint: CI writes its own steps in YAML and
+                  never takes this gate, so the only machine that runs it is the one
+                  where the transcripts always are. A file being appended to right now
+                  reports `incomplete-tail`, which is not damage and does not fail.
+
+                  ⚠ **It only fails on THIS session's transcript**, for a reason
+                  sharper than memory-lint's row above: damage here is UNFIXABLE — a
+                  rewrite drops a message and it is gone — so failing on any of it
+                  failed forever, for everybody. That is not hypothetical; it is how
+                  this gate became unpassable on 2026-08-21 (#1062). The count is
+                  still printed, and the nightly trends it into fleetwatch
+                  (`mem_check.py`, `delivery`). See `fatal_damage`.
+
+                  ⚠ **And outside a session there is no "this session", so it fails on
+                  NOTHING** — which this row left implicit and the code got wrong for
+                  three weeks (#1546). The nightly runs unattended with no
+                  `CLAUDE_CODE_SESSION_ID`, took the other branch, and held this row
+                  red from 2026-08-20 over two permanently damaged files — hiding the
+                  19 checks beside it that were green the whole time.
+              -}
+              name = "transcript-lint (the conversations)"
+            , {-  ⚠ **`--release`, because this walks 6.28 GB and a debug
+                        binary is 8.6x slower.** Measured 2026-08-30, both runs
+                        CPU-bound (`real` within 4% of `user`, so neither was
+                        waiting) and both printing the identical verdict:
+
+                            debug    4m51.3s
+                            release  0m34.0s
+
+                        The extra release build costs +24s incremental over the
+                        debug one the gate already pays (20.2s -> 44.3s), so the
+                        row is ~4m17 cheaper and the gate ~3m55 cheaper overall.
+                        memory-lint's row above is the same change for the same
+                        reason, worth a smaller 4.3s -> 2.2s.
+
+                        Found by dogfooding `scripts/gate-changed.sh`, which claims
+                        ~15s and took over ten minutes — the claim was written from
+                        a run whose cost was this row, misattributed.
+                    -}
+              {-  `-p` is required and memory-lint's row does without it. That
+                        one is a bin of the ROOT package, and `default-run =
+                        "memview"` makes a bare `--bin` search only there — so
+                        naming a bin that lives in `reader` fails with "no bin
+                        target named transcript-lint in default-run packages"
+                        while listing that exact name as available.
+                    -}
+              argv =
+                G.inDevShell
+                  [ "cargo"
+                  , "run"
+                  , "--release"
+                  , "--quiet"
+                  , "-p"
+                  , "reader"
+                  , "--bin"
+                  , "transcript-lint"
+                  , "--"
+                  , "--quiet"
+                  ]
+            , timeout_s = 900
+            }
+          , G.checkTable "../dev-lint"
+          , G.devLint "../" // { lane = Some "dev-lint" }
+          ]
+        # G.acting "../dev-lint"
     }
