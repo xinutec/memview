@@ -2,7 +2,7 @@ import { HttpErrorResponse, HttpEventType, HttpInterceptorFn } from '@angular/co
 import { inject } from '@angular/core';
 import { catchError, tap, throwError } from 'rxjs';
 
-import { Link } from './link';
+import { Link, silence } from '@xinutec/ui-scaffold';
 import { Telemetry } from './telemetry';
 
 /**
@@ -34,7 +34,7 @@ declare global {
  * prompting, so an ordinary outage asks nobody. Every failure is traced on the
  * way past: without that, a failing app leaves a log that reads as a person
  * browsing contentedly. And every outcome is how [[Link]] knows whether the
- * runner answers: an error status is an answer, only status 0 is silence.
+ * runner answers: an error status is an answer, [[silence]] is not.
  */
 export const traceAndRenew: HttpInterceptorFn = (req, next) => {
   const telemetry = inject(Telemetry);
@@ -48,12 +48,9 @@ export const traceAndRenew: HttpInterceptorFn = (req, next) => {
         // The status is the label, and 0 is the interesting one: "no answer", the
         // failure that has no other record.
         telemetry.failure(req.url, err.status);
-        if (err.status === 0) {
-          window.consoleHost?.renew();
-          link.unanswered();
-        } else {
-          link.answered();
-        }
+        if (err.status === 0) window.consoleHost?.renew();
+        if (silence(err.status)) link.unanswered();
+        else link.answered();
       }
       return throwError(() => err);
     }),

@@ -35,7 +35,7 @@ import {
   type Withdrawal,
 } from './models';
 import { type Streamed, following } from './following-stream';
-import { Link } from './link';
+import { Link } from '@xinutec/ui-scaffold';
 import { type Known } from './modes';
 import { type Picture, fetchedAt, thumbnailAt } from './picture';
 import { type Answers, type Notes } from './questions';

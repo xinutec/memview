@@ -7,7 +7,7 @@ import { scaffoldTitle } from '@xinutec/ui-scaffold';
 
 import { ConsoleApi } from './console-api';
 import { reason } from './errors';
-import { Link } from './link';
+import { Link } from '@xinutec/ui-scaffold';
 import { type Agent, type Run, type ToolCall } from './models';
 import { Roster } from './roster';
 import { fold } from './transcript';

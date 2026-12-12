@@ -1,6 +1,6 @@
 import { Observable } from 'rxjs';
 
-import { type Link, wait } from './link';
+import { type Link, wait } from '@xinutec/ui-scaffold';
 import type { Timed } from './models';
 
 /** What the event stream yields: a message, or a change in the connection. */

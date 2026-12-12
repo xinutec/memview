@@ -21,7 +21,7 @@ import { reason } from './errors';
 import { Folding } from './folding';
 import { type Change, type Entry, type Timed, type ToolCall } from './models';
 import { ParseSheet } from './parse-sheet';
-import { Link } from './link';
+import { Link } from '@xinutec/ui-scaffold';
 import { Roster } from './roster';
 import { TranscriptList } from './transcript-list';
 import { type Block, blocks, fold } from './transcript';

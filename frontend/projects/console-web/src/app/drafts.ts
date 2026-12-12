@@ -4,7 +4,7 @@ import * as Y from 'yjs';
 
 import { ConsoleApi } from './console-api';
 import { reason } from './errors';
-import { Link } from './link';
+import { Link } from '@xinutec/ui-scaffold';
 import { Local } from './local';
 import { Telemetry } from './telemetry';
 import type { Picture } from './picture';

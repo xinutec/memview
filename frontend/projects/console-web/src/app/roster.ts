@@ -5,7 +5,7 @@ import { ConsoleApi } from './console-api';
 import { reason } from './errors';
 import { Local } from './local';
 import type { Overview } from './models';
-import { Link } from './link';
+import { Link } from '@xinutec/ui-scaffold';
 import { Patience } from './patience';
 import { Reach } from './reach';
 import { Updates } from './updates';

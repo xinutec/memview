@@ -12,7 +12,7 @@ import { since } from './since';
 import { ConsoleApi } from './console-api';
 import { reason } from './errors';
 import { Roster } from './roster';
-import { Link } from './link';
+import { Link } from '@xinutec/ui-scaffold';
 import { Conversation, Gist, Holder, Summary, TaskCount } from './models';
 import { EffortBars } from './effort-bars';
 import { LapseBanner } from './lapse-banner';

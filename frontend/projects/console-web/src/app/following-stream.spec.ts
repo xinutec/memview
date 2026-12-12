@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type Source, type Streamed, following } from './following-stream';
-import { Link, RETRY_MS } from './link';
+import { Link, RETRY_MS } from '@xinutec/ui-scaffold';
 import type { Timed } from './models';
 import { last } from './testing';
 

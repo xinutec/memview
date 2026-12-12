@@ -5,7 +5,7 @@ import { firstValueFrom } from 'rxjs';
 import { clock } from './clock';
 import { ConsoleApi } from './console-api';
 import { Drafts } from './drafts';
-import { Link } from './link';
+import { Link } from '@xinutec/ui-scaffold';
 import { Local } from './local';
 import type { Accepted } from './generated/Accepted';
 import type { Refusal } from './generated/Refusal';
