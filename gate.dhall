@@ -240,11 +240,28 @@ in  { name = "memview"
         , env = G.nonInteractive
         , timeout_s = 900
         }
-      , G.Check::{
-        , name = "frontend unit tests"
+      , {-  One row per project, as `pnpm test` chains them: the gate appends a
+            report path to the command, which reaches only the last of a chain.
+        -}
+        G.Check::{
+        , name = "frontend unit tests (memview-web)"
         , lane = Some "frontend"
         , cwd = "frontend"
-        , argv = G.inDevShell [ "pnpm", "test" ]
+        , argv =
+            G.inDevShell
+              [ "pnpm", "exec", "ng", "test", "memview-web", "--watch=false" ]
+        , report = Some G.Report.Ng
+        , env = G.oneAngularWorker # G.nonInteractive
+        , timeout_s = 1800
+        }
+      , G.Check::{
+        , name = "frontend unit tests (console-web)"
+        , lane = Some "frontend"
+        , cwd = "frontend"
+        , argv =
+            G.inDevShell
+              [ "pnpm", "exec", "ng", "test", "console-web", "--watch=false" ]
+        , report = Some G.Report.Ng
         , env = G.oneAngularWorker # G.nonInteractive
         , timeout_s = 1800
         }

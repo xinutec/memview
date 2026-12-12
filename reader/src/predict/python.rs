@@ -3169,6 +3169,7 @@ impl<'r, 'a, 'm> Eval<'r, 'a, 'm> {
         args: Vec<Value>,
         keyword: &BTreeMap<&str, Value>,
     ) -> Value {
+        // dev-lint: allow-stringly-typed-param the names are the read program's own methods, its language's vocabulary
         match method {
             "read_text" => match (self.resolve(path), plain_text(keyword, !args.is_empty())) {
                 (Some(resolved), Ok(())) => self.read_value(&resolved),

@@ -216,7 +216,11 @@
         "--no-warn-dirty",
         "--command",
         "pnpm",
-        "test"
+        "exec",
+        "ng",
+        "test",
+        "memview-web",
+        "--watch=false"
       ],
       "artifacts": [],
       "cwd": "frontend",
@@ -225,7 +229,32 @@
         "NG_BUILD_MAX_WORKERS": "1"
       },
       "lane": "frontend",
-      "name": "frontend unit tests",
+      "name": "frontend unit tests (memview-web)",
+      "report": "Ng",
+      "timeout_s": 1800
+    },
+    {
+      "argv": [
+        "nix",
+        "develop",
+        "--no-warn-dirty",
+        "--command",
+        "pnpm",
+        "exec",
+        "ng",
+        "test",
+        "console-web",
+        "--watch=false"
+      ],
+      "artifacts": [],
+      "cwd": "frontend",
+      "env": {
+        "CI": "true",
+        "NG_BUILD_MAX_WORKERS": "1"
+      },
+      "lane": "frontend",
+      "name": "frontend unit tests (console-web)",
+      "report": "Ng",
       "timeout_s": 1800
     },
     {
