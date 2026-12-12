@@ -5,13 +5,24 @@
 
 use std::collections::BTreeSet;
 
+/// A task's number as a `#N` cites it: the tasks service's id, its own type so
+/// it cannot be taken for a count or a line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct TaskNumber(pub u64);
+
+impl std::fmt::Display for TaskNumber {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
 /// A `#N` as written, with whatever qualified it.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Cited {
     /// The token immediately before the `#`, if any — `memview`, `rxdb`,
     /// `angular/components`.
     pub qualifier: Option<String>,
-    pub id: u64,
+    pub id: TaskNumber,
 }
 
 /// Every `#N` a body cites, qualifier included. A `#` opening a heading is not a
@@ -44,7 +55,7 @@ pub fn citations(body: &str) -> BTreeSet<Cited> {
                 i + head[i..].chars().next().map_or(1, char::len_utf8)
             });
         let qualifier = (start < at).then(|| head[start..].to_string());
-        if let Ok(id) = digits.parse() {
+        if let Ok(id) = digits.parse().map(TaskNumber) {
             out.insert(Cited { qualifier, id });
         }
     }

@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{Context, Result};
 use clap::Parser;
-use memview::cites::{citations, cited_paths, is_ours, repo_of, still_asks};
+use memview::cites::{TaskNumber, citations, cited_paths, is_ours, repo_of, still_asks};
 use memview::store::Corpus;
 
 /// Two text claims about tickets, checked against the service that holds them.
@@ -37,7 +37,10 @@ fn main() -> Result<()> {
         String::from_utf8_lossy(&listed.stderr).trim()
     );
     let tasks: Vec<serde_json::Value> = serde_json::from_slice(&listed.stdout)?;
-    let known: BTreeSet<u64> = tasks.iter().filter_map(|t| t["id"].as_u64()).collect();
+    let known: BTreeSet<TaskNumber> = tasks
+        .iter()
+        .filter_map(|t| t["id"].as_u64().map(TaskNumber))
+        .collect();
     // The names the service itself uses, so a qualified citation can be told from
     // another project's tracker.
     let ours: BTreeSet<String> = tasks
@@ -47,7 +50,7 @@ fn main() -> Result<()> {
     anyhow::ensure!(!known.is_empty(), "the service returned no tasks at all");
 
     let corpus = Corpus::load(&memory_dir)?;
-    let mut dangling: BTreeMap<u64, Vec<String>> = BTreeMap::new();
+    let mut dangling: BTreeMap<TaskNumber, Vec<String>> = BTreeMap::new();
     let mut cited = 0usize;
     let mut foreign = 0usize;
     for (name, doc) in &corpus.docs {

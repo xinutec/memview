@@ -17,7 +17,7 @@ fn ids(body: &str) -> Vec<u64> {
     let mut out: Vec<u64> = citations(body)
         .into_iter()
         .filter(|c| is_ours(c, &ours()))
-        .map(|c| c.id)
+        .map(|c| c.id.0)
         .collect();
     out.sort_unstable();
     out
