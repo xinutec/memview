@@ -168,22 +168,22 @@ fn a_conversation_is_drawn_with_its_calls_folded() {
     let mut model = opened();
     exchange(&mut model);
     let expected = "\
-┌ sessions ──────────────────┐┌ memview · idle ──────────────────────────────────────────┐
-│○ memview                 0s││─────────────────────── Fri 4 Dec ─────────────────────── │
-│                            ││                                                          │
-│                            ││▌ Is the build **green**?                                 │
-│                            ││  12:00                                                   │
-│                            ││                                                          │
-│                            ││Looking at gate.log now.                                  │
-│                            ││                                                          │
-│                            ││▸ 2 calls · 1 failed · Bash false                         │
-│                            ││                                                          │
-│                            ││It is green.                                              │
-│                            ││                                                          │
-│                            ││12:00 · 3 requests · 7.0s                                 │
-│                            ││──────────────────────────────────────────────────────────│
-│                            ││>                                                         │
-└────────────────────────────┘└──────────────────────────────────────────────────────────┘
+┌ sessions ─────────────────────┐┌ memview · idle ───────────────────────────────────────┐
+│○ memview                    0s││────────────────────── Fri 4 Dec ──────────────────────│
+│                               ││                                                       │
+│                               ││▌ Is the build **green**?                              │
+│                               ││  12:00                                                │
+│                               ││                                                       │
+│                               ││Looking at gate.log now.                               │
+│                               ││                                                       │
+│                               ││▸ 2 calls · 1 failed · Bash false                      │
+│                               ││                                                       │
+│                               ││It is green.                                           │
+│                               ││                                                       │
+│                               ││12:00 · 3 requests · 7.0s                              │
+│                               ││───────────────────────────────────────────────────────│
+│                               ││>                                                      │
+└───────────────────────────────┘└───────────────────────────────────────────────────────┘
  1 session · Enter send · PgUp/PgDn scroll · Esc list · F1 keys";
     // One line more than fits, so the screen is a line taller here.
     update(&mut model, Msg::Resized(90, 17));
@@ -707,14 +707,8 @@ fn a_table_is_drawn_in_columns_and_narrowed_to_fit() {
     // Narrower than the table, the widest column gives way and its cells wrap.
     update(&mut model, Msg::Resized(62, 16));
     let screen = drawn(&model);
-    assert!(
-        screen.contains("│Certain       │ 5      │ 3    │"),
-        "{screen}"
-    );
-    assert!(
-        screen.contains("│findings      │        │      │"),
-        "{screen}"
-    );
+    assert!(screen.contains("│Certain    │ 5      │ 3    │"), "{screen}");
+    assert!(screen.contains("│findings   │        │      │"), "{screen}");
 }
 
 #[test]
@@ -835,11 +829,11 @@ fn a_slash_offers_the_sessions_commands_and_tab_takes_one() {
     // The two the prefix names, the first under the cursor; what each takes
     // beside its name and what it is at the right.
     assert!(
-        screen.contains("│> /compact  [instructions]  Summarise the conversation …│"),
+        screen.contains("│> /compact  [instructions]  Summarise the conversati…│"),
         "{screen}"
     );
     assert!(
-        screen.contains("│  /config                              Open the settings│"),
+        screen.contains("│  /config                           Open the settings│"),
         "{screen}"
     );
     assert!(!screen.contains("/clear"), "{screen}");

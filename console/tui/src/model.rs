@@ -15,7 +15,7 @@ use ratatui::text::Line;
 use std::collections::{BTreeSet, HashMap};
 
 /// How wide the list of sessions is, borders included.
-pub const LIST_WIDTH: u16 = 30;
+pub const LIST_WIDTH: u16 = 33;
 /// The most lines the input box or a question takes under a conversation.
 const BOTTOM_MOST: usize = 12;
 
@@ -711,7 +711,9 @@ impl Model {
 /// end, a bracketed variant. An id not recognised is returned as it is: the id
 /// is at least true.
 pub fn model_name(id: &str) -> String {
-    const FAMILIES: [&str; 4] = ["opus", "sonnet", "haiku", "fable"];
+    if Family::of(id).is_none() {
+        return id.to_string();
+    }
     let bare = id.find('[').map_or(id, |at| &id[..at]);
     let mut parts: Vec<&str> = bare
         .strip_prefix("claude-")
@@ -719,9 +721,6 @@ pub fn model_name(id: &str) -> String {
         .split('-')
         .collect();
     let family = parts.remove(0);
-    if !FAMILIES.contains(&family) {
-        return id.to_string();
-    }
     // A build date is not part of the name anybody says out loud.
     if parts
         .last()
@@ -737,6 +736,55 @@ pub fn model_name(id: &str) -> String {
         named
     } else {
         format!("{named} {}", parts.join("."))
+    }
+}
+
+/// A model's family, as the CLI's id names it: what the list shows of a
+/// session's model, the version left to the conversation's title.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Family {
+    Haiku,
+    Sonnet,
+    Opus,
+    Fable,
+}
+
+impl Family {
+    /// Smallest first, as the help lists them.
+    pub const ALL: [Family; 4] = [Family::Haiku, Family::Sonnet, Family::Opus, Family::Fable];
+
+    /// The family an id names — `claude-opus-5-5[1m]` is Opus — by serde's own
+    /// reading of its first word. None for an id not recognised.
+    pub fn of(id: &str) -> Option<Family> {
+        let bare = id.find('[').map_or(id, |at| &id[..at]);
+        let first = bare
+            .strip_prefix("claude-")
+            .unwrap_or(bare)
+            .split('-')
+            .next()?;
+        let named = serde::de::value::StrDeserializer::<serde::de::value::Error>::new(first);
+        serde::Deserialize::deserialize(named).ok()
+    }
+
+    /// Two columns wide in any terminal: emoji drawn as emoji by default, with
+    /// no variation selector to be honoured or not.
+    pub fn icon(self) -> &'static str {
+        match self {
+            Family::Haiku => "🌸",
+            Family::Sonnet => "📜",
+            Family::Opus => "🎻",
+            Family::Fable => "🦊",
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Family::Haiku => "haiku",
+            Family::Sonnet => "sonnet",
+            Family::Opus => "opus",
+            Family::Fable => "fable",
+        }
     }
 }
 

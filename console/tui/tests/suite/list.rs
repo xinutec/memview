@@ -121,12 +121,12 @@ fn the_list_is_drawn_beside_the_conversation_of_the_session_under_the_cursor() {
     ));
     let screen = drawn(&model, 70, 8);
     for line in [
-        "┌ sessions ──────────────────┐┌ memview · Fable 5.2 · 34% · working: ┐",
-        "│● memview            34% 12s││",
-        "│? health                  3m││",
-        "│◐ recall                 10m││",
-        "│○ travel                  1h││",
-        "│· scanner                 2d││>",
+        "┌ sessions ─────────────────────┐┌ memview · Fable 5.2 · 34% · workin┐",
+        "│● memview           🦊   34% 12s││",
+        "│? health                     3m││",
+        "│◐ recall                    10m││",
+        "│○ travel                     1h││",
+        "│· scanner                    2d││>",
         " reading… │",
         " 5 sessions · 1 working · 1 asking · ↑↓ choose · type to search",
     ] {
@@ -248,14 +248,14 @@ fn a_long_name_is_cut_and_a_long_list_scrolls_to_the_cursor() {
         .lines()
         .skip(1)
         .take(3)
-        .map(|line| line.chars().take(30).collect())
+        .map(|line| line.chars().take(33).collect())
         .collect();
     assert_eq!(
         list,
         [
-            "│○ a-session-with-a…       6m│",
-            "│○ a-session-with-a…       7m│",
-            "│○ a-session-with-a…       8m│",
+            "│○ a-session-with-a…          6m│",
+            "│○ a-session-with-a…          7m│",
+            "│○ a-session-with-a…          8m│",
         ]
     );
 }
@@ -277,7 +277,7 @@ fn age_style(minutes: u64, more: Value, rich: bool) -> (ratatui::style::Color, b
     let mut terminal = Terminal::new(TestBackend::new(70, 6)).expect("a terminal");
     terminal.draw(|frame| draw(frame, &model)).expect("draws");
     // The age ends in the list's last column but one, before its border.
-    let cell = &terminal.backend().buffer()[(28, 1)];
+    let cell = &terminal.backend().buffer()[(31, 1)];
     assert_eq!(cell.symbol(), "m");
     (
         cell.fg,
@@ -358,6 +358,65 @@ fn the_help_says_what_each_mark_on_the_list_means() {
 }
 
 #[test]
+fn each_session_shows_its_models_family_before_the_share_of_its_context() {
+    use console_tui::model::Family;
+    assert_eq!(Family::of("claude-haiku-5-5"), Some(Family::Haiku));
+    assert_eq!(
+        Family::of("claude-sonnet-5-5-20261001"),
+        Some(Family::Sonnet)
+    );
+    assert_eq!(Family::of("claude-opus-5-5[1m]"), Some(Family::Opus));
+    assert_eq!(Family::of("fable"), Some(Family::Fable));
+    assert_eq!(Family::of("gpt-9"), None);
+    assert_eq!(Family::of(""), None);
+
+    let mut model = Model::default();
+    update(&mut model, Msg::Resized(70, 9));
+    update(&mut model, Msg::Tick(NOW));
+    let with = |model: &str| json!({"model": model, "context": 340_000, "window": 1_000_000});
+    update(
+        &mut model,
+        Msg::Listed(Ok(overview(vec![
+            session("ha", 60, with("claude-haiku-5-5")),
+            session("so", 120, with("claude-sonnet-5-5")),
+            session("op", 180, with("claude-opus-5-5[1m]")),
+            session("fa", 240, with("claude-fable-5-2")),
+            session("un", 300, with("gpt-9")),
+            session("no", 360, json!({})),
+        ]))),
+    );
+    model.selected = None;
+    let screen = drawn(&model, 70, 9);
+    // An icon fills two cells, and the second reads as a space in this text:
+    // each row below is as wide on screen as the others.
+    for line in [
+        "│○ ha                🌸   34%  1m││",
+        "│○ so                📜   34%  2m││",
+        "│○ op                🎻   34%  3m││",
+        "│○ fa                🦊   34%  4m││",
+        // A model not recognised, and none known: the column is left empty, so
+        // the share still lines up.
+        "│○ un                    34%  5m││",
+        "│○ no                         6m││",
+    ] {
+        assert!(screen.contains(line), "{line}\n{screen}");
+    }
+}
+
+#[test]
+fn the_help_says_which_icon_is_which_model() {
+    let mut model = listed();
+    update(&mut model, Msg::Resized(100, 30));
+    key(&mut model, KeyCode::F(1));
+    let screen = drawn(&model, 100, 30);
+    assert!(
+        // Each icon's second cell reads as a space in this text.
+        screen.contains("🌸  haiku   📜  sonnet   🎻  opus   🦊  fable"),
+        "{screen}"
+    );
+}
+
+#[test]
 fn no_line_of_the_help_is_cut_at_its_border() {
     let mut model = listed();
     update(&mut model, Msg::Resized(100, 30));
@@ -431,10 +490,10 @@ fn the_usage_bars_sit_over_the_list_with_the_clock_marked_on_them() {
     update(&mut model, Msg::Listed(Ok(listed)));
     let screen = drawn(&model, 70, 12);
     for line in [
-        "│Week    10% █░░░░░│░░░░░  3d│",
-        "│Fable   96% ██████│█████  3d│",
+        "│Week    10% ██░░░░░░│░░░░░░  3d│",
+        "│Fable   96% ████████│█████░  3d│",
         "│Sonnet  reset since",
-        "│────────────────────────────│",
+        "│───────────────────────────────│",
         "│○ one",
     ] {
         assert!(screen.contains(line), "{line}\n{screen}");

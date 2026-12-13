@@ -1,7 +1,7 @@
 //! The model, drawn. Reads the model and changes nothing.
 
 use crate::heat::{cache_heat, context_heat};
-use crate::model::{Focus, LIST_WIDTH, Model, Rank, Row, Talk, Writing, doing, model_name};
+use crate::model::{Family, Focus, LIST_WIDTH, Model, Rank, Row, Talk, Writing, doing, model_name};
 use crate::usage::{Pace, bars};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Position, Rect};
@@ -188,15 +188,23 @@ fn spent(model: &Model, width: usize) -> Vec<Line<'static>> {
 /// One session's line on the list: its mark, its name, how long ago it moved.
 fn listed(row: &Row, model: &Model, width: usize, under_cursor: bool) -> Line<'static> {
     let (sign, colour) = mark(row.rank);
-    // Three columns: the name, how full the context is, how long ago it moved.
-    // The last two are as wide as they ever get, so each lines up down the list.
+    // Four columns: the name, the model's family, how full the context is, how
+    // long ago it moved. All but the name are as wide as they ever get, so each
+    // lines up down the list.
+    let icon = row
+        .session
+        .model
+        .as_deref()
+        .and_then(Family::of)
+        .map_or("  ", Family::icon);
     let full = fullness(row);
     let filled = format!(
         "{:>4}",
         full.map_or_else(String::new, |full| format!("{full}%"))
     );
     let age = format!("{:>3}", ago(model.now, row.at()));
-    let room = width.saturating_sub(2 + 1 + filled.len() + 1 + age.len());
+    // The mark and its space, the gap after the name, the icon and its space.
+    let room = width.saturating_sub(2 + 1 + 3 + filled.len() + 1 + age.len());
     let name = fitted(&row.title(), room);
     let gap = " ".repeat(room.saturating_sub(Line::raw(name.as_str()).width()) + 1);
     let style = if under_cursor {
@@ -217,6 +225,7 @@ fn listed(row: &Row, model: &Model, width: usize, under_cursor: bool) -> Line<'s
     Line::from(vec![
         Span::styled(format!("{sign} "), style.fg(colour)),
         Span::styled(format!("{name}{gap}"), style),
+        Span::styled(format!("{icon} "), style),
         Span::styled(filled, fill),
         Span::styled(" ", style),
         Span::styled(age, aged),
@@ -447,7 +456,7 @@ fn help(frame: &mut Frame, within: Rect) {
         .unwrap_or(0);
     let wanted = u16::try_from(KEY_COLUMN + longest + 3).unwrap_or(u16::MAX);
     let width = wanted.min(within.width);
-    let rows = KEYS.len() + 1 + MARKS.len();
+    let rows = KEYS.len() + 1 + MARKS.len() + 1;
     let height = (u16::try_from(rows).unwrap_or(0) + 2).min(within.height);
     let area = Rect::new(
         within.x + (within.width - width) / 2,
@@ -478,6 +487,12 @@ fn help(frame: &mut Frame, within: Rect) {
             Span::raw(*what),
         ])
     }));
+    // The model icons, on one line: the help is as tall as most screens already.
+    let families: Vec<String> = Family::ALL
+        .iter()
+        .map(|family| format!("{} {}", family.icon(), family.name()))
+        .collect();
+    lines.push(Line::raw(format!(" {}", families.join("   "))));
     frame.render_widget(Clear, area);
     frame.render_widget(
         Paragraph::new(lines).block(pane(" keys and marks ".to_string(), true)),
