@@ -4,23 +4,41 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- A shell prompt: a chevron and a caret. The console's whole thesis is that
-         the thing on the other end is a command line, and the one mark everybody
-         reads that way is `> _`.
+    <!-- A robot's head: what is on the other end is an AI agent, whichever one.
 
          Solid white, no second tone: this same drawable is the <monochrome> layer
          for themed icons, where a tint would wash a second colour out anyway. The
          adaptive-icon safe zone is the middle 72 of 108, so nothing strays outside
-         18..90, and the ink (31..77 with the strokes) is centred on 54. -->
+         18..90, and the ink is centred on 54. -->
+    <!-- The antenna. -->
     <path
-        android:pathData="M35,40 L51,54 L35,68"
+        android:fillColor="#FFFFFF"
+        android:pathData="M50,26a4,4 0 1,0 8,0a4,4 0 1,0 -8,0" />
+    <path
+        android:pathData="M54,30 L54,38"
         android:strokeColor="#FFFFFF"
-        android:strokeWidth="8"
-        android:strokeLineCap="round"
+        android:strokeWidth="5"
+        android:strokeLineCap="round" />
+    <!-- The head. -->
+    <path
+        android:pathData="M38,38 H70 A10,10 0 0 1 80,48 V72 A10,10 0 0 1 70,82 H38 A10,10 0 0 1 28,72 V48 A10,10 0 0 1 38,38 Z"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="7"
         android:strokeLineJoin="round" />
+    <!-- The ears. -->
     <path
-        android:pathData="M59,68 L73,68"
+        android:pathData="M21,54 L21,66 M87,54 L87,66"
         android:strokeColor="#FFFFFF"
-        android:strokeWidth="8"
+        android:strokeWidth="6"
+        android:strokeLineCap="round" />
+    <!-- The eyes. -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M38,56a5,5 0 1,0 10,0a5,5 0 1,0 -10,0 M60,56a5,5 0 1,0 10,0a5,5 0 1,0 -10,0" />
+    <!-- The mouth. -->
+    <path
+        android:pathData="M46,70 L62,70"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="6"
         android:strokeLineCap="round" />
 </vector>

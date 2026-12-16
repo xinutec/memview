@@ -1097,8 +1097,8 @@ not how important it is.
   a heading at the top of the page — and it works, because that row is pinned too
   (measured: a full scroll of the transcript moves it by zero pixels). Putting it
   in the bar buys a row of vertical space back on a four-inch screen. On the list
-  the bar is the terminal glyph and `console` alone: there is nowhere above it to
-  navigate to, and a menu of things to do to no session is a menu of nothing.
+  the bar is the menu and the app's name, `crew`, alone: there is nowhere above it
+  to navigate to, and a menu of things to do to no session is a menu of nothing.
   "This Mac", which used to be there, was true and news to nobody.
 - **The name is a headline, not a control**, and it was a control first — a
   button on the _right_ that opened the details sheet. That put the identity of

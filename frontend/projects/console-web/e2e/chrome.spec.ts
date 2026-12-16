@@ -656,7 +656,7 @@ test('leaving a session leaves its name behind @ phone width', async ({ page }) 
   await expect(
     page.locator('ui-scaffold h1'),
     'the list is titled with the session just left',
-  ).toHaveText('console');
+  ).toHaveText('crew');
   // Not "no buttons" or "no menu": the list has both. What this test is about is
   // a session no longer on screen
   // still being ACTIONABLE, so it names the control that acts on one: the ⋮
