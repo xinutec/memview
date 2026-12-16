@@ -12,6 +12,16 @@
     <mat-icon>data_object</mat-icon>
     <span>Reader</span>
   </a>
+  <!-- A choice about this phone, not the corpus; it does nothing on a light one. -->
+  <button
+    mat-menu-item
+    role="menuitemcheckbox"
+    [attr.aria-checked]="black.on()"
+    (click)="black.toggle()"
+  >
+    <mat-icon>{{ black.on() ? 'check_box' : 'check_box_outline_blank' }}</mat-icon>
+    <span>Pure black when dark</span>
+  </button>
 </mat-menu>
 
 <!-- A session's actions, while one is open: the name is the headline, not a

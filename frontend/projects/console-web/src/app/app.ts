@@ -13,6 +13,7 @@ import { NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router
 import { Scaffold, ScaffoldActions, Sheets } from '@xinutec/ui-scaffold';
 
 import { Awake } from './awake';
+import { Black } from './black';
 import { BUILD_INFO } from './build-info';
 import { ConsoleApi } from './console-api';
 import { reason } from './errors';
@@ -64,6 +65,8 @@ export class App {
   readonly here = inject(Here);
   /** Read by the toolbar: whether the screen is being kept on. See [[Awake]]. */
   readonly awake = inject(Awake);
+  /** Read by the menu: whether a dark ground is pure black. See [[Black]]. */
+  readonly black = inject(Black);
 
   /**
    * Room for the list beside a conversation, as the text client has: the

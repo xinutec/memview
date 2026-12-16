@@ -132,6 +132,48 @@ test('the screen can be kept on from either screen @ phone width', async ({ page
   }
 });
 
+test('a dark phone can choose pure black, and keeps the choice @ phone width', async ({ page }) => {
+  // On an OLED screen a black pixel is off; M3's dark surface keeps it lit. Off
+  // until chosen, then the ground and the composer go black, and a reload keeps
+  // it — set before the first paint, so there is no grey to swap from.
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await mockRunner(page);
+  await page.goto(`/s/${RUNNING.id}`);
+  const ground = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  const band = () =>
+    page
+      .locator('app-composer .composer')
+      .evaluate((element) => getComputedStyle(element).backgroundColor);
+  await page.locator('app-composer textarea').waitFor();
+  expect(await ground()).not.toBe('rgb(0, 0, 0)');
+
+  const choice = page.getByRole('menuitemcheckbox', { name: 'Pure black when dark' });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Menu' }).click();
+  await expect(choice).toHaveAttribute('aria-checked', 'false');
+  await choice.click();
+  expect(await ground()).toBe('rgb(0, 0, 0)');
+
+  await page.goto(`/s/${RUNNING.id}`);
+  await page.locator('app-composer textarea').waitFor();
+  expect(await ground()).toBe('rgb(0, 0, 0)');
+  expect(await band()).toBe('rgb(0, 0, 0)');
+  // The text dims a step with the ground, so white does not glare off black.
+  expect(await page.evaluate(() => getComputedStyle(document.body).color)).toBe(
+    'rgb(194, 196, 191)',
+  );
+  // On a light phone the same choice changes nothing.
+  await page.emulateMedia({ colorScheme: 'light' });
+  expect(await ground()).not.toBe('rgb(0, 0, 0)');
+  await page.emulateMedia({ colorScheme: 'dark' });
+
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Menu' }).click();
+  await expect(choice).toHaveAttribute('aria-checked', 'true');
+  await choice.click();
+  expect(await ground()).not.toBe('rgb(0, 0, 0)');
+});
+
 test('a browser that cannot keep the screen on is not offered it @ phone width', async ({
   page,
 }) => {

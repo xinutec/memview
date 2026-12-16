@@ -27,20 +27,36 @@ html {
   --peak: light-dark(#b71a18, #e84838);
   // no M3 role is blue; 5.7:1 light, 8.2:1 dark
   --spare: light-dark(#1a5fb4, #8ab4f8);
+
+  // The composer's band and its pill, as tokens so the black ground below can
+  // change them; the standard theme's own roles otherwise.
+  --composer-band: var(--mat-sys-surface-container);
+  --composer-pill: var(--mat-sys-surface-container-highest);
+  --composer-edge: transparent;
 }
 
-// On a dark phone the page itself is black, so an OLED screen leaves its pixels
-// off; M3's dark surface is a near-black that keeps them lit. Only the page's own
-// ground: cards and sheets keep their containers' lighter tones, which is what
-// sets them apart.
+// Pure black, when this device chose it (`black.ts`) and the scheme is dark: an
+// OLED screen leaves a black pixel off, and M3's dark surface is a near-black
+// that keeps it lit. The page's ground and the composer go black, the pill drawn
+// by its edge instead; cards and sheets keep their containers' lighter tones,
+// which is what sets them apart. The text dims a step with it, both greys by the
+// same step so the secondary still reads as secondary.
 @media (prefers-color-scheme: dark) {
-  html {
+  html.black {
     // no M3 role is true black
     @include mat.theme-overrides(
       (
         surface: #000,
+        // no M3 role is a dimmer text; 11.9:1 on black, from 16.3
+        on-surface: #c2c4bf,
+        // no M3 role is a dimmer secondary text; 9.5:1 on black, from 16.3
+        on-surface-variant: #a9b0a7,
       )
     );
+
+    --composer-band: var(--mat-sys-surface);
+    --composer-pill: var(--mat-sys-surface);
+    --composer-edge: var(--mat-sys-outline-variant);
   }
 }
 

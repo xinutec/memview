@@ -30,6 +30,17 @@
         true,
       );
     </script>
+    <!-- Pure black, if this device chose it (`black.ts`): set before the first
+         paint, or the page shows the grey ground and then swaps. -->
+    <script>
+      try {
+        if (localStorage.getItem('console.black') === 'yes') {
+          document.documentElement.classList.add('black');
+        }
+      } catch (refused) {
+        // Storage refused: the standard ground.
+      }
+    </script>
   </head>
   <body class="mat-typography">
     <app-root></app-root>

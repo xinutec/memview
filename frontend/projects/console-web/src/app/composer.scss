@@ -13,7 +13,7 @@
   align-items: flex-end;
   gap: 0.5rem;
   padding: 0.5rem 1rem;
-  background: var(--mat-sys-surface-container);
+  background: var(--composer-band);
   // No width cap and no centring: `.page` above already stops at 60rem, and a
   // second cap here only makes the box narrower than the screen.
 }
@@ -28,7 +28,9 @@
   min-height: 3rem;
   padding-left: 1rem;
   border-radius: 1.5rem;
-  background: var(--mat-sys-surface-container-highest);
+  background: var(--composer-pill);
+  // Drawn only where the pill has no fill to stand on: see `styles.scss`.
+  box-shadow: inset 0 0 0 1px var(--composer-edge);
 
   &:focus-within {
     outline: 2px solid var(--mat-sys-primary);
