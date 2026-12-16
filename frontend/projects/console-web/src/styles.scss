@@ -29,6 +29,21 @@ html {
   --spare: light-dark(#1a5fb4, #8ab4f8);
 }
 
+// On a dark phone the page itself is black, so an OLED screen leaves its pixels
+// off; M3's dark surface is a near-black that keeps them lit. Only the page's own
+// ground: cards and sheets keep their containers' lighter tones, which is what
+// sets them apart.
+@media (prefers-color-scheme: dark) {
+  html {
+    // no M3 role is true black
+    @include mat.theme-overrides(
+      (
+        surface: #000,
+      )
+    );
+  }
+}
+
 // Universal border-box reset (fleet convention, DL-ANGULAR-BOX-SIZING-RESET):
 // without it `width: 100%` + side padding renders wider than the viewport and
 // the page scrolls sideways on a phone.
