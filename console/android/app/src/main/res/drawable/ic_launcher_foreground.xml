@@ -8,37 +8,46 @@
 
          Solid white, no second tone: this same drawable is the <monochrome> layer
          for themed icons, where a tint would wash a second colour out anyway. The
-         adaptive-icon safe zone is the middle 72 of 108, so nothing strays outside
-         18..90, and the ink is centred on 54. -->
-    <!-- The antenna. -->
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M50,26a4,4 0 1,0 8,0a4,4 0 1,0 -8,0" />
-    <path
-        android:pathData="M54,30 L54,38"
-        android:strokeColor="#FFFFFF"
-        android:strokeWidth="5"
-        android:strokeLineCap="round" />
-    <!-- The head. -->
-    <path
-        android:pathData="M38,38 H70 A10,10 0 0 1 80,48 V72 A10,10 0 0 1 70,82 H38 A10,10 0 0 1 28,72 V48 A10,10 0 0 1 38,38 Z"
-        android:strokeColor="#FFFFFF"
-        android:strokeWidth="7"
-        android:strokeLineJoin="round" />
-    <!-- The ears. -->
-    <path
-        android:pathData="M21,54 L21,66 M87,54 L87,66"
-        android:strokeColor="#FFFFFF"
-        android:strokeWidth="6"
-        android:strokeLineCap="round" />
-    <!-- The eyes. -->
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M38,56a5,5 0 1,0 10,0a5,5 0 1,0 -10,0 M60,56a5,5 0 1,0 10,0a5,5 0 1,0 -10,0" />
-    <!-- The mouth. -->
-    <path
-        android:pathData="M46,70 L62,70"
-        android:strokeColor="#FFFFFF"
-        android:strokeWidth="6"
-        android:strokeLineCap="round" />
+         launcher shows the middle 72 of 108 and may cut it to a circle; what is
+         sure to show is the circle of diameter 66 on 54,54. Drawn first at a size
+         whose farthest ink, an ear or a corner of the head, is 38 from the centre,
+         the group scales it by 0.72 about the centre to 27, inside that circle
+         with room to spare. -->
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="0.72"
+        android:scaleY="0.72">
+        <!-- The antenna. -->
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M50,26a4,4 0 1,0 8,0a4,4 0 1,0 -8,0" />
+        <path
+            android:pathData="M54,30 L54,38"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="5"
+            android:strokeLineCap="round" />
+        <!-- The head. -->
+        <path
+            android:pathData="M38,38 H70 A10,10 0 0 1 80,48 V72 A10,10 0 0 1 70,82 H38 A10,10 0 0 1 28,72 V48 A10,10 0 0 1 38,38 Z"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="7"
+            android:strokeLineJoin="round" />
+        <!-- The ears. -->
+        <path
+            android:pathData="M21,54 L21,66 M87,54 L87,66"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="6"
+            android:strokeLineCap="round" />
+        <!-- The eyes. -->
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M38,56a5,5 0 1,0 10,0a5,5 0 1,0 -10,0 M60,56a5,5 0 1,0 10,0a5,5 0 1,0 -10,0" />
+        <!-- The mouth. -->
+        <path
+            android:pathData="M46,70 L62,70"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="6"
+            android:strokeLineCap="round" />
+    </group>
 </vector>
