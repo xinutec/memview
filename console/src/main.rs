@@ -13,6 +13,7 @@ use clap::{Parser, Subcommand};
 use console::api;
 use console::config::Config;
 use console::roster::Roster;
+use console::serving::{IDLE, closing_idle};
 
 /// The agent console: the service, or with `hook`, Claude Code's hook for
 /// `Bash`.
@@ -235,18 +236,21 @@ async fn run() -> Result<()> {
             if !desk.ip().is_loopback() {
                 bail!("CONSOLE_DESK_ADDR {desk} is not loopback, and it carries no authentication");
             }
-            let listener = tokio::net::TcpListener::bind(desk)
-                .await
-                .with_context(|| format!("binding {desk}"))?;
+            let listener =
+                std::net::TcpListener::bind(desk).with_context(|| format!("binding {desk}"))?;
             tracing::info!(
                 "console on https://{address} — client certificate required — \
                  and on http://{desk} for this machine; \
                  sessions allowed in {where_sessions_run}"
             );
-            let plain = axum::serve(listener, app.clone().into_make_service());
-            let gated = axum_server::bind_rustls(
-                address,
-                axum_server::tls_rustls::RustlsConfig::from_config(Arc::new(tls_config)),
+            let plain = closing_idle(axum_server::from_tcp(listener), IDLE)
+                .serve(app.clone().into_make_service());
+            let gated = closing_idle(
+                axum_server::bind_rustls(
+                    address,
+                    axum_server::tls_rustls::RustlsConfig::from_config(Arc::new(tls_config)),
+                ),
+                IDLE,
             )
             .serve(app.into_make_service());
             // Either socket failing takes the process down.
@@ -256,13 +260,13 @@ async fn run() -> Result<()> {
             }
         }
         None => {
-            let listener = tokio::net::TcpListener::bind(address)
-                .await
+            let listener = std::net::TcpListener::bind(address)
                 .with_context(|| format!("binding {address}"))?;
             tracing::info!(
                 "console on http://{address} — sessions allowed in {where_sessions_run}"
             );
-            axum::serve(listener, app.into_make_service())
+            closing_idle(axum_server::from_tcp(listener), IDLE)
+                .serve(app.into_make_service())
                 .await
                 .context("serving")?;
         }

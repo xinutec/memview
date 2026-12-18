@@ -180,3 +180,85 @@ fn a_bundle_with_no_stamp_is_no_bundle() {
         None
     );
 }
+
+/// A keep-alive connection the client walked away from is closed. The phone
+/// reaches the console through an ssh tunnel, so a phone that drops off the
+/// network leaves the console's end open; without this the console ran out of
+/// file descriptors holding 185 of them.
+#[tokio::test]
+async fn an_idle_connection_is_closed() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let dir = index().parent().expect("its directory").to_path_buf();
+    let app = console::serving::app_files(&dir.display().to_string());
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
+    let at = listener.local_addr().expect("an address");
+    let idle = std::time::Duration::from_millis(300);
+    let server = console::serving::closing_idle(axum_server::from_tcp(listener), idle);
+    tokio::spawn(server.serve(app.into_make_service()));
+
+    let mut conn = tokio::net::TcpStream::connect(at).await.expect("connect");
+    conn.write_all(b"GET / HTTP/1.1\r\nHost: x\r\n\r\n")
+        .await
+        .expect("ask");
+    let mut buf = vec![0; 64 * 1024];
+    let n = conn.read(&mut buf).await.expect("an answer");
+    assert!(buf[..n].starts_with(b"HTTP/1.1 200"));
+    // Then nothing. The server must hang up of its own accord.
+    let closed = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        loop {
+            match conn.read(&mut buf).await {
+                Ok(0) | Err(_) => break,
+                Ok(_) => {}
+            }
+        }
+    })
+    .await;
+    assert!(
+        closed.is_ok(),
+        "an idle connection was still open after 5 s"
+    );
+}
+
+/// The idle limit is for the wait BETWEEN requests: a stream answering one
+/// request (the live events) runs for as long as it has something to say.
+#[tokio::test]
+async fn a_long_answer_outlives_the_idle_limit() {
+    use tokio::io::AsyncReadExt;
+    let app = axum::Router::new().route(
+        "/",
+        axum::routing::get(|| async {
+            // Eight lines 100 ms apart: 800 ms, against a 300 ms limit.
+            let (tx, rx) = tokio::sync::mpsc::channel(1);
+            tokio::spawn(async move {
+                for n in 0..8 {
+                    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                    let _ = tx
+                        .send(Ok::<_, std::convert::Infallible>(format!("{n}\n")))
+                        .await;
+                }
+            });
+            axum::body::Body::from_stream(tokio_stream::wrappers::ReceiverStream::new(rx))
+        }),
+    );
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
+    let at = listener.local_addr().expect("an address");
+    let idle = std::time::Duration::from_millis(300);
+    let server = console::serving::closing_idle(axum_server::from_tcp(listener), idle);
+    tokio::spawn(server.serve(app.into_make_service()));
+
+    let mut conn = tokio::net::TcpStream::connect(at).await.expect("connect");
+    tokio::io::AsyncWriteExt::write_all(&mut conn, b"GET / HTTP/1.1\r\nHost: x\r\n\r\n")
+        .await
+        .expect("ask");
+    let mut got = Vec::new();
+    let mut buf = [0; 4096];
+    while !got.ends_with(b"7\n\r\n0\r\n\r\n") {
+        let n = conn.read(&mut buf).await.expect("read");
+        assert!(
+            n > 0,
+            "closed mid-answer after {:?}",
+            String::from_utf8_lossy(&got)
+        );
+        got.extend_from_slice(&buf[..n]);
+    }
+}

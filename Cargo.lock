@@ -683,6 +683,7 @@ dependencies = [
  "clap",
  "filetime",
  "flate2",
+ "hyper-util",
  "image",
  "libc",
  "parking_lot",

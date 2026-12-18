@@ -90,3 +90,21 @@ pub fn spa(index: &str, path: &str) -> axum::response::Response {
         }
     }
 }
+
+/// How long a connection may sit between requests before it is closed.
+pub const IDLE: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// `server`, closing a connection that sends no request for `idle`. hyper has
+/// this limit by default but enforces it only with a timer, which axum-server
+/// never sets: a phone that left the network held its connection for good.
+pub fn closing_idle<A>(
+    mut server: axum_server::Server<A>,
+    idle: std::time::Duration,
+) -> axum_server::Server<A> {
+    server
+        .http_builder()
+        .http1()
+        .timer(hyper_util::rt::TokioTimer::new())
+        .header_read_timeout(idle);
+    server
+}
