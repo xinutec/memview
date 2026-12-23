@@ -4377,3 +4377,40 @@ fn a_copy_into_a_directory_lands_under_the_files_own_name() {
         assert_eq!(leaves(script, &unlisted), [], "{script}");
     }
 }
+
+/// Apple's Python 3.9 reads a script on its standard input 1,023 bytes at a
+/// time, and refuses a line with a character cut by the end of one. Checked
+/// against `/usr/bin/python3`: a three-byte character fails starting 2 or 1
+/// bytes before each multiple, up to the sixteenth, and 3 before it or on it
+/// does not. The program then never runs.
+#[test]
+fn a_script_python_cannot_read_from_its_input_is_not_followed() {
+    let program = |before: usize| {
+        let comment = format!("#{}\u{2500}", "a".repeat(before - 1));
+        format!("{comment}\nopen('a.txt', 'w').write('x')\n")
+    };
+    let heredoc = |before: usize| format!("python3 - <<'EOF'\n{}EOF\n", program(before));
+    let whole = [written("/repo/a.txt", "x")];
+    for before in [100, 1020, 1023, 2043, 2046] {
+        assert_eq!(
+            run(&heredoc(before), &nothing_known()).written,
+            whole,
+            "{before}"
+        );
+    }
+    for before in [1021, 1022, 2044, 2045] {
+        let left = run(&heredoc(before), &nothing_known());
+        assert_eq!(left.written, [], "{before}");
+        assert_eq!(
+            left.unfollowed[0].why,
+            Why::Python("a wide character cut on its input".to_string()),
+            "{before}"
+        );
+    }
+    // The whole of an argument, or of a file, is read at once.
+    let argument = format!("python3 -c \"{}\"", program(1021));
+    assert_eq!(run(&argument, &nothing_known()).written, whole);
+    let file = program(1021);
+    let files = known(&[("/repo/s.py", Some(&file))]);
+    assert_eq!(run("python3 s.py", &files).written, whole);
+}

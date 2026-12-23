@@ -47,6 +47,25 @@ fn a_memory_several_hops_from_the_index_is_reachable() {
 }
 
 #[test]
+fn a_link_to_a_memory_that_does_not_exist_is_an_error() {
+    // The user: "I'd say a dangling memory should not be allowed. Let's make it
+    // always wrong."
+    let dir = tempfile::tempdir().expect("tempdir");
+    let found = corpus(
+        dir.path(),
+        "# Memory index\n- [hub](project_hub.md)\n",
+        &[
+            ("project_hub", "see [[project_leaf]]"),
+            (
+                "project_leaf",
+                "back to [[project_hub]], and [[project_unwritten]]",
+            ),
+        ],
+    );
+    assert_eq!(findings(&found, "dangling-link"), ["project_leaf"]);
+}
+
+#[test]
 fn a_memory_nothing_links_is_an_error() {
     // The failure the rule is actually for: a memory that exists and that no
     // reader can arrive at.

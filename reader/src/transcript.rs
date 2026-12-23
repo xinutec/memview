@@ -155,7 +155,7 @@ pub const CONVERSATION_TYPES: [&str; 4] = ["assistant", "user", "attachment", "s
 ///
 /// When the harness adds a type, `transcript-lint` fails every session until it is
 /// named here.
-pub const METADATA_TYPES: [&str; 19] = [
+pub const METADATA_TYPES: [&str; 24] = [
     "last-prompt",
     "permission-mode",
     "bridge-session",
@@ -175,6 +175,11 @@ pub const METADATA_TYPES: [&str; 19] = [
     "api-request",
     "api-request-blob",
     "api-request-shape",
+    "api-request-route",
+    "call-started",
+    "data-flow-records",
+    "data-flow-incomplete",
+    "derived-from",
 ];
 
 /// Present on EVERY conversation line, whatever its type — 942,556 of 942,556.

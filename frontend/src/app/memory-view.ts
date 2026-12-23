@@ -30,9 +30,8 @@ export class MemoryView {
   readonly loading = signal(true);
   /**
    * The page did not load. Only a 404 means the memory is not there, and
-   * the difference is load-bearing here: `missing` renders "hasn't been written
-   * yet — a dangling link marks something worth writing", which on a 500 is an
-   * invitation to write a memory that already exists.
+   * the difference is load-bearing here: `missing` renders "there is no memory of
+   * this name", which on a 500 is a false claim about one that exists.
    */
   readonly failed = signal(false);
 

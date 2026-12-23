@@ -218,8 +218,7 @@ impl Corpus {
             .collect()
     }
 
-    /// `[[targets]]` referenced by this doc, split into existing and dangling; a
-    /// dangling wikilink marks something worth writing.
+    /// `[[targets]]` referenced by this doc, split into existing and dangling.
     pub fn outlinks(&self, doc: &MemoryDoc) -> (Vec<MemoryMeta>, Vec<String>) {
         let mut existing = Vec::new();
         let mut dangling = Vec::new();

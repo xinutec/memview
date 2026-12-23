@@ -189,11 +189,11 @@ const RULES: &[(&str, Severity, &str)] = &[
         "MEMORY.md is past the injection ceiling — the bottom is silently truncated and no session can tell",
     ),
     (
+        // An error at the user's word, though Claude Code's own memory instructions
+        // allow such a link as a marker for later.
         "dangling-link",
-        // Never promoted: a link to a memory that does not exist yet marks something
-        // worth writing later.
-        Severity::Warning,
-        "links a memory that was never written — an intent marker, so this is a backlog and never an error",
+        Severity::Error,
+        "links a memory that does not exist — write that memory now, or name it as plain text",
     ),
     (
         // Match the shape, not the literal bytes: `**Why (the nixos-repo caution):**` is

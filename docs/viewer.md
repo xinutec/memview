@@ -114,8 +114,8 @@ down, and is promoted to error in a one-word edit at zero. Read the count off
 
 - **Reachability, not indexing** — every memory must be walkable from `MEMORY.md`
   through links, at any depth, but need not be listed in it.
-- **`dangling-link` is never promoted.** The memory instructions call a link to
-  an unwritten memory a marker for later, so it is a backlog counter.
+- **`dangling-link` is an error.** Claude Code's memory instructions allow a link
+  to an unwritten memory as a marker for later; the user does not.
 - **The world check** (`dead-repo-path`, `unresolvable-code-root`) is the one
   family asking whether the graph is *true* rather than well-formed: it resolves
   every `~/Code/<repo>` against the real checkout root. The exemption is naming

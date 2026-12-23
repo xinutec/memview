@@ -794,22 +794,22 @@ test('search — a failed search says so rather than "No matches." @ phone width
   await expectCleanLayout(page, testInfo);
 });
 
-test('memory — a failed load is not "hasn\'t been written yet" @ phone width', async ({
+test('memory — a failed load is not "there is no memory" @ phone width', async ({
   page,
 }, testInfo) => {
   await mockApi(page);
   await page.route('**/api/memory/**', (r) => r.fulfill({ status: 500, body: 'boom' }));
   await page.goto('/m/project_health_verified_core_lean');
   await page.getByText("didn't load", { exact: false }).waitFor();
-  await expect(page.getByText('marks something worth writing')).toHaveCount(0);
+  await expect(page.getByText('There is no memory of this name')).toHaveCount(0);
   await expectCleanLayout(page, testInfo);
 });
 
-test('memory — a 404 still reads as not yet written @ phone width', async ({ page }, testInfo) => {
+test('memory — a 404 says there is no such memory @ phone width', async ({ page }, testInfo) => {
   await mockApi(page);
   await page.route('**/api/memory/**', (r) => r.fulfill({ status: 404, body: 'no such memory' }));
   await page.goto('/m/project_never_written');
-  await page.getByText('marks something worth writing', { exact: false }).waitFor();
+  await page.getByText('There is no memory of this name', { exact: false }).waitFor();
   await expectCleanLayout(page, testInfo);
 });
 

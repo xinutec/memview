@@ -40,7 +40,7 @@
           </li>
         }
         @for (d of p.dangling; track d) {
-          <li class="dangling">{{ d }} <span class="desc">not written yet</span></li>
+          <li class="dangling">{{ d }} <span class="desc">no such memory</span></li>
         }
       </ul>
     </section>
@@ -62,9 +62,8 @@
     </section>
   }
 } @else if (failed()) {
-  <!-- Deliberately NOT the "hasn't been written yet" copy below: that sentence
-       invites writing the memory, and doing so because the server was down is
-       how a duplicate gets created. -->
+  <!-- Deliberately NOT the "there is no memory of this name" copy below: a
+       server that is down says nothing about whether the memory exists. -->
   <div class="missing">
     <h1>{{ name() }}</h1>
     <p>This memory didn't load — the server didn't answer. Whether it exists is unknown.</p>
@@ -73,7 +72,7 @@
 } @else if (missing()) {
   <div class="missing">
     <h1>{{ name() }}</h1>
-    <p>This memory hasn't been written yet — a dangling link marks something worth writing.</p>
+    <p>There is no memory of this name. The link that led here is broken.</p>
     <a routerLink="/">Back to the index</a>
   </div>
 }

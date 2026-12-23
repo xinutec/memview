@@ -51,7 +51,7 @@ export interface MemoryPage extends MemoryMeta {
   html: string;
   backlinks: MemoryMeta[];
   outlinks: MemoryMeta[];
-  /** Wikilink targets not written yet. */
+  /** Wikilink targets with no memory behind them. */
   dangling: string[];
   /** Absent when the memory names no session. */
   origin?: Origin;

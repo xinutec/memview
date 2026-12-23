@@ -473,9 +473,9 @@ export class GraphView {
         name: n.name,
         direction: n.direction,
         relation: n.relation,
-        // A link can name a memory that was never written — the API reports
+        // A link can name a memory that does not exist — the API reports
         // those so the gap is visible rather than quietly dropped.
-        description: node?.description ?? 'not written yet',
+        description: node?.description ?? 'no such memory',
         colour: node ? this.colourFor(node) : UNSECTIONED_COLOUR,
         visited: walked.has(n.name),
       };
@@ -501,7 +501,7 @@ export class GraphView {
         name: c.name,
         sessions: c.sessions,
         linked: c.linked,
-        description: node?.description ?? 'not written yet',
+        description: node?.description ?? 'no such memory',
         colour: node ? this.colourFor(node) : UNSECTIONED_COLOUR,
         visited: walked.has(c.name),
       };

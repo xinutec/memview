@@ -1466,8 +1466,15 @@ impl<'a> Run<'a> {
             self.tee(&argv, redirects);
         } else if let Some(embedded) = python_of(command) {
             self.python_argv = python_argv(&argv);
+            let on_input = !matches!(embedded.site, Site::Argument(_));
             let program = self.program(embedded);
-            self.python(program, None);
+            let unread = match &program {
+                Program::Text { source, .. } if on_input && cut_on_input(source) => {
+                    Some(Why::Python("a wide character cut on its input".to_string()))
+                }
+                _ => None,
+            };
+            self.python(program, unread);
             self.python_argv = None;
         } else if let Some((source, script_argv)) = self.python_file(&argv) {
             // A program in a file is the same language as one in a heredoc: run
@@ -3790,4 +3797,16 @@ fn quiet(name: Option<&str>, argv: &[Option<String>]) -> bool {
 fn glob_root(path: &str) -> Option<&str> {
     let at = path.find(['*', '?', '['])?;
     Some(path[..at].rfind('/').map_or("", |slash| &path[..slash]))
+}
+
+/// Whether Apple's Python 3.9 refuses this script on its standard input: it
+/// reads a line 1,023 bytes at a time, and a character cut by the end of one is
+/// "Non-UTF-8 code". A newer Python reads it, but which one runs is not in the text.
+fn cut_on_input(source: &str) -> bool {
+    const PIECE: usize = 1023;
+    source.lines().any(|line| {
+        (PIECE..line.len())
+            .step_by(PIECE)
+            .any(|end| !line.is_char_boundary(end))
+    })
 }
