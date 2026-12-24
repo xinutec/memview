@@ -1143,6 +1143,20 @@ fn a_conversation_that_never_compacted_is_seeded_from_the_start() {
 }
 
 #[test]
+fn one_line_longer_than_is_read_at_a_time_does_not_end_the_search() {
+    use std::io::Write;
+
+    let root = scratch("one-long-line");
+    spoken(&root, "buried", &[1, 1, 1, 1], Some(0));
+    let path = transcript_of(&root, "buried").expect("transcript");
+    let file = std::fs::OpenOptions::new().append(true).open(&path);
+    let long = "x".repeat(9 * 1024 * 1024);
+    let line = format!(r#"{{"type":"file-history-snapshot","snapshot":"{long}"}}"#);
+    writeln!(file.expect("transcript"), "{line}").expect("a long line");
+    assert!(console::past::seed_from(&path) > 0);
+}
+
+#[test]
 fn the_search_for_the_boundary_widens_past_its_first_window() {
     // The window is a guess, and this is the case where the guess is
     // wrong. With more bulk after the compaction than the first read covers,

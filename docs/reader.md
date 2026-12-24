@@ -2,7 +2,7 @@
 
 What the agents did, read out of the text they wrote, without running any of it.
 
-The corpus memview serves is what sessions *wrote down*. The reader mines what
+The corpus memview serves is what sessions _wrote down_. The reader mines what
 they **did**, from transcripts under `~/.claude/projects`.
 
 Target: say what a command named and what it changed — which constant a name was
@@ -26,10 +26,10 @@ rest of the chain consumes, and `project::read` is the entry point every artefac
 is built from.
 
 `shell.rs` and its pest grammar are still here, and are not dead: they are the
-*second* answer that makes a disagreement mean something. `--bin projection` asks
+_second_ answer that makes a disagreement mean something. `--bin projection` asks
 both readers the same question over one corpus — **96.3% of 145,219 distinct
 commands read identically**, and the 3.7% that do not are ranked. That comparison
-is what found six defects nothing else could see; see *Two readers*, below.
+is what found six defects nothing else could see; see _Two readers_, below.
 
 ## Three questions, three layers
 
@@ -38,16 +38,16 @@ name outside it, and each with a judge that is not its own code. They are
 easy to run together, and the names used for them below are not
 interchangeable.
 
-| | question | answers in | refuses by | judged by |
-| --- | --- | --- | --- | --- |
-| syntax — [execution-model.md](execution-model.md) | what is this text | a tree | construct | the round-trip law; bash's own printer; `bash -n` |
-| reading — this document | what did it touch, read from history | a named path; a described set `S ⊆ L`; a counted remainder | reason (`Why`) | the PATH-shim oracle on fixtures; the second reader |
-| evaluator — [evaluator.md](evaluator.md) | what will the files hold | a file's exact text, or a finite set of texts, or its absence | construct (`Unfollowed`) | the file after the call, on every live call |
-| concepts — [concept-model.md](concept-model.md) | what was it for | a typed, invertible concept with holes | reason (`Why`) | `lift ∘ lower = id`; the effect reading; the author's description |
+|                                                   | question                             | answers in                                                    | refuses by               | judged by                                                         |
+| ------------------------------------------------- | ------------------------------------ | ------------------------------------------------------------- | ------------------------ | ----------------------------------------------------------------- |
+| syntax — [execution-model.md](execution-model.md) | what is this text                    | a tree                                                        | construct                | the round-trip law; bash's own printer; `bash -n`                 |
+| reading — this document                           | what did it touch, read from history | a named path; a described set `S ⊆ L`; a counted remainder    | reason (`Why`)           | the PATH-shim oracle on fixtures; the second reader               |
+| evaluator — [evaluator.md](evaluator.md)          | what will the files hold             | a file's exact text, or a finite set of texts, or its absence | construct (`Unfollowed`) | the file after the call, on every live call                       |
+| concepts — [concept-model.md](concept-model.md)   | what was it for                      | a typed, invertible concept with holes                        | reason (`Why`)           | `lift ∘ lower = id`; the effect reading; the author's description |
 
 The reading is an abstract interpretation in one sense only: it evaluates as far
-as the text determines and stops, and *Why this is not sound abstract
-interpretation* below says what it refuses to do. The evaluator is concrete:
+as the text determines and stops, and _Why this is not sound abstract
+interpretation_ below says what it refuses to do. The evaluator is concrete:
 given the file, it computes the file. The two share the tree, the operation
 tables and the subjects; they do not share a domain.
 
@@ -55,29 +55,31 @@ tables and the subjects; they do not share a domain.
 
 Each stage's authoritative explanation is its module doc-comment.
 
-| module | question |
-| --- | --- |
-| `reader/src/syntax/` + `project.rs` | which commands does this script run? |
-| `reader/src/syntax/python/` | the tree for the Python inside it ([execution-model.md](execution-model.md#the-python-tree)) |
-| `reader/src/shell.rs` + `shell.pest` | the same question, second answer — the check on the first |
-| `reader/src/shell_ops.rs` | what does one command do, to which paths? |
-| `reader/src/python.rs` + `python.pest` | same, for inline Python |
-| `reader/src/javascript.rs` + `javascript.pest` | same, for inline JavaScript |
-| `reader/src/sql.rs` + `sql.pest` | same, for inline SQL — but in TABLES, not files |
-| `reader/src/program.rs` | the types both carried readers answer in |
-| `reader/src/shell_files.rs` | resolved against a cwd, which files? |
-| `reader/src/predict/` | what will the files it writes hold afterwards? ([evaluator.md](evaluator.md)); `--bin predict-report` ranks what it does not follow yet |
-| `reader/src/reading.rs` | the whole corpus surveyed, as a value the report and both apps draw |
-| `reader/src/activity.rs` | what kind of work — test, build, edit, deploy? |
-| `reader/src/concept.rs` | what was it FOR — and back to a command again ([concept-model.md](concept-model.md)) |
-| `reader/src/episode.rs` | which sequences of acts recur across an instruction's calls ([concept-model.md](concept-model.md#the-instruments), instrument 5) |
-| `reader/src/doing.rs` | timeline: agent · minute · repo · kind · count · verdict |
-| `src/commits.rs` | what the repositories recorded, renames followed |
-| `src/agents.rs` | who works where — the roster behind `/agents` |
-| `src/couse.rs` | which memories are used together in one turn |
+| module                                         | question                                                                                                                                                           |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `reader/src/syntax/` + `project.rs`            | which commands does this script run?                                                                                                                               |
+| `reader/src/syntax/python/`                    | the tree for the Python inside it ([execution-model.md](execution-model.md#the-python-tree))                                                                       |
+| `reader/src/shell.rs` + `shell.pest`           | the same question, second answer — the check on the first                                                                                                          |
+| `reader/src/shell_ops.rs`                      | what does one command do, to which paths?                                                                                                                          |
+| `reader/src/python.rs` + `python.pest`         | same, for inline Python                                                                                                                                            |
+| `reader/src/javascript.rs` + `javascript.pest` | same, for inline JavaScript                                                                                                                                        |
+| `reader/src/sql.rs` + `sql.pest`               | same, for inline SQL — but in TABLES, not files                                                                                                                    |
+| `reader/src/program.rs`                        | the types both carried readers answer in                                                                                                                           |
+| `reader/src/shell_files.rs`                    | resolved against a cwd, which files?                                                                                                                               |
+| `reader/src/predict/`                          | what will the files it writes hold afterwards? ([evaluator.md](evaluator.md)); `--bin predict-report` ranks what it does not follow yet                            |
+| `reader/src/reading.rs`                        | the whole corpus surveyed, as a value the report and both apps draw                                                                                                |
+| `reader/src/activity.rs`                       | what kind of work — test, build, edit, deploy?                                                                                                                     |
+| `reader/src/checks.rs`                         | which checks a call runs, and what its output, its status or its silence says of each ([what the phone draws of it](agent-console.md#what-was-done-for-a-message)) |
+| `reader/src/outside.rs`                        | what a step did that no file here shows                                                                                                                            |
+| `reader/src/concept.rs`                        | what was it FOR — and back to a command again ([concept-model.md](concept-model.md))                                                                               |
+| `reader/src/episode.rs`                        | which sequences of acts recur across an instruction's calls ([concept-model.md](concept-model.md#the-instruments), instrument 5)                                   |
+| `reader/src/doing.rs`                          | timeline: agent · minute · repo · kind · count · verdict                                                                                                           |
+| `src/commits.rs`                               | what the repositories recorded, renames followed                                                                                                                   |
+| `src/agents.rs`                                | who works where — the roster behind `/agents`                                                                                                                      |
+| `src/couse.rs`                                 | which memories are used together in one turn                                                                                                                       |
 
-**The crate split is a boundary, not tidying.** *What does this text mean* lives
-in `reader/`; *whose work was it* stays in the viewer. That lets the console —
+**The crate split is a boundary, not tidying.** _What does this text mean_ lives
+in `reader/`; _whose work was it_ stays in the viewer. That lets the console —
 which spawns processes on the root-of-truth Mac — read a command without linking
 a viewer carrying routes, auth and configuration. `reader/src/lib.rs` has the
 reasoning.
@@ -101,7 +103,7 @@ shell_files.rs  cwd is …/health, so the relative path resolves; in_place makes
 activity.rs     an edit.
 ```
 
-Stops are deliberate. An unresolvable `cd` makes the cwd *unknown*, not stale, so
+Stops are deliberate. An unresolvable `cd` makes the cwd _unknown_, not stale, so
 the relative path names nothing rather than the wrong thing. Under `ssh`,
 everything belongs to that machine and never reaches the local index.
 
@@ -118,9 +120,9 @@ toward undercounting.
 - A word needs a `/`, a `~` or an extension to be a path. Costs real reads
   (`rg foo src` loses `src`); keeps flag values from becoming filenames.
 - A remote path belongs to the remote machine.
-- Both arms of an `if`, every arm of a `case`: *sometimes* reached. At most one
+- Both arms of an `if`, every arm of a `case`: _sometimes_ reached. At most one
   ran.
-- A function definition's body: *sometimes* reached. Defining it runs none of it.
+- A function definition's body: _sometimes_ reached. Defining it runs none of it.
 
 **An undetermined subject is counted, not dropped.** Otherwise a command using a
 file nobody can name is indistinguishable from one using none.
@@ -132,7 +134,7 @@ answered against is gone — but
 ⟦*.log⟧  =  some S  ⊆  L(*.log) ∩ Files(dir, t)
 ```
 
-is an unknown finite subset of a *known* language, which `$(git rev-parse HEAD)`
+is an unknown finite subset of a _known_ language, which `$(git rev-parse HEAD)`
 is not. Still counted as not named, since a subset of a pattern is not a file.
 What it buys is falsifiability: the oracle runs the loop for real and asserts
 every path bash touched matches the pattern (`S ⊆ L`), needing no old filesystem.
@@ -170,12 +172,13 @@ itself, so even a glob loop runs its body once. The rule is bash's.
    coverage — were re-taken on 2026-08-24. The dated before/after tables were
    deliberately NOT: an ablation is a record of what was run, and its two halves
    are only comparable to each other.
+
 2. Change the table or the grammar.
-3. Re-run the report. The number that matters is the one that *moved*; the
+3. Re-run the report. The number that matters is the one that _moved_; the
    failure list is the next thing to build.
 4. **Ablate.** Undo the change; the new test must fail.
 
-⚠ **Read counts, not rates.** The denominator is commands *run*, not written, so
+⚠ **Read counts, not rates.** The denominator is commands _run_, not written, so
 it moves whenever loop unrolling does and figures either side are not comparable.
 It moves counter-intuitively: unrolling `$(seq N M)` adds commands and file uses
 but opens loops holding commands the verb table lacks, so more is understood
@@ -223,7 +226,7 @@ figures either side of a night are not comparable — when a figure has to hold
 across a change, copy the corpus somewhere for the duration and pass the copy.
 
 ⚠ Reports need `-p reader`; a plain `--bin` from the workspace root fails with
-*no bin target in default-run packages*.
+_no bin target in default-run packages_.
 
 ```sh
 cargo run --release -p reader --bin shell-report     -- <corpus>  # grammar
@@ -278,8 +281,8 @@ reports the `cat`'s exit code.
 ## Two readers
 
 **The chain reads through the tree; the pest grammar is kept as a second answer.**
-`shell.rs` and `syntax/` answer the same first question — *which commands does
-this script run* — from grammars that share no code, so each is an oracle for the
+`shell.rs` and `syntax/` answer the same first question — _which commands does
+this script run_ — from grammars that share no code, so each is an oracle for the
 other. `project.rs` puts the tree into `Simple`, the flat reader's own shape, and
 `--bin projection` diffs them command by command over one corpus.
 
@@ -307,7 +310,7 @@ can belong to either side:
   word to it. That gap is not fixable there — having the loop is what the tree is
   for.
 
-⚠ **`project` is what a script *says*; `run_out` is what it *did*.** One command
+⚠ **`project` is what a script _says_; `run_out` is what it _did_.** One command
 per command written, against loops the text determines run out into their
 iterations with a zero-times body demoted. The evaluation is the whole of the
 difference. **Do not move the zero-times rule into `project`**: it is a statement
@@ -385,7 +388,7 @@ Ask the interpreter that ran the corpus.
 
 **And is there Python we never noticed was Python?** That one a coverage figure
 cannot answer, because its denominator is what we found — a call the verb table
-does not recognise is *absent* rather than wrong. `--example python-calls` asks
+does not recognise is _absent_ rather than wrong. `--example python-calls` asks
 it from outside the table, by the shape of the argv: **17,453 commands name an
 interpreter and none is missed.** It found one gap, `python3.12`, which matched
 neither literal spelling the table carried.
@@ -417,12 +420,12 @@ a rate rising because operations stopped being counted, which is the trap this
 reader is judged on. So the qualification is one attribute deep and applies only
 when `callable` already answers for the pair.
 
-| | before | after |
-| --- | ---: | ---: |
-| file operations | 26,536 | **26,536** |
-| named a file | 20,304 (76.5%) | **20,567 (77.5%)** |
-| named none | 3,351 | **3,088** |
-| one of a known set | 2,881 | **2,881** |
+|                    |         before |              after |
+| ------------------ | -------------: | -----------------: |
+| file operations    |         26,536 |         **26,536** |
+| named a file       | 20,304 (76.5%) | **20,567 (77.5%)** |
+| named none         |          3,351 |          **3,088** |
+| one of a known set |          2,881 |          **2,881** |
 
 **The denominator did not move and `bounded` did not move**, so the rise is
 263 subjects newly named and nothing else — the check that says which half of
@@ -488,7 +491,7 @@ names at all**, which is what it was built to do.
 Found because the +6 did not match the prediction and was chased rather than
 accepted. ⚠ **Two comparison runs said the readers agreed and both were
 wrong**: a worktree at the old commit shares one cargo target directory with the
-checkout, so `cargo build` reported *Finished in 0.10s* and left the new binary
+checkout, so `cargo build` reported _Finished in 0.10s_ and left the new binary
 in place. The reliable instrument was two binaries copied aside and checked
 against a fixture that exercises the change.
 
@@ -556,7 +559,7 @@ leaf. So `shape` renders the literal text as a glob and `record` files it as
     named a file       22,154 → 22,154
 
 Conserved to the unit, and the middle column is the point: no operation gained a
-path, 191 gained a *language*. `open` accounts for 141 of them, `glob.glob` 20,
+path, 191 gained a _language_. `open` accounts for 141 of them, `glob.glob` 20,
 `Image.open` 16.
 
 ⚠ **Most f-strings are not paths, and this is the rule's whole risk.** 94.3% of
@@ -567,7 +570,7 @@ nothing but separators, and anything with neither a literal directory nor a
 literal extension.
 
 ⚠ **Sizing it against every f-string would have priced the rule at 2.6%.** The
-population is f-strings *in a file operation's path argument*, where the
+population is f-strings _in a file operation's path argument_, where the
 distribution inverts: 44.3% carry a literal directory, 33.9% a certain filename.
 `--example fstring-shapes` is the instrument, and it deliberately does not call
 `path_shaped` — an instrument that asks the implementation's own question cannot
@@ -663,8 +666,8 @@ genuinely broken.
 ## The SQL inside it
 
 The fourth language, added 2026-08-23, and **the first that names something
-other than a file**. `python.rs` and `javascript.rs` answer *which paths did this
-touch*; this answers *which tables did it read, and which did it change*.
+other than a file**. `python.rs` and `javascript.rs` answer _which paths did this
+touch_; this answers _which tables did it read, and which did it change_.
 
 ⚠ **It contributes nothing to any file count, and that is a measurement.** Over
 5,727 corpus commands carrying a SQL client there is no `INTO OUTFILE`, no
@@ -710,9 +713,9 @@ then an explicit `WHITESPACE+` that had nothing left to match, then a
 rule whose meaning depends on adjacency has to be atomic.**
 
 ⚠ **Nine tests failed and four passed, and the four were the tell.** All four
-were negative assertions — *a function is not a table*, *a stream is not a file*
+were negative assertions — _a function is not a table_, _a stream is not a file_
 — which a reader recognising nothing satisfies perfectly. Had the suite held
-only the guards against fabricated subjects, which is what the module is *for*,
+only the guards against fabricated subjects, which is what the module is _for_,
 it would have been entirely green over a reader that did nothing.
 
 ## The loop between them
@@ -725,7 +728,7 @@ system, and `shell_files::carried` follows it at the shell's own directory, so
 `bash -c 'python3 -c "os.system(…)"'` reads all the way down and what comes back
 may be another Python or JavaScript program in turn.
 
-Which of the two a call hands over is decided the way *What a payload is* says —
+Which of the two a call hands over is decided the way _What a payload is_ says —
 by the call, never by the shape of the argument. One case only this side has:
 **`subprocess.run("ls -la")` without `shell=True` is neither script nor argv.**
 Python looks for a program of that whole name and fails, so reading it as a
@@ -756,7 +759,7 @@ the one shape here where the output is positional and the inputs are not, and
 **the path guard is what makes "the last operand" safe**: `-f null -` ends in a
 dash, a probe ends in a number left over from an undeclared flag, and neither is
 a path, so neither becomes a write. An archive's members are the mirror image —
-`unzip x.zip 'FS/data/**' -d out` names something *inside* the zip, which passes
+`unzip x.zip 'FS/data/**' -d out` names something _inside_ the zip, which passes
 every path test ever written and is not a file on this machine.
 
 ⚠ **Checked one at a time, and `screen` is why.** It sits in the same part of
@@ -774,7 +777,7 @@ projection until now.
 
 `md5` (323 calls), `openssl` and `wg` closed the same pass: the first two read
 what they are given, and `openssl x509 -noout -enddate` reads
-from a *pipe*, where the guard is what stops `x509` becoming a filename. `wg` is
+from a _pipe_, where the guard is what stops `x509` becoming a filename. `wg` is
 an interface in all 371 of its calls — ⚠ `wg setconf <file>` would read one and
 does not appear, which is where this would go wrong quietly. **Understood stood
 at 99.2%, and the unread list topped out at 1,215.**
@@ -783,7 +786,7 @@ at 99.2%, and the unread list topped out at 1,215.**
 
 That pass stopped where the corpus stopped: what was left was a container runtime
 and four of this fleet's own binaries, and the ticket recorded that their file
-behaviour lives *in their sources* rather than in how they are called. **That
+behaviour lives _in their sources_ rather than in how they are called. **That
 turned out to be false for three of the four, and the fourth is not a binary.**
 
 `--example unread-shapes` was written to settle it — the population comes from
@@ -793,12 +796,12 @@ reader by 2x in BOTH directions**: it counted the name inside grep patterns and
 inside pasted Rust, and missed calls inside `bash -c` payloads. A worklist read
 off the wrong instrument sends the work to the wrong place.
 
-| | calls | what settled it |
-| --- | ---: | --- |
-| `ss` | 294 | 20 spellings, all flags over a socket table. `Verb::NoFiles`, beside `wg`. |
-| `mysqladmin` | 284 | 5 spellings, all `ping`. `mariadb-admin` under its old name. |
-| `verified_cli` | 336 | its **source**: every arg is a subcommand, data via stdin |
-| `replay` | 1,076 | its **source**, which CORRECTED the call shapes |
+|                | calls | what settled it                                                            |
+| -------------- | ----: | -------------------------------------------------------------------------- |
+| `ss`           |   294 | 20 spellings, all flags over a socket table. `Verb::NoFiles`, beside `wg`. |
+| `mysqladmin`   |   284 | 5 spellings, all `ping`. `mariadb-admin` under its old name.               |
+| `verified_cli` |   336 | its **source**: every arg is a subcommand, data via stdin                  |
+| `replay`       | 1,076 | its **source**, which CORRECTED the call shapes                            |
 
 ⚠ **`replay` is the case for reading a source, and the case against reading only
 calls.** `replay --words <dir>` reads as a valued flag; it is not one.
@@ -817,7 +820,7 @@ zero reads, which is the shape of a tool the table half-knew.
 
 **Two were declined, with the measurement.** `k3s` (1,215) carries
 `crictl exec "$C"`, whose target is a variable — an entry would move calls from
-*unread* to *read nothing*, which is not progress. `lares` (378) was a Mac-side
+_unread_ to _read nothing_, which is not progress. `lares` (378) was a Mac-side
 Rust CLI **deleted** in its own repo (`~/Archive/lares`, commit `4a7968d`, "delete
 Mac-side rust/python/web"); the calls are real history, but the evidence is now
 git archaeology on a tool that no longer exists.
@@ -923,7 +926,7 @@ The second cause is the same rule seen from the other end. In
 
     du -ch $(sed 's/^/.\//' $S/list.txt | tr '\n' '\0' | xargs -0 echo)
 
-the substitution's *text* is not its output, and nothing here can evaluate it —
+the substitution's _text_ is not its output, and nothing here can evaluate it —
 so cutting it up produced `list.txt)`, closing paren and all.
 
 [`shell_ops::expand_marking`] now returns the byte ranges it substituted into,
@@ -952,12 +955,12 @@ anybody writes could ever match it: it is a different program in every script
 that sets it. The same argument as #1124's local functions, and the same answer
 — a third outcome, in `commands()` and not in `handled`.
 
-| | before | after |
-| --- | ---: | ---: |
-| simple commands | 1,362,930 | **1,362,930** |
-| understood | 99.3% | **99.3%** |
-| not in the table | 8,457 | **8,150** |
-| named by a variable | — | **307** (47 names) |
+|                     |    before |              after |
+| ------------------- | --------: | -----------------: |
+| simple commands     | 1,362,930 |      **1,362,930** |
+| understood          |     99.3% |          **99.3%** |
+| not in the table    |     8,457 |          **8,150** |
+| named by a variable |         — | **307** (47 names) |
 
 **307 out, 307 in, the total unmoved and the rate unmoved.** That equality is the
 check, and it failed the first time: the worklist fell by 307 while the new field
@@ -994,7 +997,7 @@ why the fix went to one and not the other.
 
 ### A call is not a gap when the script declares the function (memview#1124)
 
-`probe` was not the case, it was the *symptom*. Measured the same day by
+`probe` was not the case, it was the _symptom_. Measured the same day by
 `--example defined-here`, then again by the reader itself: **2,475 calls across
 77 names**, which was the largest single category on the worklist — bigger than
 `k3s`. Every one of them work nobody could do: `r`, `p`, `A`, `maxid`, `render`
@@ -1012,11 +1015,11 @@ same word, same argv — it is not decidable.
 `handled` (the reader did not follow the call, and what it passes as arguments
 goes unread). Both neighbours would have been a claim.
 
-| | before | after |
-| --- | ---: | ---: |
-| not in the table | 20,073 | **15,608** |
-| a local function | — | **2,475** (77 names) |
-| understood | 99.3% | **99.3%** |
+|                  | before |                after |
+| ---------------- | -----: | -------------------: |
+| not in the table | 20,073 |           **15,608** |
+| a local function |      — | **2,475** (77 names) |
+| understood       |  99.3% |            **99.3%** |
 
 ⚠ **The rate is unchanged, and that is the check.** `local` is in the
 denominator of `understood()` and not in the numerator, so moving 2,475 calls out
@@ -1039,7 +1042,7 @@ survived the corpus being halved under it, which is what a ratio is for.
 
 ⚠ **Still unread, and named rather than hidden: what the CALL passes.**
 `render "$src" out.svg` binds `$1` and `$2` in the body, and the body's file uses
-are recorded at the *declaration* under `Reached::Sometimes` — with the arguments
+are recorded at the _declaration_ under `Reached::Sometimes` — with the arguments
 unbound. Reading them needs argument binding, which is why this pass stops at
 making the number true.
 
@@ -1067,8 +1070,8 @@ behaviour is in their sources rather than in how they are called.
 ⚠ **A wrong reading costs more than a missing one, and `perl -pi -e` was both.**
 It was read as an interpreter running a script, and it is a rewriter changing a
 file. Both halves were wrong at once: the direction (a read recorded against a
-file being written) and the kind (a script *run*, where the operand is a source
-file being *edited*). It is the corpus's fourth
+file being written) and the kind (a script _run_, where the operand is a source
+file being _edited_). It is the corpus's fourth
 commonest command shape — `-0pi -e` 2,114 calls, `-pi -e` 1,028, `-i -pe` 38 —
 and correcting it moved **4,044 uses from read to write**, "run a script" 53,621
 → 49,663 and "transform (in place)" 1,729 → 5,473.
@@ -1099,15 +1102,15 @@ word is a package name.
 ⚠ **The extraction exists because a SECOND consumer is where a duplicated
 calculation stops being free.** The survey was thirty mutable locals inside the
 report's `main`, which is fine while nothing else asks — and the moment the API
-asks, the alternative is two answers to *how much is understood* that drift
+asks, the alternative is two answers to _how much is understood_ that drift
 apart with nothing to say so. The refactor was checked by diffing the report's
 output before and against after: **byte-identical across all 209 lines.**
 
-| view | where | shows |
-| --- | --- | --- |
-| the report | `--bin shell-files` | everything, ranked, for somebody reading a terminal |
-| `/reader` | the viewer | coverage, the verb histogram, files, databases, the fleet, the work queue |
-| `/reader` | the console, behind the burger menu | the headline pair and every shape, on its own screen |
+| view       | where                               | shows                                                                     |
+| ---------- | ----------------------------------- | ------------------------------------------------------------------------- |
+| the report | `--bin shell-files`                 | everything, ranked, for somebody reading a terminal                       |
+| `/reader`  | the viewer                          | coverage, the verb histogram, files, databases, the fleet, the work queue |
+| `/reader`  | the console, behind the burger menu | the headline pair and every shape, on its own screen                      |
 
 ⚠ **Coverage and its ceiling are drawn together, on both.** 99.2% of commands
 understood beside 4.5% of file uses whose subject the text cannot determine —
@@ -1148,17 +1151,17 @@ Measured by `--example opaque-shapes` over the union corpus, 2026-08-24 — the
 first reading after memview#1130 collapsed the duplicated era — of the 4,566
 subjects the reader could not name:
 
-| uses | shape | `L` | `D` |
-| ---: | --- | :-: | :-: |
-| 2,513 | a bare name, bound outside the text | — | — |
-| 612 | locus known, leaf unknown — `Verified/Geo/${s%%:*}` | — | ✓ |
-| 338 | derived — `${f%.ts}.js`, `$(basename …)` | ✓* | * |
-| 338 | an environment directory — `$TMPDIR` | — | ~ |
-| 314 | unclassified | — | — |
-| 273 | a located finite set — `$(find $d -name '*.ts')` | ✓ | ✓ |
-| 143 | a substitution with no locus | — | — |
-| 29 | a positional parameter | — | — |
-| 6 | **arithmetic — never a path** | | |
+|  uses | shape                                               | `L` | `D` |
+| ----: | --------------------------------------------------- | :-: | :-: |
+| 2,513 | a bare name, bound outside the text                 |  —  |  —  |
+|   612 | locus known, leaf unknown — `Verified/Geo/${s%%:*}` |  —  |  ✓  |
+|   338 | derived — `${f%.ts}.js`, `$(basename …)`            | ✓*  |  *  |
+|   338 | an environment directory — `$TMPDIR`                |  —  |  ~  |
+|   314 | unclassified                                        |  —  |  —  |
+|   273 | a located finite set — `$(find $d -name '*.ts')`    |  ✓  |  ✓  |
+|   143 | a substitution with no locus                        |  —  |  —  |
+|    29 | a positional parameter                              |  —  |  —  |
+|     6 | **arithmetic — never a path**                       |     |     |
 
 Plus the 490 already bounded, which have both. Of the 4,560 that are genuinely
 path subjects: **a locus is known for 19.4%, a language for 26.8%.**
@@ -1198,8 +1201,8 @@ composition is what makes it checkable.
 
 ⚠ **Past and future are the same object with a different `t`.** For history `L`
 and `D` are exact and only `t` is gone — so the honest output was always the
-*space*. For a command about to run, `t` is now, so `S = L ∩ Files(D, now)` is one
-directory read. That is the *prediction* half
+_space_. For a command about to run, `t` is now, so `S = L ∩ Files(D, now)` is one
+directory read. That is the _prediction_ half
 [execution-model.md](execution-model.md) names, and it must live above this
 library — `reader` touches no filesystem, and that property is worth more than
 the convenience.
@@ -1223,15 +1226,15 @@ that makes it falsifiable.
 
 ⚠ **ROOTED AT, not contained in, and the difference is a `..` nobody can see.**
 The word resolves from that directory, so a real run touches something under it
-*unless the expansion climbs out*. An absolute-looking expansion does not escape
+_unless the expansion climbs out_. An absolute-looking expansion does not escape
 — `a/b//c` is `a/b/c` — only `..` does. Stated that way it stays falsifiable in
 the direction that matters, exactly as `S ⊆ L` is for globs.
 
-| | before | after |
-| --- | ---: | ---: |
-| shell, by word | 4,566 | **3,705** |
-| shell, located | — | **861** (128 loci) |
-| subjects not named | 11,974 | **11,974** |
+|                    | before |              after |
+| ------------------ | -----: | -----------------: |
+| shell, by word     |  4,566 |          **3,705** |
+| shell, located     |      — | **861** (128 loci) |
+| subjects not named | 11,974 |         **11,974** |
 
 Two shapes reach it. A **written-out directory** ahead of the first expansion,
 611 uses; and a **finite-set generator** over a directory the text names —
@@ -1250,7 +1253,7 @@ directory it never walked. Measured: 251 located sets have a nameable
 directory, and this refuses one of them on purpose.
 
 ⚠ **The not-named total is byte-identical, and that is the check.** Nothing more
-was *named*; the reader says more about the same subjects. A locus is a better
+was _named_; the reader says more about the same subjects. A locus is a better
 answer than a shrug and is not an answer, so it stays in the denominator for the
 same reason `bounded` and `local` do.
 
@@ -1304,7 +1307,7 @@ and one use does not pay for it.
 
 ## Correctness
 
-`reader/tests/suite/oracle.rs` is the only test that catches a *wrong* reading rather
+`reader/tests/suite/oracle.rs` is the only test that catches a _wrong_ reading rather
 than a missing one. Shims go first on `PATH`, each logging its argv and cwd
 before exec'ing the real tool, so the log is what bash did — globs expanded,
 variables substituted, loops iterated.
@@ -1330,13 +1333,13 @@ observes a call that ran anyway, so this is still no re-execution.
 Asked and settled twice — the user 2026-08-13, and again 2026-08-23. **Do not
 "fix" the reader into soundness.**
 
-Sound AI over-approximates so a property holds for *all* inputs: γ(abstract) ⊇
+Sound AI over-approximates so a property holds for _all_ inputs: γ(abstract) ⊇
 concrete, joins at merge points, widening at loops, and every undetermined value
 becomes ⊤. Applied here, `rm "$f"` with `$f` undetermined has exactly one sound
 answer: **may have deleted any file.**
 
 ⚠ **The accurate statement is not "the reader is unsound".** It is sound where it
-speaks — `S ⊆ L` *is* an over-approximation — and it refuses to say ⊤ where
+speaks — `S ⊆ L` _is_ an over-approximation — and it refuses to say ⊤ where
 soundness would require it. The artefact is therefore **three parts, not one
 bound**: a **lower bound** (what was named), a **described middle** (`S ⊆ L`,
 sound and falsifiable), and a **counted remainder** (23,309, printed rather than
@@ -1346,13 +1349,13 @@ Four reasons, in increasing order of force:
 
 1. **The question is about one trace, not all traces.** Over-approximation exists
    for "for every possible input". Exactly one execution happened and its inputs
-   are mostly *in the text*, so γ is a singleton nearly everywhere; widening
+   are mostly _in the text_, so γ is a singleton nearly everywhere; widening
    discards information that is present.
 2. **⊤ absorbs, and aggregation is the product.** Every artefact joins over
    commands — what a session touched, what an agent changed in July. Join
    anything with ⊤ and the result is ⊤. With 20,073 commands not in the table
-   and 102 unparsed calls, one anywhere in a turn makes that turn's answer *may
-   have touched any file*, and the timeline becomes rows of identical nothing.
+   and 102 unparsed calls, one anywhere in a turn makes that turn's answer _may
+   have touched any file_, and the timeline becomes rows of identical nothing.
 3. **The error would run in the expensive direction.** An undercount fails to
    gain; a fabrication corrupts every count downstream. ⊤ is the maximal wrong
    reading — it asserts files that were never touched.
@@ -1367,14 +1370,14 @@ Four reasons, in increasing order of force:
 
 Each decided from a measurement kept with the thing it decided.
 
-| not done | why | numbers |
-| --- | --- | --- |
-| a third-party parser | swapping loses more than it gains | `reader/examples/tree-sitter-probe.rs` |
-| parsing regexes | biggest by volume; a regex names no file | `reader/src/bin/opacity.rs` |
-| opening scripts on disk | what `deploy.sh` held *then* is unrecoverable | — |
-| `deno` and `bun` inline code | a handful of calls, and neither spells its flags as node does | `reader/src/shell_ops.rs` |
-| a policy-refusal channel | the refused bucket had one member | memview#820 |
-| confirming `\|\|` from a non-zero exit | reachable by arithmetic, and tiny | `reader/src/shell.rs` |
+| not done                               | why                                                           | numbers                                |
+| -------------------------------------- | ------------------------------------------------------------- | -------------------------------------- |
+| a third-party parser                   | swapping loses more than it gains                             | `reader/examples/tree-sitter-probe.rs` |
+| parsing regexes                        | biggest by volume; a regex names no file                      | `reader/src/bin/opacity.rs`            |
+| opening scripts on disk                | what `deploy.sh` held _then_ is unrecoverable                 | —                                      |
+| `deno` and `bun` inline code           | a handful of calls, and neither spells its flags as node does | `reader/src/shell_ops.rs`              |
+| a policy-refusal channel               | the refused bucket had one member                             | memview#820                            |
+| confirming `\|\|` from a non-zero exit | reachable by arithmetic, and tiny                             | `reader/src/shell.rs`                  |
 
 ### A redirect to a device is not an edit (2026-09-03)
 
@@ -1392,14 +1395,14 @@ both.
 
 ⚠ **What found it was the description corpus, on its first run**
 ([concept-model.md](concept-model.md)). The `edit` kind's commonest stated
-intents were *read*, *check*, *find* and *list*; sampling them showed `ls`. The
+intents were _read_, _check_, _find_ and _list_; sampling them showed `ls`. The
 authors were right and the reader was wrong — which is what an independent
 second reading is for.
 
 ⚠ **An unresolvable target is still a write, and that is deliberately not the
 same rule.** `> "$LOG"` wrote something whose name cannot be known, the same
 call `Op::Remove` makes for `rm -rf "$BUILD"`. Only the device refusal is
-shared, because only that one says *this was never a file*.
+shared, because only that one says _this was never a file_.
 
 The timeline takes tool calls as well as the shell since 2026-08-17 — `Read`,
 `Write`, `Edit`, `Grep`, `Agent` and the two web tools each produce a row, and
@@ -1409,7 +1412,7 @@ zero times. It records everything that happened rather than the notable part of
 it, and `doing.rs` says why.
 
 Rows group into **episodes** — the stretch of work one instruction produced,
-bracketed by user turns. The boundary is *observed*, never inferred from a gap or
+bracketed by user turns. The boundary is _observed_, never inferred from a gap or
 a change of subject: inference can merge two instructions into one episode, and a
 merge is unrecoverable downstream, where a duplicate bracket is only noise.
 `doing.rs` carries the rule.

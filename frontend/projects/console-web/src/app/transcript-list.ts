@@ -1,5 +1,6 @@
 import { Component, ElementRef, inject, input, output } from '@angular/core';
 
+import { DoneRow } from './done-row';
 import { EntryRow } from './entry-row';
 import { Folding } from './folding';
 import { type Asked, type Change, type Entry, type ToolCall } from './models';
@@ -7,14 +8,14 @@ import { RunRow } from './run-row';
 import { type Block } from './transcript';
 
 /**
- * A transcript's rows: runs of tool calls folded into one row, and every other
- * entry as its own. The host is the list, so the page that scrolls it keeps its
- * own scrolling; an "earlier" row is projected in at the top.
+ * A transcript's rows: runs of tool calls folded into one row, what a message
+ * came to, and every other entry as its own. The host is the list, so the page that
+ * scrolls it keeps its own scrolling; an "earlier" row is projected in at the top.
  */
 @Component({
   selector: 'ol[app-transcript]',
   templateUrl: './transcript-list.html',
-  imports: [EntryRow, RunRow],
+  imports: [DoneRow, EntryRow, RunRow],
 })
 export class TranscriptList {
   readonly blocks = input.required<readonly Block[]>();
@@ -37,6 +38,7 @@ export class TranscriptList {
 
   protected shown(block: Block): readonly Entry[] {
     if (block.kind === 'one') return [block.entry];
+    if (block.kind === 'done') return [];
     return this.folding().opensRun(block.key) ? block.entries : [];
   }
 }

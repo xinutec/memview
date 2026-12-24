@@ -1,0 +1,31 @@
+@if (trouble(); as what) {
+  <p class="trouble">{{ what }}</p>
+}
+@if (shown(); as part) {
+  <h2>{{ part.title }}</h2>
+  @if (part.about) {
+    <p class="about">{{ part.about }}</p>
+  }
+  @for (change of part.changes; track $index) {
+    <app-diff [change]="change" />
+  }
+  <ol class="calls">
+    @for (one of calls(); track one.call.call) {
+      @if (one.said) {
+        <li class="said">{{ one.said }}</li>
+      }
+      <li
+        app-entry
+        [entry]="one.call"
+        [folding]="folding"
+        [pictureAt]="pictureAt"
+        (parse)="parse($event)"
+        (diff)="diff($event)"
+      ></li>
+    }
+  </ol>
+} @else if (waiting() && !trouble()) {
+  <mat-progress-bar mode="indeterminate" />
+} @else if (!trouble()) {
+  <p class="about">Nothing of what was done is here any more.</p>
+}

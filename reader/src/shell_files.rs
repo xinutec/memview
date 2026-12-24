@@ -257,6 +257,8 @@ pub struct Step {
     /// the way it did, and the answer is usually something the text does not show.
     pub argv: Vec<String>,
     pub reached: crate::shell::Reached,
+    /// [`crate::shell::Simple::said`].
+    pub said: crate::shell::Reached,
     pub scope: Vec<usize>,
     /// The directory its relative paths resolved against, `None` when a `cd`
     /// this reader could not follow made it unknowable.
@@ -301,6 +303,8 @@ pub struct Step {
     /// The loop iterations it ran in — [`crate::shell::Simple::passes`], with the
     /// passes of the command that opened its shell in front.
     pub passes: Vec<crate::shell::Pass>,
+    /// Its places in the pipes of its own script — [`crate::shell::Simple::pipes`].
+    pub pipes: Vec<crate::shell::Place>,
 }
 
 impl Extract {
@@ -363,6 +367,7 @@ impl Extract {
             host: host.map(str::to_string),
             argv,
             reached: cmd.reached,
+            said: cmd.said,
             scope: cmd.scope.clone(),
             cwd: cwd.map(str::to_string),
             op,
@@ -376,6 +381,7 @@ impl Extract {
             literal: cmd.literal.clone(),
             // Given by `extract_nested` once the command's whole shell is read.
             passes: Vec::new(),
+            pipes: cmd.pipes.clone(),
         });
         Some(self.steps.len() - 1)
     }
@@ -802,11 +808,13 @@ fn carried(
                         split: Vec::new(),
                         argv: argv.clone(),
                         reached,
+                        said: reached,
                         scope: Vec::new(),
                         redirects: Vec::new(),
                         heredocs: Vec::new(),
                         literal: Vec::new(),
                         passes: Vec::new(),
+                        pipes: Vec::new(),
                     }],
                     unrolled: 0,
                     // An argv is not a text, so it declares nothing.
@@ -956,6 +964,7 @@ fn extract_nested(
             split: Vec::new(),
             argv,
             reached: cmd.reached,
+            said: cmd.said,
             scope: cmd.scope.clone(),
             redirects: cmd
                 .redirects
@@ -969,6 +978,7 @@ fn extract_nested(
             heredocs: cmd.heredocs.clone(),
             literal: cmd.literal.clone(),
             passes: cmd.passes.clone(),
+            pipes: cmd.pipes.clone(),
         };
         // Where this command's own uses begin, so the step below can claim
         // exactly them. Taken before the redirects, which are the first thing
@@ -1193,11 +1203,13 @@ fn extract_nested(
                             split: Vec::new(),
                             argv: argv.clone(),
                             reached: cmd.reached,
+                            said: cmd.said,
                             scope: cmd.scope.clone(),
                             redirects: Vec::new(),
                             heredocs: Vec::new(),
                             literal: Vec::new(),
                             passes: Vec::new(),
+                            pipes: Vec::new(),
                         }],
                         unrolled: 0,
                         // An argv is not a text, so it declares nothing.

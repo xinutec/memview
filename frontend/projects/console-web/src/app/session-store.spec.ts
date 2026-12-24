@@ -4,7 +4,7 @@ import { Observable, of, Subject } from 'rxjs';
 
 import { ConsoleApi, type Streamed } from './console-api';
 import { Local } from './local';
-import { type EditRecord, Entry, Page, Timed, type Waiting } from './models';
+import { type Done, type EditRecord, Entry, Page, Timed, type Waiting } from './models';
 import { SessionStore, unseen } from './session-store';
 import { first, last, nth } from './testing';
 
@@ -58,6 +58,15 @@ class Runner {
 
   edits(): Observable<EditRecord> {
     return this.late ?? of(this.kept);
+  }
+
+  /** What was done, by the stretch asked about: `from` alone, or `from-to`. */
+  readonly stretches: string[] = [];
+  done: Done[] = [];
+
+  did(_id: string, from: number, to?: number): Observable<Done[]> {
+    this.stretches.push(to === undefined ? `${from}` : `${from}-${to}`);
+    return of(this.done);
   }
 
   /** What a page fetched by cursor comes back with. Set by the test. */
@@ -473,6 +482,74 @@ describe('SessionStore', () => {
       runner.latest.caughtUp();
       await settle();
       expect(said(held.entries())).toEqual(['the conversation itself']);
+    });
+  });
+
+  describe('what was done', () => {
+    const done = (message: string, calls: number): Done => ({
+      at: 0,
+      message,
+      said: message,
+      latest: true,
+      calls,
+      failed: 0,
+      running: 0,
+      changed: [],
+      checked: [],
+      commits: [],
+      outside: [],
+    });
+    const joined = (from: number): Timed => ({
+      kind: 'joined',
+      earlier: 0,
+      from,
+      restarted: false,
+    });
+
+    it('is asked for the stretch on screen, and a page read further back for its own', () => {
+      const held = store.open('s');
+      runner.done = [done('late', 2)];
+      runner.latest.send(joined(900), 1);
+      runner.latest.caughtUp();
+      expect(runner.stretches).toEqual(['900']);
+      runner.done = [done('early', 7)];
+      // A page in the middle of the work for one message tells of no other.
+      runner.page = { events: [{ kind: 'text', text: 'on it' }], from: 600 };
+      store.earlier('s').subscribe();
+      expect(runner.stretches).toEqual(['900']);
+      runner.page = { events: [{ kind: 'prompt', text: 'Go', id: 'early' }], from: 300 };
+      store.earlier('s').subscribe();
+      expect(runner.stretches).toEqual(['900', '300-600']);
+      expect([...held.done().keys()]).toEqual(['late', 'early']);
+      // A jump is to a page of its own: nothing of what was held is on it.
+      runner.done = [done('older', 3)];
+      runner.page = { events: [], from: 50 };
+      store.goTo('s', 80).subscribe();
+      expect(runner.stretches.at(-1)).toBe('50-80');
+      expect([...held.done().keys()]).toEqual(['older']);
+    });
+
+    it('is read again once calls have ended, and once for several', () => {
+      vi.useFakeTimers();
+      const held = store.open('s');
+      runner.latest.send(joined(900), 1);
+      // A replayed result is not a call ending now.
+      runner.latest.send({ kind: 'tool_result', id: 'a', ok: true, detail: '' }, 2);
+      runner.latest.caughtUp();
+      vi.advanceTimersByTime(5000);
+      expect(runner.stretches).toEqual(['900']);
+      runner.done = [done('m', 2)];
+      runner.latest.send({ kind: 'tool_result', id: 'b', ok: true, detail: '' }, 3);
+      runner.latest.send({ kind: 'tool_result', id: 'c', ok: true, detail: '' }, 4);
+      expect(runner.stretches).toEqual(['900']);
+      vi.advanceTimersByTime(1000);
+      expect(runner.stretches).toEqual(['900', '900']);
+      expect(held.done().get('m')?.calls).toBe(2);
+      // Not for a conversation left behind.
+      runner.latest.send({ kind: 'tool_result', id: 'd', ok: true, detail: '' }, 5);
+      store.leave('s');
+      vi.advanceTimersByTime(5000);
+      expect(runner.stretches).toEqual(['900', '900']);
     });
   });
 });

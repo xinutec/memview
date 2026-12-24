@@ -41,6 +41,7 @@ import {
   type Summary,
   type ToolCall,
 } from './models';
+import { summed } from './did';
 import { modeIcon, modeIsLoud, modeTitle } from './modes';
 import { Notice, NoticeBar, notice } from './notice';
 import { DiffSheet } from './diff-sheet';
@@ -254,7 +255,9 @@ export class SessionView implements OnDestroy {
       return { ...entry, hunks, diverged: diverged.has(entry.call) };
     });
   });
-  readonly blocks = computed<Block[]>(() => blocks(this.entries()));
+  readonly blocks = computed<Block[]>(() =>
+    summed(blocks(this.entries()), this.held()?.done() ?? new Map()),
+  );
   // Not under a kept copy: the cursor is the arriving page's, not the copy's.
   readonly more = computed(
     () => (this.held()?.cursor() ?? 0) > 0 && this.held()?.source() !== 'kept',
@@ -439,7 +442,7 @@ export class SessionView implements OnDestroy {
       });
     });
     effect(() => {
-      this.entries();
+      this.blocks();
       // Taken before the change is drawn: a reader who has scrolled away from
       // the end keeps the rows they were reading where they were, whatever
       // came above them or was drawn again.

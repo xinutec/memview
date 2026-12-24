@@ -632,6 +632,75 @@ fn substitute(
 pub(super) enum Dialect {
     Sed,
     Grep,
+    /// One alternative of a [`selector`]'s, whose groups may hold more.
+    Select,
+}
+
+/// Whether a pattern matches a line anywhere. Which of its alternatives did is no
+/// matter to a `grep` that prints whole lines, so `a|b` is followed here where
+/// [`compile`], which must find the same span, refuses it.
+pub(super) fn selector(pattern: &str, extended: bool, ignore_case: bool) -> Result<Regex, Refused> {
+    let mut parts = Vec::new();
+    for alternative in alternatives(pattern, extended) {
+        let (core, at_start, at_end) = translate(&alternative, extended, Dialect::Select)?;
+        let hir = regex_syntax::Parser::new()
+            .parse(&core)
+            .map_err(|_| "pattern".to_string())?;
+        if hir.properties().minimum_len() == Some(0) {
+            return Err("a pattern that matches nothing".to_string());
+        }
+        let (start, end) = (
+            if at_start { "^" } else { "" },
+            if at_end { "$" } else { "" },
+        );
+        parts.push(format!("{start}(?:{core}){end}"));
+    }
+    RegexBuilder::new(&parts.join("|"))
+        .case_insensitive(ignore_case)
+        .build()
+        .map_err(|_| "pattern".to_string())
+}
+
+/// A pattern split at every alternation in no group and no bracket: `|`, `(` and
+/// `)` in extended syntax, the same behind a backslash in basic.
+fn alternatives(pattern: &str, extended: bool) -> Vec<String> {
+    let chars: Vec<char> = pattern.chars().collect();
+    let mut out = vec![String::new()];
+    let (mut at, mut depth) = (0, 0usize);
+    while at < chars.len() {
+        let escaped = chars[at] == '\\';
+        let taken = if chars[at] == '[' {
+            // A `]` first, or after a `^`, is a member; a class has its own.
+            let mut end = at + 1;
+            end += usize::from(chars.get(end) == Some(&'^'));
+            end += usize::from(chars.get(end) == Some(&']'));
+            while end < chars.len() && chars[end] != ']' {
+                let class = chars[end] == '[' && chars.get(end + 1) == Some(&':');
+                let closes = chars[end..].iter().position(|c| *c == ']');
+                end += closes.filter(|_| class).unwrap_or(0) + 1;
+            }
+            end + 1 - at
+        } else {
+            1 + usize::from(escaped)
+        };
+        let token = &chars[at..(at + taken).min(chars.len())];
+        at += taken;
+        if escaped != extended {
+            match token.last() {
+                Some('|') if depth == 0 => {
+                    out.push(String::new());
+                    continue;
+                }
+                Some('(') => depth += 1,
+                Some(')') => depth = depth.saturating_sub(1),
+                _ => {}
+            }
+        }
+        if let Some(last) = out.last_mut() {
+            last.extend(token);
+        }
+    }
+    out
 }
 
 /// A pattern as a [`Matcher`] that finds the same spans.
@@ -675,7 +744,7 @@ fn translate(
     // `ugrep` reads these three its own way: a newline escape matches every
     // line, a star with nothing before it is an error, and an anchor inside
     // the pattern stays an anchor.
-    let both = dialect == Dialect::Grep;
+    let both = dialect != Dialect::Sed;
     let chars: Vec<char> = pattern.chars().collect();
     let mut out = String::new();
     let mut at = 0;
@@ -705,6 +774,14 @@ fn translate(
                 };
                 at += 1;
                 match next {
+                    '|' if !extended && dialect == Dialect::Select => {
+                        if opens || at >= stop || chars[at..].starts_with(&['\\', ')']) {
+                            return Err("an empty alternative".to_string());
+                        }
+                        out.push('|');
+                        opens = true;
+                        continue;
+                    }
                     '|' if !extended => return Err("alternation".to_string()),
                     c if SWAPPED.contains(c) => {
                         if extended {
@@ -734,6 +811,14 @@ fn translate(
                     '<' | '>' | '`' | '\'' => return Err("word edge".to_string()),
                     other => return Err(format!("escape \\{other}")),
                 }
+            }
+            '|' if extended && dialect == Dialect::Select => {
+                if opens || matches!(chars.get(at), None | Some(')' | '|')) {
+                    return Err("an empty alternative".to_string());
+                }
+                out.push('|');
+                opens = true;
+                continue;
             }
             '|' if extended => return Err("alternation".to_string()),
             c if SWAPPED.contains(c) => {

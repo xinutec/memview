@@ -1,0 +1,113 @@
+@if (trouble(); as what) {
+  <p class="trouble">{{ what }}</p>
+}
+@if (did(); as did) {
+  <p class="lede">
+    @if (did.from && did.to) {
+      {{ did.from | clock }} to {{ did.to | clock }} ·
+    }
+    {{ did.calls }} {{ did.calls === 1 ? 'call' : 'calls' }}
+    @if (did.failed) {
+      · {{ did.failed }} failed
+    }
+    @if (did.running) {
+      · {{ did.running }} {{ did.latest ? 'running' : 'without a result' }}
+    }
+  </p>
+  @if (nothing()) {
+    <p class="lede">It only looked at things: no file changed, and nothing was checked.</p>
+  }
+  @if (files().length) {
+    <section class="changed">
+      <h2>
+        <span class="title">Changed</span>
+        <span class="tally"
+          >{{ tally().files }} <span class="added">+{{ tally().added }}</span
+          ><span class="removed">−{{ tally().removed }}</span></span
+        >
+      </h2>
+      @for (row of shown('changed', files()); track row.file.path) {
+        <a class="row" [routerLink]="['changed', row.nth]">
+          <span class="what">
+            <span class="name">{{ row.name }}</span>
+            <span class="about">{{ row.folder }}</span>
+            @if (!row.file.calls.length) {
+              <span class="about unknown">changed by a step it could not follow</span>
+            }
+          </span>
+          <span class="count">
+            @if (row.file.added) {
+              <span class="added">+{{ row.file.added }}</span>
+            }
+            @if (row.file.removed) {
+              <span class="removed">−{{ row.file.removed }}</span>
+            }
+          </span>
+        </a>
+      }
+      @if (rest('changed', files()); as rest) {
+        <button type="button" class="row more" (click)="all('changed')">{{ rest }} more</button>
+      }
+    </section>
+  }
+  @if (checks().length) {
+    <section class="checked">
+      <h2><span class="title">Checked</span></h2>
+      @for (row of shown('checked', checks()); track row.check.name) {
+        <a class="row" [attr.data-stand]="row.stand" [routerLink]="['checked', row.nth]">
+          <mat-icon [attr.aria-label]="row.said">{{ row.icon }}</mat-icon>
+          <span class="what">
+            <span class="name">{{ row.check.name }}</span>
+            <span class="about">{{ row.says }}</span>
+          </span>
+          @if (row.check.runs.length > 1) {
+            <span class="runs" role="img" [attr.aria-label]="row.check.runs.length + ' runs'">
+              @for (run of row.check.runs.slice(-10); track $index) {
+                <i [class.ok]="run.ok === true" [class.bad]="run.ok === false"></i>
+              }
+            </span>
+          }
+        </a>
+      }
+      @if (rest('checked', checks()); as rest) {
+        <button type="button" class="row more" (click)="all('checked')">{{ rest }} more</button>
+      }
+    </section>
+  }
+  @if (commits().length || acts().length) {
+    <section class="outside">
+      <h2><span class="title">Outside the files</span></h2>
+      @for (commit of commits(); track commit.sha) {
+        <a class="row" [routerLink]="['commits', $index]">
+          <mat-icon aria-label="committed">commit</mat-icon>
+          <span class="what">
+            <span class="name">{{ commit.subject }}</span>
+            <span class="about"
+              >{{ commit.sha }} · {{ commit.repo }} · {{ commit.files }}
+              {{ commit.files === 1 ? 'file' : 'files' }}</span
+            >
+          </span>
+        </a>
+      }
+      @for (row of shown('outside', acts()); track row.act.did) {
+        <a class="row" [routerLink]="['outside', row.nth]">
+          <mat-icon aria-hidden="true">north_east</mat-icon>
+          <span class="what">
+            <span class="name">{{ row.act.did }}</span>
+            @if (row.on) {
+              <span class="about">{{ row.on }}</span>
+            }
+            @if (row.times) {
+              <span class="about">{{ row.times }}</span>
+            }
+          </span>
+        </a>
+      }
+      @if (rest('outside', acts()); as rest) {
+        <button type="button" class="row more" (click)="all('outside')">{{ rest }} more</button>
+      }
+    </section>
+  }
+} @else if (!trouble()) {
+  <mat-progress-bar mode="indeterminate" />
+}

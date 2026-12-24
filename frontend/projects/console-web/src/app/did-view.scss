@@ -1,0 +1,143 @@
+:host {
+  display: block;
+  padding: 0.75rem;
+  overflow-y: auto;
+}
+
+.lede,
+.trouble {
+  margin: 0 0 0.75rem;
+  font: var(--mat-sys-body-small);
+  color: var(--mat-sys-on-surface-variant);
+  font-variant-numeric: tabular-nums;
+}
+
+.trouble {
+  color: var(--mat-sys-error);
+}
+
+section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+
+  + section {
+    margin-top: 1.25rem;
+  }
+}
+
+h2 {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  margin: 0 0 0.15rem;
+  font: var(--mat-sys-title-small);
+}
+
+.tally,
+.count {
+  font: var(--mat-sys-body-small);
+  color: var(--mat-sys-on-surface-variant);
+  font-variant-numeric: tabular-nums;
+}
+
+// A row of any part: what it is about, and at its end how much or how often.
+.row {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 3rem;
+  padding: 0.4rem 0.6rem;
+  border: 0;
+  border-radius: 6px;
+  background: var(--mat-sys-surface-container-low);
+  color: var(--mat-sys-on-surface);
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+
+  > mat-icon {
+    flex: none;
+    color: var(--mat-sys-outline);
+  }
+
+  &[data-stand='passed'] > mat-icon {
+    color: var(--mat-sys-primary);
+  }
+
+  &[data-stand='failed'] > mat-icon {
+    color: var(--mat-sys-error);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--mat-sys-primary);
+  }
+}
+
+.more {
+  color: var(--mat-sys-primary);
+  font: var(--mat-sys-label-large);
+}
+
+.what {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.name {
+  font: var(--mat-sys-body-medium);
+  overflow-wrap: anywhere;
+}
+
+.about {
+  font: var(--mat-sys-body-small);
+  color: var(--mat-sys-on-surface-variant);
+  overflow-wrap: anywhere;
+}
+
+.unknown {
+  color: var(--mat-sys-tertiary);
+}
+
+.count {
+  flex: none;
+  display: flex;
+  gap: 0.4rem;
+}
+
+.tally > span {
+  margin-left: 0.4rem;
+}
+
+.added {
+  color: var(--mat-sys-primary);
+}
+
+.removed {
+  color: var(--mat-sys-error);
+}
+
+// One mark a run, oldest first, so a check that failed and then passed shows it.
+.runs {
+  flex: none;
+  display: flex;
+  gap: 0.2rem;
+
+  i {
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 50%;
+    background: var(--mat-sys-outline-variant);
+
+    &.ok {
+      background: var(--mat-sys-primary);
+    }
+
+    &.bad {
+      background: var(--mat-sys-error);
+    }
+  }
+}

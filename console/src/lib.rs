@@ -10,6 +10,7 @@ pub mod call;
 pub mod config;
 pub mod conversation;
 pub mod deaf;
+pub mod did;
 pub mod drafts;
 pub mod edits;
 pub mod file;

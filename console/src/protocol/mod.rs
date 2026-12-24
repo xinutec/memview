@@ -263,16 +263,7 @@ enum Line {
         #[serde(default)]
         error: Option<String>,
     },
-    User {
-        message: Message,
-        /// The message's id: the client's, when it gave one. See [`crate::sent`].
-        #[serde(default)]
-        uuid: Option<String>,
-        /// The tool's structured answer beside the words the model reads, where
-        /// it is one this reads — [`effect::Output`]. `toolUseResult` on disk.
-        #[serde(default, alias = "toolUseResult")]
-        tool_use_result: Option<effect::Output>,
-    },
+    User(User),
     Result(Turn),
     /// The CLI parking a message it has been handed but not read. The earliest
     /// record that background work has ended, by minutes: enqueued when the work
@@ -302,6 +293,36 @@ enum Line {
     Other,
 }
 
+/// What is said in a person's place: theirs, a tool's result, or the CLI's own.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct User {
+    message: Message,
+    /// The message's id: the client's, when it gave one. See [`crate::sent`].
+    #[serde(default)]
+    uuid: Option<String>,
+    /// The tool's structured answer beside the words the model reads, where it is
+    /// one this reads — [`effect::Output`]. `tool_use_result` on the stream.
+    #[serde(default, alias = "tool_use_result")]
+    tool_use_result: Option<effect::Output>,
+    /// A note of the CLI's to the model: on disk, and on the stream.
+    #[serde(default)]
+    is_meta: bool,
+    #[serde(default)]
+    is_synthetic: bool,
+    /// The summary a compaction leaves.
+    #[serde(default)]
+    is_compact_summary: bool,
+}
+
+impl User {
+    fn events(self) -> Vec<Event> {
+        let written = self.is_meta || self.is_synthetic || self.is_compact_summary;
+        let id = self.uuid.filter(|_| !written);
+        from_user(self.message.content, id, self.tool_use_result)
+    }
+}
+
 /// What an `attachment` line carries. Only the one kind that is a person speaking.
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -313,9 +334,25 @@ enum Attached {
         /// `uuid` is another id, the delivery's. See [`crate::sent`].
         #[serde(default)]
         source_uuid: Option<String>,
+        /// Handed over by the CLI: what another session said.
+        #[serde(default, rename = "isMeta")]
+        is_meta: bool,
     },
     #[serde(other)]
     Other,
+}
+
+impl Attached {
+    fn events(self) -> Vec<Event> {
+        match self {
+            Attached::QueuedCommand {
+                prompt,
+                source_uuid,
+                is_meta,
+            } => from_user(prompt, source_uuid.filter(|_| !is_meta), None),
+            Attached::Other => Vec::new(),
+        }
+    }
 }
 
 /// A question from the CLI. Only one subtype is answered here.
@@ -467,17 +504,9 @@ enum Block {
 /// What a tool returned: its text blocks joined and cut, the full length if cut,
 /// and whether it held a picture.
 fn returned(content: Content) -> (String, Option<usize>, bool) {
-    let blocks = content.blocks();
-    let image = blocks.iter().any(|block| matches!(block, Block::Image));
-    let text = blocks
-        .into_iter()
-        .filter_map(|block| match block {
-            Block::Text { text } => Some(text),
-            Block::Image => Some("[an image]".to_string()),
-            _ => None,
-        })
-        .collect::<Vec<_>>()
-        .join("\n");
+    let image = matches!(&content, Content::Blocks(blocks)
+        if blocks.iter().any(|block| matches!(block, Block::Image)));
+    let text = words(content);
     let whole = text.chars().count();
     if whole <= RESULT_SNIPPET {
         return (text, None, image);
@@ -489,6 +518,37 @@ fn returned(content: Content) -> (String, Option<usize>, bool) {
         Some(whole),
         image,
     )
+}
+
+/// All that the tool result `id` of a transcript line holds as text, where
+/// [`Event::ToolResult`] carries its head.
+pub fn printed(line: &str, id: &str) -> Option<String> {
+    let Ok(Line::User(user)) = serde_json::from_str(line) else {
+        return None;
+    };
+    user.message
+        .content
+        .blocks()
+        .into_iter()
+        .find_map(|block| match block {
+            Block::ToolResult {
+                tool_use_id,
+                content,
+                ..
+            } if tool_use_id == id => Some(words(content)),
+            _ => None,
+        })
+}
+
+/// The text blocks of what a tool returned, joined.
+fn words(content: Content) -> String {
+    let blocks = content.blocks().into_iter();
+    let text = blocks.filter_map(|block| match block {
+        Block::Text { text } => Some(text),
+        Block::Image => Some("[an image]".to_string()),
+        _ => None,
+    });
+    text.collect::<Vec<_>>().join("\n")
 }
 
 /// When a transcript line happened — on every line, read apart from [`Line`].
@@ -689,21 +749,10 @@ fn events(parsed: Line) -> Vec<Event> {
         Line::Assistant { message, error } => assistant(message, error, Words::Unstreamed),
         // A replayed prompt: what this console sent, coming back — read by the same
         // function that reads one out of a transcript, so a picture appears when sent.
-        Line::User {
-            message,
-            uuid,
-            tool_use_result,
-        } => from_user(message.content, uuid, tool_use_result),
+        Line::User(user) => user.events(),
         // The delivery of a message sent while the session was working, read as the
         // prompt it is, so the echo that clears "waiting to be read" arrives.
-        Line::Attachment {
-            attachment:
-                Attached::QueuedCommand {
-                    prompt,
-                    source_uuid,
-                },
-        } => from_user(prompt, source_uuid, None),
-        Line::Attachment { .. } => Vec::new(),
+        Line::Attachment { attachment } => attachment.events(),
         Line::Result(turn) => vec![Event::Turn {
             // Whichever model answered; the largest is the honest answer if a turn ever
             // spanned two.
@@ -876,20 +925,10 @@ pub fn read_recorded(line: &str) -> Vec<Event> {
     };
     match parsed {
         Line::Assistant { message, error } => assistant(message, error, Words::All),
-        Line::User {
-            message,
-            uuid,
-            tool_use_result,
-        } => from_user(message.content, uuid, tool_use_result),
+        Line::User(user) => user.events(),
         // The replay path needs this more than the live one: a message sent to a busy
         // session exists in the transcript only as this attachment.
-        Line::Attachment {
-            attachment:
-                Attached::QueuedCommand {
-                    prompt,
-                    source_uuid,
-                },
-        } => from_user(prompt, source_uuid, None),
+        Line::Attachment { attachment } => attachment.events(),
         // Only what has just been handed over, and only a notification: `remove` is the
         // same message going the other way.
         Line::QueueOperation { operation, content } if operation == "enqueue" => content

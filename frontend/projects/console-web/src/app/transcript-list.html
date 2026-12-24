@@ -2,6 +2,8 @@
 @for (block of blocks(); track block.kind === 'one' ? block.entry : block.key) {
   @if (block.kind === 'tools') {
     <li app-run [block]="block" [folding]="folding()" [now]="now()"></li>
+  } @else if (block.kind === 'done') {
+    <li app-done [block]="block"></li>
   }
   @for (entry of shown(block); track entry) {
     <li

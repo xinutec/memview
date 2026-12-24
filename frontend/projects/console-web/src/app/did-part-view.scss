@@ -1,0 +1,47 @@
+:host {
+  display: block;
+  padding: 0.75rem;
+  overflow-y: auto;
+}
+
+.trouble {
+  margin: 0 0 0.75rem;
+  font: var(--mat-sys-body-small);
+  color: var(--mat-sys-error);
+}
+
+// The whole of it: the bar cuts a title that does not fit.
+h2 {
+  margin: 0;
+  font: var(--mat-sys-title-medium);
+  overflow-wrap: anywhere;
+}
+
+.about {
+  margin: 0.15rem 0 0.75rem;
+  font: var(--mat-sys-body-small);
+  color: var(--mat-sys-on-surface-variant);
+  overflow-wrap: anywhere;
+}
+
+app-diff {
+  margin-bottom: 0.75rem;
+}
+
+.calls {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.said {
+  font: var(--mat-sys-label-medium);
+  color: var(--mat-sys-on-surface-variant);
+
+  &:not(:first-child) {
+    margin-top: 0.4rem;
+  }
+}

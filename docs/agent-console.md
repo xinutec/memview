@@ -804,6 +804,11 @@ themselves carry the reasoning.
 | `entry-row.ts`        | one transcript line, typed by its kind                                               |
 | `run-row.ts`          | a run of tool calls folded into one row                                              |
 | `transcript-list.ts`  | a transcript's rows, as a list the page around it scrolls                            |
+| `did-view.ts`         | what was done for one message: files, checks, and what left them                     |
+| `did-part-view.ts`    | one row of that: a file's whole change, a check's runs, and the calls behind it      |
+| `did-told.ts`         | reads it, again while the session is at work on it                                   |
+| `done-row.ts`         | what a message came to, in one line at the end of the work, which opens that page    |
+| `did.ts`              | its words, and where that line goes; how a check stands, how files are ordered       |
 | `workflow-view.ts`    | one workflow run: its agents by phase                                                |
 | `agent-view.ts`       | one workflow agent's transcript, read-only                                           |
 | `console-api.ts`      | HTTP, one method per route                                                           |
@@ -1288,6 +1293,44 @@ they did.
   Anything that is not a tool call breaks a run, so the grouping follows the
   shape of the conversation rather than a count — two calls either side of a
   question were two pieces of work.
+
+### What was done for a message
+
+The unit a person asks about is the **instruction**: a message of theirs and
+everything done until the next one. A call answers "what did this do"; ten or
+sixty of them do not add up to an answer in anybody's head. So a line says what
+each message came to — `12 files · 8 checks passing · committed, pushed` — and opens
+a page of three parts: what changed, what was checked and how each run came out,
+and what was done outside the files.
+
+The line stands **where the work ends**: above the next message, or last of all while
+the session is still at it. Not under the message, which one long piece of work leaves
+many screens up; a conversation usually opens in the middle of one, so the console
+also tells of the message that stretch belongs to, however far back it was said.
+
+The console folds it (`console/src/did.rs`) and the client draws it.
+
+- **Git says what changed; the reader says who changed it.** A file is a call's
+  only when the console saw it end as the evaluator predicted, or an edit tool
+  said so. What a commit holds beyond that is listed too, as _changed by a step it
+  could not follow_: how many of those there are is how far the reader still has
+  to go.
+- **A check says what its output says, or nothing.** `reader/src/checks.rs` names
+  the checks a call runs and reads their answers off the lines each tool prints,
+  the exit status where it is the check's own, and silence where the evaluator says
+  a failure would have been shown. What none of those settle is drawn as _not
+  read_. A wrong verdict is worse than none.
+- **Outside is what changes something**, `reader/src/outside.rs`: a rollout
+  restarted, a message sent, a phone tapped. A look is not listed, wherever it ran.
+- **A message is one somebody sent, and that is what its id says.** What the CLI
+  writes in a person's place has none: a compaction's summary, a note to the model,
+  another session's words. None of those ends the work on a message.
+- **A message is addressed by the byte it begins at**, since a transcript runs to
+  gigabytes and is never read from its head. The page is folded from there; a
+  stretch further back is folded for whoever scrolls to it, and the end of the
+  transcript is held and read on, which costs milliseconds.
+- **Nothing is stored.** The transcript, the record of predictions and git hold all
+  of it.
 
 ### What the numbers mean, and the trap they share
 

@@ -13,6 +13,7 @@
 mod attest;
 mod call;
 mod conversation;
+mod did;
 mod drafts;
 mod edits;
 mod gate;

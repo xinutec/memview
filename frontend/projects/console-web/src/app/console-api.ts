@@ -10,6 +10,7 @@ import {
   type CorpusRead,
   type Decision,
   type Described,
+  type Done,
   type EditRecord,
   KINDS,
   type Landmark,
@@ -30,6 +31,7 @@ import {
   type SudoAnswer,
   type Task,
   type Timed,
+  type Told,
   type Returned,
   type Unreached,
   type Withdrawal,
@@ -96,6 +98,20 @@ export class ConsoleApi {
   /** What each `Bash` call of a conversation was predicted to change, and which diverged. */
   edits(id: string): Observable<EditRecord> {
     return this.http.get<EditRecord>(`${session(id)}/edits`);
+  }
+
+  /**
+   * What was done for each message that begins at or after the cursor `from`, and
+   * before `to` where one is given.
+   */
+  did(id: string, from: number, to?: number): Observable<Done[]> {
+    const params: Record<string, number> = to === undefined ? { from } : { from, to };
+    return this.http.get<Done[]>(`${session(id)}/did`, { params });
+  }
+
+  /** The same for the message that begins at `at`, with the calls it names. */
+  didOne(id: string, at: number): Observable<Told> {
+    return this.http.get<Told>(`${session(id)}/did/${at}`);
   }
 
   /** A workflow run the session launched: its agents by phase. */

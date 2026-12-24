@@ -8,6 +8,7 @@ import type {
   Conversation,
   CorpusRead,
   Described,
+  Done,
   EditRecord,
   Landmark,
   LoginCode,
@@ -26,6 +27,7 @@ import type {
   Stretched,
   Task,
   Timed,
+  Told,
 } from '../src/app/models';
 import { first, last, nth } from '../src/app/testing';
 // The fleet-shared harness, published as @xinutec/ui-harness (source repo
@@ -705,6 +707,7 @@ export async function mockRunner(page: Page): Promise<void> {
   await page.route('**/api/sessions/*/edits', (r) =>
     r.fulfill({ json: { edited: [], diverged: [] } satisfies EditRecord }),
   );
+  await page.route('**/api/sessions/*/did?**', (r) => r.fulfill({ json: [] satisfies Done[] }));
   await page.route('**/api/state', (r) => r.fulfill({ json: STATE }));
   await page.route('**/api/reading', (r) => r.fulfill({ json: READING }));
   await routeStream(page, (r) =>
@@ -1607,6 +1610,7 @@ export type {
   Conversation,
   CorpusRead,
   Described,
+  Done,
   EditRecord,
   Landmark,
   LoginCode,
@@ -1625,5 +1629,6 @@ export type {
   Stretched,
   Task,
   Timed,
+  Told,
 };
 export { PARSED_GOLDEN };

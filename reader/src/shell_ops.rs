@@ -637,7 +637,7 @@ pub fn innermost(argv: &[String]) -> &[String] {
 }
 
 /// The values given to any of `flags`, in order.
-fn flag_values<'a>(argv: &'a [String], flags: &[&str]) -> Vec<&'a str> {
+pub(crate) fn flag_values<'a>(argv: &'a [String], flags: &[&str]) -> Vec<&'a str> {
     let mut out = Vec::new();
     let mut rest = argv.iter().skip(1);
     while let Some(word) = rest.next() {

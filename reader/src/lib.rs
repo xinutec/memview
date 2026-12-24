@@ -47,12 +47,14 @@
 //! "who did it" or "what should happen next".
 
 pub mod activity;
+pub mod checks;
 pub mod concept;
 pub mod doing;
 pub mod effects;
 pub mod episode;
 pub mod home;
 pub mod javascript;
+pub mod outside;
 pub mod predict;
 pub mod program;
 pub mod project;

@@ -1,3 +1,11 @@
 {
-  "routes": ["/", "/s/:id", "/s/:id/w/:run", "/s/:id/w/:run/a/:agent", "/reader"]
+  "routes": [
+    "/",
+    "/s/:id",
+    "/s/:id/did/:at",
+    "/s/:id/did/:at/:part/:nth",
+    "/s/:id/w/:run",
+    "/s/:id/w/:run/a/:agent",
+    "/reader"
+  ]
 }

@@ -228,6 +228,36 @@ mod recorded {
         assert!(console::protocol::read(&streamed).is_empty());
     }
 
+    /// An id says that somebody sent it, which is where the work for them begins.
+    #[test]
+    fn what_the_cli_writes_in_your_place_has_no_id() {
+        let id_under = |mark: &str| {
+            let line = format!(
+                r#"{{"type":"user","uuid":"u1",{mark}"message":{{"role":"user","content":"This session is being continued"}}}}"#
+            );
+            let recorded = read_recorded(&line);
+            let console::protocol::Output::Events(streamed) = console::protocol::output(&line)
+            else {
+                panic!("not events");
+            };
+            assert_eq!(recorded, streamed);
+            let [Event::Prompt { id, .. }] = &recorded[..] else {
+                panic!("{recorded:?}");
+            };
+            id.clone()
+        };
+        assert_eq!(id_under("").as_deref(), Some("u1"));
+        for mark in ["isMeta", "isSynthetic", "isCompactSummary"] {
+            assert_eq!(id_under(&format!(r#""{mark}":true,"#)), None, "{mark}");
+        }
+        // Nor what another session said while this one was at work.
+        let queued = r#"{"type":"attachment","attachment":{"type":"queued_command","source_uuid":"u1","isMeta":true,"prompt":"<cross-session-message>done"}}"#;
+        assert!(matches!(
+            &read_recorded(queued)[..],
+            [Event::Prompt { id: None, .. }]
+        ));
+    }
+
     #[test]
     fn a_message_that_merely_mentions_a_tag_is_still_yours() {
         // Recognised by how they open, not by containing a tag anywhere — asking

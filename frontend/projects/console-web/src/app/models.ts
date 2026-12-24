@@ -18,6 +18,13 @@ export type { Called } from './generated/Called';
 export type { Conversation } from './generated/Conversation';
 export type { CorpusRead } from './generated/CorpusRead';
 export type { Decision } from './generated/Decision';
+export type { Act } from './generated/Act';
+export type { Changed } from './generated/Changed';
+export type { Checked } from './generated/Checked';
+export type { Commit } from './generated/Commit';
+export type { Done } from './generated/Done';
+export type { Ran } from './generated/Ran';
+export type { Told } from './generated/Told';
 export type { Withdrawal } from './generated/Withdrawal';
 export type { Waiting } from './generated/Waiting';
 export type { Stands } from './generated/Stands';
@@ -153,6 +160,7 @@ export interface Asked extends Stamped {
 /** One message with pictures, each by the name the runner kept it under, and its words. */
 export interface Sent extends Stamped {
   kind: 'shown';
+  id?: string;
   pictures: string[];
   text?: string;
 }

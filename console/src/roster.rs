@@ -38,6 +38,8 @@ pub struct Roster {
     marks: Arc<crate::marks::Marks>,
     /// What each `Bash` call changed in the files it wrote. See [`crate::edits`].
     edits: Arc<crate::edits::Edits>,
+    /// What was done for each message. See [`crate::did`].
+    dids: Arc<crate::did::Dids>,
     /// The truest reading of each rate-limit window, outliving the session that heard
     /// it — [`crate::usage::fresher`].
     spent: Mutex<BTreeMap<String, crate::session::Seen>>,
@@ -95,6 +97,7 @@ impl Roster {
             modes,
             marks: Arc::default(),
             edits: Arc::new(crate::edits::Edits::new(crate::edits::edits_root())),
+            dids: Arc::default(),
             spent: Mutex::new(BTreeMap::new()),
             sudo: crate::sudo::Waiting::default(),
             login: crate::login::Login::default(),
@@ -143,6 +146,11 @@ impl Roster {
     /// What `Bash` calls changed in the files they wrote. See [`crate::edits`].
     pub fn edits(&self) -> Arc<crate::edits::Edits> {
         Arc::clone(&self.edits)
+    }
+
+    /// What was done for each message of a conversation. See [`crate::did`].
+    pub fn dids(&self) -> Arc<crate::did::Dids> {
+        Arc::clone(&self.dids)
     }
 
     /// Every landmark in a conversation, walking only what is new. See [`crate::marks`].
@@ -660,8 +668,9 @@ impl Roster {
         };
         tracing::info!("forgetting {id} — killing it first if it is still running");
         session.force();
-        // And its landmarks, the largest thing kept.
+        // And its landmarks and what was done in it, the largest things kept.
         self.marks.forget(id);
+        self.dids.forget(id);
         true
     }
 }

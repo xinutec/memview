@@ -40,7 +40,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::shell::{Pass, Reached, Redirect, Simple};
+use crate::shell::{Pass, Place, Reached, Redirect, Simple};
 use crate::syntax::ast::{
     Arith, ArrayElement, Assignment, Brace, Command, CommandKind, Connector, ForLoop, Item,
     Parameter, ParameterOp, RedirectOp, RedirectTarget, Script, Segment, SegmentKind, Subscript,
@@ -175,6 +175,8 @@ fn walk(script: &Script, unroll: bool) -> Ran {
         defines: BTreeSet::new(),
         bound: BTreeMap::new(),
         passes: Vec::new(),
+        pipes: Vec::new(),
+        piped: 0,
         unrolled: 0,
     };
     walk.items(&script.items, &[], Reached::Always);
@@ -209,6 +211,10 @@ struct Walk {
     bound: BTreeMap<String, String>,
     /// The iteration each enclosing run-out loop is on, for [`Simple::passes`].
     passes: Vec<Pass>,
+    /// The place in each enclosing pipe, for [`Simple::pipes`], and the last pipe
+    /// numbered.
+    pipes: Vec<Place>,
+    piped: usize,
     /// Commands that exist *because* a loop was run out: everything past the
     /// first iteration's worth.
     ///
@@ -247,21 +253,46 @@ impl Walk {
     /// difference and strips `time` as a wrapper anyway, so the tree's answer is
     /// the one that survives.
     fn pipeline(&mut self, commands: &[Command], scope: &[usize], reached: Reached) {
-        for command in commands {
-            self.command(command, scope, reached);
-        }
+        let [only] = commands else {
+            self.piped += 1;
+            let (pipe, of) = (self.piped, commands.len());
+            for (at, command) in commands.iter().enumerate() {
+                self.pipes.push(Place { pipe, at, of });
+                self.command(command, scope, reached);
+                self.pipes.pop();
+            }
+            return;
+        };
+        self.command(only, scope, reached);
+    }
+
+    /// The commands of a `$( … )`, in a subshell of their own: what they print
+    /// goes to no pipe around them, but into words — see [`Place`].
+    fn substituted(&mut self, items: &[Item], scope: &[usize], reached: Reached) {
+        self.piped += 1;
+        let place = Place {
+            pipe: self.piped,
+            at: 0,
+            of: 2,
+        };
+        let around = std::mem::replace(&mut self.pipes, vec![place]);
+        let inner = self.descend(scope);
+        self.items(items, &inner, reached);
+        self.pipes = around;
     }
 
     fn command(&mut self, command: &Command, scope: &[usize], reached: Reached) {
         let mut flat = Simple {
             argv: Vec::new(),
             reached,
+            said: reached,
             scope: scope.to_vec(),
             redirects: Vec::new(),
             heredocs: Vec::new(),
             literal: Vec::new(),
             split: Vec::new(),
             passes: self.passes.clone(),
+            pipes: self.pipes.clone(),
         };
         // The redirections are read first because a `< <(ls)` runs its commands
         // before the one it feeds, and because a heredoc body belongs to the
@@ -481,12 +512,10 @@ impl Walk {
             // and each fork a shell, so each gets its own scope: a `cd` inside
             // one must not move the directory of the command it belongs to.
             SegmentKind::Substitution(substitution) => {
-                let inner = self.descend(scope);
-                self.items(&substitution.items, &inner, reached);
+                self.substituted(&substitution.items, scope, reached);
             }
             SegmentKind::ProcessSubstitution(process) => {
-                let inner = self.descend(scope);
-                self.items(&process.items, &inner, reached);
+                self.substituted(&process.items, scope, reached);
             }
             SegmentKind::Parameter(parameter) => self.parameter(parameter, scope, reached),
             SegmentKind::Array(elements) => {

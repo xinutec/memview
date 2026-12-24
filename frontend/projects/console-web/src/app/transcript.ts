@@ -30,7 +30,13 @@ export function fold(entries: readonly Entry[], event: Timed): Entry[] {
       add(out, { kind: 'asked', text: event.text, at: at(event), id: event.id });
       break;
     case 'shown':
-      add(out, { kind: 'shown', pictures: event.names, text: event.text, at: at(event) });
+      add(out, {
+        kind: 'shown',
+        pictures: event.names,
+        text: event.text,
+        at: at(event),
+        id: event.id,
+      });
       break;
     case 'tool':
       if (out.some((entry) => entry.kind === 'tool' && entry.call === event.id)) break;
@@ -274,7 +280,10 @@ function elapsed(ms: number): string {
 
 /** The transcript grouped for drawing: runs of tool calls fold into one row. */
 export type Block =
-  { kind: 'one'; entry: Entry } | { kind: 'tools'; key: string; entries: ToolCall[] };
+  | { kind: 'one'; entry: Entry }
+  | { kind: 'tools'; key: string; entries: ToolCall[] }
+  /** What a message came to, in short, and where its page is. See [[summed]]. */
+  | { kind: 'done'; key: string; at: number; words: string };
 
 const A_RUN = 2;
 

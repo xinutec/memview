@@ -68,8 +68,9 @@ pub(super) fn grep(flags: &[&String], pattern: &str, inputs: &[Input]) -> Result
         for letter in flag[1..].chars() {
             match letter {
                 'q' => quiet = true,
-                // Errors about files unread: none, since each was read.
-                's' => {}
+                // Errors about files unread: none, since each was read. And text
+                // read as text, which it is.
+                's' | 'a' => {}
                 'v' => invert = true,
                 'i' => ignore_case = true,
                 'c' => count = true,
@@ -96,7 +97,16 @@ pub(super) fn grep(flags: &[&String], pattern: &str, inputs: &[Input]) -> Result
     if invert && (quiet || files_only) {
         return Err("grep -v with -q or -l".to_string());
     }
-    let matcher = if fixed {
+    // Whole lines are printed whichever alternative matched.
+    let bar = if extended { "|" } else { "\\|" };
+    let lines_only = !fixed && !only && !whole && pattern.contains(bar);
+    let selector = match lines_only {
+        true => Some(
+            sed::selector(pattern, extended, ignore_case).map_err(|why| format!("grep {why}"))?,
+        ),
+        false => None,
+    };
+    let matcher = if fixed || selector.is_some() {
         None
     } else {
         Some(
@@ -122,6 +132,13 @@ pub(super) fn grep(flags: &[&String], pattern: &str, inputs: &[Input]) -> Result
     };
     let needle = folded(pattern);
     let hits = |line: &str| -> Vec<(usize, usize)> {
+        if let Some(selector) = &selector {
+            return selector
+                .find(line)
+                .map(|m| (m.start(), m.end()))
+                .into_iter()
+                .collect();
+        }
         match &matcher {
             None => {
                 let hay = folded(line);

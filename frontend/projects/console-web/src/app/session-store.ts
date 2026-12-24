@@ -4,7 +4,7 @@ import { Observable, map } from 'rxjs';
 import { ConsoleApi } from './console-api';
 import { unhandled } from './exhaustive';
 import { Kept } from './kept';
-import { type Change, Entry, Timed, type Waiting } from './models';
+import { type Change, type Done, Entry, Timed, type Waiting } from './models';
 import { reason } from './errors';
 import type { Hunk } from './generated/Hunk';
 import type { Stamp } from './generated/Stamp';
@@ -16,6 +16,9 @@ import { fold } from './transcript';
  * of the last few things looked at, not a cache of everything.
  */
 const KEPT = 4;
+
+/** How long the calls of a session at work are let gather before what they did is read. */
+const GATHER_MS = 1000;
 
 /** The messages not yet in the conversation, as the Mac listed them, and when. */
 export interface Listed {
@@ -104,6 +107,12 @@ export interface Held {
   readonly edited: WritableSignal<ReadonlyMap<string, readonly Change[]>>;
   /** Calls whose files did not end up as predicted. */
   readonly diverged: WritableSignal<ReadonlySet<string>>;
+  /** What was done for each message, by the message's id. */
+  readonly done: WritableSignal<ReadonlyMap<string, Done>>;
+  /** Where the stream's own stretch begins: what is done in it may still change. */
+  base?: number;
+  /** Set while a reading of it is on its way. */
+  gathering?: ReturnType<typeof setTimeout>;
   // No background count here: it arrives on the summary, from the runner, which is
   // the copy that survives a reload. See `session::Summary::background`.
   /** The last sequence number this transcript accounts for, 0 for none. */
@@ -177,6 +186,7 @@ export class SessionStore {
             held.source.set('stream');
             held.unanswered.set(false);
           }
+          this.readDone(id, held, held.base);
           break;
         case 'offline':
           // Timed from here and cancelled by the next event, so a stream that keeps
@@ -216,6 +226,28 @@ export class SessionStore {
     // Flushed on the way out, past the throttle: leaving is the moment a copy is
     // most likely to be wanted next.
     if (held.source() === 'stream') this.kept.keepNow(id, held.entries(), held.listed());
+    clearTimeout(held.gathering);
+    held.gathering = undefined;
+  }
+
+  /** What was done for the messages of a stretch, beside what is known of the others. */
+  private readDone(id: string, held: Held, from?: number, to?: number): void {
+    if (from === undefined) return;
+    this.api.did(id, from, to).subscribe({
+      next: (dids) =>
+        held.done.update(
+          (done) => new Map([...done, ...dids.map((did) => [did.message, did] as const)]),
+        ),
+      error: (err: unknown) => console.warn('did:', reason(err)),
+    });
+  }
+
+  /** Read what was done once the calls ending now have ended. */
+  private gather(id: string, held: Held): void {
+    held.gathering ??= setTimeout(() => {
+      held.gathering = undefined;
+      this.readDone(id, held, held.base);
+    }, GATHER_MS);
   }
 
   /**
@@ -224,9 +256,13 @@ export class SessionStore {
    */
   earlier(id: string): Observable<void> {
     const held = this.held.get(id) ?? this.fresh(id);
-    return this.api.earlier(id, held.cursor()).pipe(
+    const to = held.cursor();
+    return this.api.earlier(id, to).pipe(
       map((older) => {
         held.cursor.set(older.from);
+        // In the middle of a long piece of work nothing begins or ends.
+        const begins = (event: Timed) => event.kind === 'prompt' || event.kind === 'shown';
+        if (older.events.some(begins)) this.readDone(id, held, older.from, to);
         // Folded on their own and put in front: fold joins an event to what precedes
         // it, and appending would glue the top of the conversation onto the bottom.
         let head: Entry[] = [];
@@ -254,6 +290,8 @@ export class SessionStore {
         held.building = undefined;
         held.unanswered.set(false);
         held.cursor.set(there.from);
+        held.done.set(new Map());
+        this.readDone(id, held, there.from, at);
         held.adrift.set(true);
         // Nothing is known about the present any more — the stream that would have
         // said is closed.
@@ -299,6 +337,7 @@ export class SessionStore {
       adrift: signal(false),
       edited: signal<ReadonlyMap<string, readonly Change[]>>(new Map()),
       diverged: signal<ReadonlySet<string>>(new Set()),
+      done: signal<ReadonlyMap<string, Done>>(new Map()),
       listed: signal<Listed | undefined>(undefined),
       accepted: signal<readonly Provisional[]>([]),
       seen: 0,
@@ -311,7 +350,12 @@ export class SessionStore {
   private take(id: string, held: Held, event: Timed, seq: number): void {
     // The seed arrives with the cursor it started from — the only place that learns
     // where the page on screen begins.
-    if (event.kind === 'joined') held.cursor.set(event.from);
+    if (event.kind === 'joined') {
+      held.cursor.set(event.from);
+      held.base = event.from;
+    }
+    const ends = event.kind === 'tool_result' || event.kind === 'background';
+    if (held.live() && ends) this.gather(id, held);
     // Only ever forward: unnumbered events arrive as 0.
     if (seq > held.seen) held.seen = seq;
     // Activity is state beside the transcript, from live events only: a seed's
@@ -366,6 +410,7 @@ export class SessionStore {
       held.listed.set(undefined);
     }
     held.cursor.set(0);
+    held.done.set(new Map());
     held.seen = 0;
     held.doing.set(undefined);
     held.since.set(undefined);
@@ -394,6 +439,6 @@ function list(held: Held, listing: Listed): void {
 }
 
 /** An observed hunk, in the shape the diff view draws. Only the lines shown changed. */
-function change(hunk: Hunk): Change {
+export function change(hunk: Hunk): Change {
   return { ...hunk, everywhere: false };
 }

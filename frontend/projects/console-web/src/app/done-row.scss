@@ -1,0 +1,25 @@
+:host {
+  padding: 0;
+}
+
+// The row a run of calls folds into, in the colour of a thing to open.
+.came-to {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 3rem;
+  padding: 0.35rem 0.5rem 0.35rem 0.75rem;
+  border-radius: 6px;
+  background: var(--mat-sys-surface-container-low);
+  color: var(--mat-sys-primary);
+  font: var(--mat-sys-label-large);
+  text-decoration: none;
+
+  mat-icon {
+    flex: none;
+  }
+}
+
+.words {
+  flex: 1;
+}

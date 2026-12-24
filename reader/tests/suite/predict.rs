@@ -3248,10 +3248,10 @@ fn the_text_tools_print_what_the_real_ones_print() {
         "{:?}",
         looped.written
     );
-    let alternation = run("grep -E 'bet+a|gam' a.txt > out", &shown);
+    let alternation = run("grep -oE 'bet+a|gam' a.txt > out", &shown);
     assert!(
         alternation.written.is_empty(),
-        "alternation is refused, not guessed"
+        "which alternative matched is refused, not guessed"
     );
 }
 

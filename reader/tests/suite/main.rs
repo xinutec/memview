@@ -12,6 +12,7 @@
 
 mod activity;
 mod aliases;
+mod checks;
 mod concept;
 mod depth;
 mod doing;
@@ -26,6 +27,7 @@ mod leaf;
 mod loops;
 mod naming;
 mod oracle;
+mod outside;
 mod perl;
 mod predict;
 mod projection;

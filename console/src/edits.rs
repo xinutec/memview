@@ -577,7 +577,7 @@ impl Edits {
 
     /// Keeps one outcome row.
     fn outcome(&self, row: &Outcome<'_>) {
-        if let Err(why) = self.keep(&self.root.join("outcomes.jsonl"), row) {
+        if let Err(why) = self.keep(&outcomes(&self.root), row) {
             tracing::warn!("could not keep the outcome of {}: {why}", row.call);
         }
     }
@@ -596,13 +596,23 @@ impl Edits {
     }
 
     fn file(&self, session: &str) -> PathBuf {
-        // A session id is a UUID; anything else must not become a path.
-        let safe: String = session
-            .chars()
-            .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
-            .collect();
-        self.root.join(format!("{safe}.jsonl"))
+        file(&self.root, session)
     }
+}
+
+/// Where a session's predictions are kept.
+pub(crate) fn file(root: &Path, session: &str) -> PathBuf {
+    // A session id is a UUID; anything else must not become a path.
+    let safe: String = session
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+        .collect();
+    root.join(format!("{safe}.jsonl"))
+}
+
+/// Where what became of every prediction is kept.
+pub(crate) fn outcomes(root: &Path) -> PathBuf {
+    root.join("outcomes.jsonl")
 }
 
 impl Pending {
@@ -738,7 +748,7 @@ fn real_dir(dir: &Path) -> Option<String> {
 
 /// A file's path with the symlinks on the way to its directory followed, as the
 /// evaluator names it.
-fn real_file(path: &str) -> String {
+pub(crate) fn real_file(path: &str) -> String {
     let file = Path::new(path);
     match (
         file.parent().and_then(real_dir),

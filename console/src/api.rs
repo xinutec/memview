@@ -55,6 +55,8 @@ pub fn router(roster: Arc<Roster>) -> Router {
         .route("/api/sessions/{id}/commands", get(commands))
         .route("/api/sessions/{id}/parse", post(parse))
         .route("/api/sessions/{id}/edits", get(edits))
+        .route("/api/sessions/{id}/did", get(did))
+        .route("/api/sessions/{id}/did/{at}", get(did_one))
         .route("/api/sessions/{id}/workflows/{run}", get(workflow))
         .route(
             "/api/sessions/{id}/workflows/{run}/agents/{agent}",
@@ -1020,6 +1022,66 @@ async fn edits(
     Path(id): Path<String>,
 ) -> Json<crate::edits::Record> {
     Json(roster.edits().of(&id))
+}
+
+/// Which messages: from the one byte `from` is in the middle of, to the last that
+/// begins before `to`.
+#[derive(Debug, Deserialize)]
+struct Between {
+    from: u64,
+    to: Option<u64>,
+}
+
+/// GET /api/sessions/{id}/did — what was done for each message of a stretch of
+/// the conversation.
+async fn did(
+    State(roster): State<Arc<Roster>>,
+    Path(id): Path<String>,
+    Query(asked): Query<Between>,
+) -> Result<Json<Vec<crate::did::Done>>, (StatusCode, String)> {
+    asked_of(&roster, id, move |dids, of| {
+        dids.since(of, asked.from, asked.to)
+    })
+    .await
+    .map(Json)
+}
+
+/// GET /api/sessions/{id}/did/{at} — the same for the message that begins at byte
+/// `at`, whole.
+async fn did_one(
+    State(roster): State<Arc<Roster>>,
+    Path((id, at)): Path<(String, u64)>,
+) -> Result<Json<crate::did::Told>, (StatusCode, String)> {
+    asked_of(&roster, id, move |dids, of| dids.one(of, at))
+        .await?
+        .map(Json)
+        .ok_or((StatusCode::NOT_FOUND, format!("no message begins at {at}")))
+}
+
+/// Ask what was done in a conversation this console owns, off the executor: it
+/// reads the transcript.
+async fn asked_of<T: Send + 'static>(
+    roster: &Roster,
+    id: String,
+    ask: impl FnOnce(&crate::did::Dids, &crate::did::Of) -> T + Send + 'static,
+) -> Result<T, (StatusCode, String)> {
+    session_of(roster, &id)?;
+    let transcript = crate::past::transcript_of(&crate::past::projects_root(), &id).ok_or((
+        StatusCode::NOT_FOUND,
+        format!("no transcript on disk for {id}"),
+    ))?;
+    let dids = roster.dids();
+    let read = move || {
+        let of = crate::did::Of {
+            session: &id,
+            transcript: &transcript,
+            edits: &crate::edits::edits_root(),
+        };
+        ask(&dids, &of)
+    };
+    tokio::task::spawn_blocking(read)
+        .await
+        .map_err(|err| (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()))
 }
 
 /// The directory of one workflow run launched by a session this console owns.

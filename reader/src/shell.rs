@@ -91,6 +91,9 @@ pub struct Simple {
     pub argv: Vec<String>,
     /// What had to hold for this command to run at all.
     pub reached: Reached,
+    /// The same, as the text has it: [`Self::reached`] forgets an `&&` whose
+    /// status nothing reports ([`forget_discarded_status`]).
+    pub said: Reached,
     /// The subshells enclosing this command, outermost first — `[]` at the top level,
     /// `[1]` inside the first `( … )`, `[1, 2]` inside a group within it.
     ///
@@ -136,6 +139,22 @@ pub struct Simple {
     /// The iterations of run-out loops this command ran in, outermost first.
     /// Empty outside a loop, and from the flat grammar, which never runs one out.
     pub passes: Vec<Pass>,
+    /// Its place in each pipe around it, outermost first. Empty from the flat
+    /// grammar.
+    pub pipes: Vec<Place>,
+}
+
+/// A place in one pipe: what is before it in the same pipe feeds it, and what is
+/// after it reads what it prints.
+///
+/// A `$( … )` is the first of two with nothing at the second place: what it
+/// prints becomes words, which no command after it reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Place {
+    /// Which pipe, unique in its script.
+    pub pipe: usize,
+    pub at: usize,
+    pub of: usize,
 }
 
 /// One iteration of a loop the reader ran out: the variable, the value it held,
@@ -437,11 +456,13 @@ fn walk(
                 split: Vec::new(),
                 argv: Vec::new(),
                 reached,
+                said: reached,
                 scope: scope.to_vec(),
                 redirects: Vec::new(),
                 heredocs: Vec::new(),
                 literal: Vec::new(),
                 passes: Vec::new(),
+                pipes: Vec::new(),
             };
             for part in pair.into_inner() {
                 match part.as_rule() {
@@ -754,6 +775,7 @@ fn nested(
             // so it is reached exactly as often — and the re-parse starts from
             // `Always`, which is only true relative to the substitution itself.
             reached: reached.and(c.reached),
+            said: reached.and(c.said),
             ..c
         }));
     }

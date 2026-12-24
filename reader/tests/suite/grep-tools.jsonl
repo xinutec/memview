@@ -35,9 +35,22 @@
 {"must": true, "flags": "-E", "pattern": "(ab)+", "files": "a.txt", "wrapped": {"out": "b^c a+b a?b a|b (x) {y} aa 12 foo_bar  tab\there\nab\nabab\n", "rc": 0}, "plain": {"out": "b^c a+b a?b a|b (x) {y} aa 12 foo_bar  tab\there\nab\nabab\n", "rc": 0}}
 {"must": true, "flags": "-cE", "pattern": "ab{2}", "files": "a.txt", "wrapped": {"out": "0\n", "rc": 1}, "plain": {"out": "0\n", "rc": 1}}
 {"must": true, "flags": "-E", "pattern": "\\(x\\)", "files": "a.txt", "wrapped": {"out": "b^c a+b a?b a|b (x) {y} aa 12 foo_bar  tab\there\n", "rc": 0}, "plain": {"out": "b^c a+b a?b a|b (x) {y} aa 12 foo_bar  tab\there\n", "rc": 0}}
-{"must": false, "flags": "", "pattern": "o", "files": "a.txt b.txt", "wrapped": {"out": "a.txt:b^c a+b a?b a|b (x) {y} aa 12 foo_bar  tab\there\nb.txt:one\nb.txt:two\n", "rc": 0}, "plain": {"out": "a.txt:b^c a+b a?b a|b (x) {y} aa 12 foo_bar  tab\there\nb.txt:one\nb.txt:two\n", "rc": 0}}
-{"must": false, "flags": "-cE", "pattern": "ab{2}|12", "files": "a.txt", "wrapped": {"out": "1\n", "rc": 0}, "plain": {"out": "1\n", "rc": 0}}
-{"must": false, "flags": "-c", "pattern": "ab", "files": "a.txt b.txt", "wrapped": {"out": "a.txt:3\nb.txt:1\n", "rc": 0}, "plain": {"out": "a.txt:3\nb.txt:1\n", "rc": 0}}
+{"must": true, "flags": "-E", "pattern": "a|b", "files": "a.txt", "wrapped": {"out": "a track $index)\nb^c a+b a?b a|b (x) {y} aa 12 foo_bar  tab\there\n*star\nab\nabab\nbeta 2\nbeta 2\n", "rc": 0}, "plain": {"out": "a track $index)\nb^c a+b a?b a|b (x) {y} aa 12 foo_bar  tab\there\n*star\nab\nabab\nbeta 2\nbeta 2\n", "rc": 0}}
+{"must": true, "flags": "-cE", "pattern": "a|b", "files": "a.txt", "wrapped": {"out": "7\n", "rc": 0}, "plain": {"out": "7\n", "rc": 0}}
+{"must": true, "flags": "-E", "pattern": "^a|b$", "files": "a.txt", "wrapped": {"out": "a track $index)\nab\nabab\n", "rc": 0}, "plain": {"out": "a track $index)\nab\nabab\n", "rc": 0}}
+{"must": true, "flags": "-E", "pattern": "^(ab|be)", "files": "a.txt", "wrapped": {"out": "ab\nabab\nbeta 2\nbeta 2\n", "rc": 0}, "plain": {"out": "ab\nabab\nbeta 2\nbeta 2\n", "rc": 0}}
+{"must": true, "flags": "-E", "pattern": "^(track|ab)$|star|[|k]]", "files": "a.txt", "wrapped": {"out": "*star\nab\n[k]\n", "rc": 0}, "plain": {"out": "*star\nab\n[k]\n", "rc": 0}}
+{"must": true, "flags": "-vE", "pattern": "^a|^b", "files": "a.txt", "wrapped": {"out": "*star\n\nend$\nA.B\n[k]\n", "rc": 0}, "plain": {"out": "*star\n\nend$\nA.B\n[k]\n", "rc": 0}}
+{"must": true, "flags": "-iE", "pattern": "BETA|end", "files": "a.txt", "wrapped": {"out": "end$\nbeta 2\nbeta 2\n", "rc": 0}, "plain": {"out": "end$\nbeta 2\nbeta 2\n", "rc": 0}}
+{"must": true, "flags": "-nE", "pattern": "(x|z)\\)|a\\|b", "files": "a.txt", "wrapped": {"out": "1:a track $index)\n2:b^c a+b a?b a|b (x) {y} aa 12 foo_bar  tab\there\n", "rc": 0}, "plain": {"out": "1:a track $index)\n2:b^c a+b a?b a|b (x) {y} aa 12 foo_bar  tab\there\n", "rc": 0}}
+{"must": true, "flags": "-E", "pattern": "[[:digit:]|]+|tab", "files": "a.txt", "wrapped": {"out": "b^c a+b a?b a|b (x) {y} aa 12 foo_bar  tab\there\nbeta 2\nbeta 2\n", "rc": 0}, "plain": {"out": "b^c a+b a?b a|b (x) {y} aa 12 foo_bar  tab\there\nbeta 2\nbeta 2\n", "rc": 0}}
+{"must": true, "flags": "-cE", "pattern": "ab{2}|12", "files": "a.txt", "wrapped": {"out": "1\n", "rc": 0}, "plain": {"out": "1\n", "rc": 0}}
+{"must": true, "flags": "", "pattern": "^\\(ab\\|be\\)", "files": "a.txt", "wrapped": {"out": "ab\nabab\nbeta 2\nbeta 2\n", "rc": 0}, "plain": {"out": "ab\nabab\nbeta 2\nbeta 2\n", "rc": 0}}
+{"must": true, "flags": "-c", "pattern": "a\\|b", "files": "a.txt", "wrapped": {"out": "7\n", "rc": 0}, "plain": {"out": "7\n", "rc": 0}}
+{"must": true, "flags": "-n", "pattern": "^a b\\|[k|]]\\|end", "files": "a.txt", "wrapped": {"out": "5:end$\n9:[k]\n", "rc": 0}, "plain": {"out": "5:end$\n9:[k]\n", "rc": 0}}
+{"must": true, "flags": "-aE", "pattern": "ab|end", "files": "a.txt", "wrapped": {"out": "b^c a+b a?b a|b (x) {y} aa 12 foo_bar  tab\there\nend$\nab\nabab\n", "rc": 0}, "plain": {"out": "b^c a+b a?b a|b (x) {y} aa 12 foo_bar  tab\there\nend$\nab\nabab\n", "rc": 0}}
+{"must": false, "flags": "", "pattern": "o", "files": "a.txt b.txt", "wrapped": {"out": "b.txt:one\nb.txt:two\na.txt:b^c a+b a?b a|b (x) {y} aa 12 foo_bar  tab\there\n", "rc": 0}, "plain": {"out": "a.txt:b^c a+b a?b a|b (x) {y} aa 12 foo_bar  tab\there\nb.txt:one\nb.txt:two\n", "rc": 0}}
+{"must": false, "flags": "-c", "pattern": "ab", "files": "a.txt b.txt", "wrapped": {"out": "b.txt:1\na.txt:3\n", "rc": 0}, "plain": {"out": "a.txt:3\nb.txt:1\n", "rc": 0}}
 {"must": false, "flags": "-h", "pattern": "ab", "files": "a.txt b.txt", "wrapped": {"out": "ab\nb^c a+b a?b a|b (x) {y} aa 12 foo_bar  tab\there\nab\nabab\n", "rc": 0}, "plain": {"out": "b^c a+b a?b a|b (x) {y} aa 12 foo_bar  tab\there\nab\nabab\nab\n", "rc": 0}}
 {"must": false, "flags": "-c", "pattern": "one", "files": "a.txt b.txt", "wrapped": {"out": "a.txt:0\nb.txt:1\n", "rc": 0}, "plain": {"out": "a.txt:0\nb.txt:1\n", "rc": 0}}
 {"must": false, "flags": "-q", "pattern": "ab", "files": "a.txt b.txt", "wrapped": {"out": "", "rc": 0}, "plain": {"out": "", "rc": 0}}
@@ -82,7 +95,9 @@
 {"must": false, "flags": "-c", "pattern": "\\<ab\\>", "files": "a.txt", "wrapped": {"out": "1\n", "rc": 0}, "plain": {"out": "1\n", "rc": 0}}
 {"must": false, "flags": "-c", "pattern": "a\\+b", "files": "a.txt", "wrapped": {"out": "3\n", "rc": 0}, "plain": {"out": "3\n", "rc": 0}}
 {"must": false, "flags": "-c", "pattern": "a\\?b", "files": "a.txt", "wrapped": {"out": "5\n", "rc": 0}, "plain": {"out": "5\n", "rc": 0}}
-{"must": false, "flags": "-c", "pattern": "a\\|b", "files": "a.txt", "wrapped": {"out": "7\n", "rc": 0}, "plain": {"out": "7\n", "rc": 0}}
+{"must": false, "flags": "-c", "pattern": "\\(a\\|\\)b", "files": "a.txt", "wrapped": {"out": "", "rc": 2}, "plain": {"out": "", "rc": 2}}
+{"must": false, "flags": "-c", "pattern": "a\\|", "files": "a.txt", "wrapped": {"out": "7\n", "rc": 0}, "plain": {"out": "", "rc": 2}}
+{"must": false, "flags": "-c", "pattern": "\\|a", "files": "a.txt", "wrapped": {"out": "", "rc": 2}, "plain": {"out": "0\n", "rc": 1}}
 {"must": false, "flags": "-c", "pattern": "\\^c", "files": "a.txt", "wrapped": {"out": "1\n", "rc": 0}, "plain": {"out": "1\n", "rc": 0}}
 {"must": false, "flags": "-c", "pattern": "\\/", "files": "a.txt", "wrapped": {"out": "0\n", "rc": 1}, "plain": {"out": "0\n", "rc": 1}}
 {"must": false, "flags": "-c", "pattern": "\\-", "files": "a.txt", "wrapped": {"out": "0\n", "rc": 1}, "plain": {"out": "0\n", "rc": 1}}
@@ -102,7 +117,7 @@
 {"must": false, "flags": "-c", "pattern": "}", "files": "a.txt", "wrapped": {"out": "1\n", "rc": 0}, "plain": {"out": "1\n", "rc": 0}}
 {"must": false, "flags": "-c", "pattern": "a\\{1,2\\}b", "files": "a.txt", "wrapped": {"out": "3\n", "rc": 0}, "plain": {"out": "3\n", "rc": 0}}
 {"must": false, "flags": "-o", "pattern": "a\\{1,2\\}", "files": "a.txt", "wrapped": {"out": "a\na\na\na\na\naa\na\na\na\na\na\na\na\na\n", "rc": 0}, "plain": {"out": "a\na\na\na\na\naa\na\na\na\na\na\na\na\na\n", "rc": 0}}
-{"must": false, "flags": "-o", "pattern": "ab", "files": "a.txt b.txt", "wrapped": {"out": "b.txt:ab\na.txt:ab\na.txt:ab\na.txt:ab\na.txt:ab\n", "rc": 0}, "plain": {"out": "a.txt:ab\na.txt:ab\na.txt:ab\na.txt:ab\nb.txt:ab\n", "rc": 0}}
+{"must": false, "flags": "-o", "pattern": "ab", "files": "a.txt b.txt", "wrapped": {"out": "a.txt:ab\na.txt:ab\na.txt:ab\na.txt:ab\nb.txt:ab\n", "rc": 0}, "plain": {"out": "a.txt:ab\na.txt:ab\na.txt:ab\na.txt:ab\nb.txt:ab\n", "rc": 0}}
 {"must": false, "flags": "-no", "pattern": "ab", "files": "a.txt", "wrapped": {"out": "2:ab\n6:ab\n7:ab\n7:ab\n", "rc": 0}, "plain": {"out": "2:ab\n6:ab\n7:ab\n7:ab\n", "rc": 0}}
 {"must": false, "flags": "-on", "pattern": "a", "files": "a.txt b.txt", "wrapped": {"out": "b.txt:3:a\na.txt:1:a\na.txt:1:a\na.txt:2:a\na.txt:2:a\na.txt:2:a\na.txt:2:a\na.txt:2:a\na.txt:2:a\na.txt:2:a\na.txt:3:a\na.txt:6:a\na.txt:7:a\na.txt:7:a\na.txt:10:a\na.txt:11:a\n", "rc": 0}, "plain": {"out": "a.txt:1:a\na.txt:1:a\na.txt:2:a\na.txt:2:a\na.txt:2:a\na.txt:2:a\na.txt:2:a\na.txt:2:a\na.txt:2:a\na.txt:3:a\na.txt:6:a\na.txt:7:a\na.txt:7:a\na.txt:10:a\na.txt:11:a\nb.txt:3:a\n", "rc": 0}}
 {"must": false, "flags": "-ci", "pattern": "A", "files": "a.txt", "wrapped": {"out": "8\n", "rc": 0}, "plain": {"out": "8\n", "rc": 0}}
@@ -110,12 +125,12 @@
 {"must": false, "flags": "-ix", "pattern": "a.b", "files": "a.txt", "wrapped": {"out": "A.B\n", "rc": 0}, "plain": {"out": "A.B\n", "rc": 0}}
 {"must": false, "flags": "-xF", "pattern": "ab", "files": "a.txt", "wrapped": {"out": "ab\n", "rc": 0}, "plain": {"out": "ab\n", "rc": 0}}
 {"must": false, "flags": "-vx", "pattern": "ab", "files": "a.txt", "wrapped": {"out": "a track $index)\nb^c a+b a?b a|b (x) {y} aa 12 foo_bar  tab\there\n*star\n\nend$\nabab\nA.B\n[k]\nbeta 2\nbeta 2\n", "rc": 0}, "plain": {"out": "a track $index)\nb^c a+b a?b a|b (x) {y} aa 12 foo_bar  tab\there\n*star\n\nend$\nabab\nA.B\n[k]\nbeta 2\nbeta 2\n", "rc": 0}}
-{"must": false, "flags": "-vc", "pattern": "ab", "files": "a.txt b.txt", "wrapped": {"out": "b.txt:2\na.txt:8\n", "rc": 0}, "plain": {"out": "a.txt:8\nb.txt:2\n", "rc": 0}}
+{"must": false, "flags": "-vc", "pattern": "ab", "files": "a.txt b.txt", "wrapped": {"out": "a.txt:8\nb.txt:2\n", "rc": 0}, "plain": {"out": "a.txt:8\nb.txt:2\n", "rc": 0}}
 {"must": false, "flags": "-lv", "pattern": "ab", "files": "a.txt b.txt", "wrapped": {"out": "", "rc": 1}, "plain": {"out": "a.txt\nb.txt\n", "rc": 0}}
 {"must": false, "flags": "-l", "pattern": "nothing", "files": "a.txt b.txt", "wrapped": {"out": "", "rc": 1}, "plain": {"out": "", "rc": 1}}
 {"must": false, "flags": "-H", "pattern": "ab", "files": "a.txt", "wrapped": {"out": "a.txt:b^c a+b a?b a|b (x) {y} aa 12 foo_bar  tab\there\na.txt:ab\na.txt:abab\n", "rc": 0}, "plain": {"out": "a.txt:b^c a+b a?b a|b (x) {y} aa 12 foo_bar  tab\there\na.txt:ab\na.txt:abab\n", "rc": 0}}
 {"must": false, "flags": "-Hc", "pattern": "ab", "files": "a.txt", "wrapped": {"out": "a.txt:3\n", "rc": 0}, "plain": {"out": "a.txt:3\n", "rc": 0}}
-{"must": false, "flags": "-hc", "pattern": "ab", "files": "a.txt b.txt", "wrapped": {"out": "1\n3\n", "rc": 0}, "plain": {"out": "3\n1\n", "rc": 0}}
+{"must": false, "flags": "-hc", "pattern": "ab", "files": "a.txt b.txt", "wrapped": {"out": "3\n1\n", "rc": 0}, "plain": {"out": "3\n1\n", "rc": 0}}
 {"must": false, "flags": "-hn", "pattern": "ab", "files": "a.txt b.txt", "wrapped": {"out": "3:ab\n2:b^c a+b a?b a|b (x) {y} aa 12 foo_bar  tab\there\n6:ab\n7:abab\n", "rc": 0}, "plain": {"out": "2:b^c a+b a?b a|b (x) {y} aa 12 foo_bar  tab\there\n6:ab\n7:abab\n3:ab\n", "rc": 0}}
 {"must": false, "flags": "-s", "pattern": "ab", "files": "a.txt", "wrapped": {"out": "b^c a+b a?b a|b (x) {y} aa 12 foo_bar  tab\there\nab\nabab\n", "rc": 0}, "plain": {"out": "b^c a+b a?b a|b (x) {y} aa 12 foo_bar  tab\there\nab\nabab\n", "rc": 0}}
 {"must": false, "flags": "-qv", "pattern": "ab", "files": "a.txt", "wrapped": {"out": "", "rc": 1}, "plain": {"out": "", "rc": 0}}
@@ -124,11 +139,8 @@
 {"must": false, "flags": "-oF", "pattern": "ab", "files": "a.txt", "wrapped": {"out": "ab\nab\nab\nab\n", "rc": 0}, "plain": {"out": "ab\nab\nab\nab\n", "rc": 0}}
 {"must": false, "flags": "-iF", "pattern": "A.b", "files": "a.txt", "wrapped": {"out": "A.B\n", "rc": 0}, "plain": {"out": "A.B\n", "rc": 0}}
 {"must": false, "flags": "-nF", "pattern": "(x)", "files": "a.txt", "wrapped": {"out": "2:b^c a+b a?b a|b (x) {y} aa 12 foo_bar  tab\there\n", "rc": 0}, "plain": {"out": "2:b^c a+b a?b a|b (x) {y} aa 12 foo_bar  tab\there\n", "rc": 0}}
-{"must": false, "flags": "-E", "pattern": "a|b", "files": "a.txt", "wrapped": {"out": "a track $index)\nb^c a+b a?b a|b (x) {y} aa 12 foo_bar  tab\there\n*star\nab\nabab\nbeta 2\nbeta 2\n", "rc": 0}, "plain": {"out": "a track $index)\nb^c a+b a?b a|b (x) {y} aa 12 foo_bar  tab\there\n*star\nab\nabab\nbeta 2\nbeta 2\n", "rc": 0}}
-{"must": false, "flags": "-cE", "pattern": "a|b", "files": "a.txt", "wrapped": {"out": "7\n", "rc": 0}, "plain": {"out": "7\n", "rc": 0}}
 {"must": false, "flags": "-oE", "pattern": "ab|a", "files": "a.txt", "wrapped": {"out": "a\na\na\na\na\na\na\na\nab\na\nab\nab\nab\na\na\n", "rc": 0}, "plain": {"out": "a\na\na\na\na\na\na\na\nab\na\nab\nab\nab\na\na\n", "rc": 0}}
 {"must": false, "flags": "-oE", "pattern": "a|ab", "files": "a.txt", "wrapped": {"out": "a\na\na\na\na\na\na\na\nab\na\nab\nab\nab\na\na\n", "rc": 0}, "plain": {"out": "a\na\na\na\na\na\na\na\nab\na\nab\nab\nab\na\na\n", "rc": 0}}
-{"must": false, "flags": "-E", "pattern": "^a|b$", "files": "a.txt", "wrapped": {"out": "a track $index)\nab\nabab\n", "rc": 0}, "plain": {"out": "a track $index)\nab\nabab\n", "rc": 0}}
 {"must": false, "flags": "-E", "pattern": "a$", "files": "a.txt", "wrapped": {"out": "", "rc": 1}, "plain": {"out": "", "rc": 1}}
 {"must": false, "flags": "-E", "pattern": "^a", "files": "a.txt", "wrapped": {"out": "a track $index)\nab\nabab\n", "rc": 0}, "plain": {"out": "a track $index)\nab\nabab\n", "rc": 0}}
 {"must": false, "flags": "-E", "pattern": "x$y", "files": "a.txt", "wrapped": {"out": "", "rc": 1}, "plain": {"out": "", "rc": 1}}
@@ -144,6 +156,12 @@
 {"must": false, "flags": "-E", "pattern": "+b", "files": "a.txt", "wrapped": {"out": "", "rc": 2}, "plain": {"out": "", "rc": 2}}
 {"must": false, "flags": "-E", "pattern": "*star", "files": "a.txt", "wrapped": {"out": "", "rc": 2}, "plain": {"out": "", "rc": 2}}
 {"must": false, "flags": "-E", "pattern": "a||b", "files": "a.txt", "wrapped": {"out": "", "rc": 2}, "plain": {"out": "", "rc": 2}}
+{"must": false, "flags": "-E", "pattern": "(a|)b", "files": "a.txt", "wrapped": {"out": "", "rc": 2}, "plain": {"out": "", "rc": 2}}
+{"must": false, "flags": "-E", "pattern": "(^a|b)", "files": "a.txt", "wrapped": {"out": "a track $index)\nb^c a+b a?b a|b (x) {y} aa 12 foo_bar  tab\there\nab\nabab\nbeta 2\nbeta 2\n", "rc": 0}, "plain": {"out": "a track $index)\nb^c a+b a?b a|b (x) {y} aa 12 foo_bar  tab\there\nab\nabab\nbeta 2\nbeta 2\n", "rc": 0}}
+{"must": false, "flags": "-E", "pattern": "x*|b", "files": "a.txt", "wrapped": {"out": "a track $index)\nb^c a+b a?b a|b (x) {y} aa 12 foo_bar  tab\there\nab\nabab\nbeta 2\nbeta 2\n", "rc": 0}, "plain": {"out": "a track $index)\nb^c a+b a?b a|b (x) {y} aa 12 foo_bar  tab\there\n*star\n\nend$\nab\nabab\nA.B\n[k]\nbeta 2\nbeta 2\n", "rc": 0}}
+{"must": false, "flags": "-E", "pattern": "a|*b", "files": "a.txt", "wrapped": {"out": "", "rc": 2}, "plain": {"out": "", "rc": 2}}
+{"must": false, "flags": "-E", "pattern": "a|", "files": "a.txt", "wrapped": {"out": "a track $index)\nb^c a+b a?b a|b (x) {y} aa 12 foo_bar  tab\there\n*star\nab\nabab\nbeta 2\nbeta 2\n", "rc": 0}, "plain": {"out": "", "rc": 2}}
+{"must": false, "flags": "-lE", "pattern": "one|zz", "files": "a.txt b.txt", "wrapped": {"out": "b.txt\n", "rc": 0}, "plain": {"out": "b.txt\n", "rc": 0}}
 {"must": false, "flags": "-E", "pattern": "()", "files": "a.txt", "wrapped": {"out": "", "rc": 2}, "plain": {"out": "a track $index)\nb^c a+b a?b a|b (x) {y} aa 12 foo_bar  tab\there\n*star\n\nend$\nab\nabab\nA.B\n[k]\nbeta 2\nbeta 2\n", "rc": 0}}
 {"must": false, "flags": "-E", "pattern": "(a)(b)\\2", "files": "a.txt", "wrapped": {"out": "", "rc": 2}, "plain": {"out": "", "rc": 1}}
 {"must": false, "flags": "-E", "pattern": "\\$", "files": "a.txt", "wrapped": {"out": "a track $index)\nend$\n", "rc": 0}, "plain": {"out": "a track $index)\nend$\n", "rc": 0}}
@@ -156,7 +174,7 @@
 {"must": false, "flags": "-cE", "pattern": "\\.", "files": "a.txt", "wrapped": {"out": "1\n", "rc": 0}, "plain": {"out": "1\n", "rc": 0}}
 {"must": false, "flags": "-xE", "pattern": "ab|abab", "files": "a.txt", "wrapped": {"out": "ab\nabab\n", "rc": 0}, "plain": {"out": "ab\nabab\n", "rc": 0}}
 {"must": false, "flags": "-xE", "pattern": "(ab)+", "files": "a.txt", "wrapped": {"out": "ab\nabab\n", "rc": 0}, "plain": {"out": "ab\nabab\n", "rc": 0}}
-{"must": false, "flags": "-xE", "pattern": "a|ab", "files": "a.txt b.txt", "wrapped": {"out": "b.txt:ab\na.txt:ab\n", "rc": 0}, "plain": {"out": "a.txt:ab\nb.txt:ab\n", "rc": 0}}
+{"must": false, "flags": "-xE", "pattern": "a|ab", "files": "a.txt b.txt", "wrapped": {"out": "a.txt:ab\nb.txt:ab\n", "rc": 0}, "plain": {"out": "a.txt:ab\nb.txt:ab\n", "rc": 0}}
 {"must": false, "flags": "-oi", "pattern": "B", "files": "a.txt", "wrapped": {"out": "b\nb\nb\nb\nb\nb\nb\nb\nb\nB\nb\nb\n", "rc": 0}, "plain": {"out": "b\nb\nb\nb\nb\nb\nb\nb\nb\nB\nb\nb\n", "rc": 0}}
 {"must": false, "flags": "-c", "pattern": "é", "files": "a.txt", "wrapped": {"out": "0\n", "rc": 1}, "plain": {"out": "0\n", "rc": 1}}
 {"must": false, "flags": "-c", "pattern": ".", "files": "a.txt", "wrapped": {"out": "10\n", "rc": 0}, "plain": {"out": "10\n", "rc": 0}}

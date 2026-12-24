@@ -53,7 +53,7 @@ const DISPOSABLE: [&str; 3] = ["/tmp/", "/private/tmp/", "/var/folders/"];
 
 /// Whether this is a conversation the console's own tests made — hidden from the
 /// list only.
-fn disposable(dir: &str) -> bool {
+pub(crate) fn disposable(dir: &str) -> bool {
     DISPOSABLE.iter().any(|temp| dir.starts_with(temp))
 }
 
@@ -405,7 +405,7 @@ fn shown_sign(names: &[String], text: String) -> String {
 }
 
 /// One line of a landmark, cut to [`SIGN`].
-fn sign(text: &str) -> String {
+pub(crate) fn sign(text: &str) -> String {
     let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
     match flat.char_indices().nth(SIGN) {
         Some((end, _)) => format!("{}…", &flat[..end]),
@@ -413,63 +413,54 @@ fn sign(text: &str) -> String {
     }
 }
 
-/// How far back to look for the compaction boundary, and how much to read first.
-/// The last compaction sits within the final megabytes.
-const COMPACTION_WINDOW: u64 = 8 * 1024 * 1024;
-const COMPACTION_LIMIT: u64 = 64 * 1024 * 1024;
-
-/// Where a seed can start counting with the same result: the last compaction, which
-/// resets the count. 0 when none is within [`COMPACTION_LIMIT`].
-pub fn seed_from(path: &Path) -> u64 {
+/// The last line before byte `end` that `wanted` picks, by the byte it begins at:
+/// looked for backwards, about `limit` bytes far.
+pub(crate) fn last_line(
+    path: &Path,
+    end: u64,
+    limit: u64,
+    wanted: impl Fn(&str) -> bool,
+) -> Option<u64> {
     use std::io::{Read, Seek, SeekFrom};
 
-    let Ok(meta) = std::fs::metadata(path) else {
-        return 0;
-    };
-    let end = meta.len();
-    let Ok(mut file) = std::fs::File::open(path) else {
-        return 0;
-    };
-
-    let mut span = COMPACTION_WINDOW;
-    loop {
-        let start = end.saturating_sub(span);
-        if file.seek(SeekFrom::Start(start)).is_err() {
-            return 0;
-        }
-        let mut buf = Vec::new();
-        // `by_ref`: the span may widen.
-        if file
-            .by_ref()
-            .take(end - start)
-            .read_to_end(&mut buf)
-            .is_err()
-        {
-            return 0;
-        }
-
-        let mut at = start;
-        let mut found = None;
-        for (index, line) in buf.split_inclusive(|byte| *byte == b'\n').enumerate() {
-            // A mid-file chunk's first line is a fragment.
-            let whole = start == 0 || index > 0;
-            if whole
-                && crate::protocol::read_recorded(&String::from_utf8_lossy(line))
-                    .iter()
-                    .any(|event| matches!(event, crate::protocol::Event::Compacted))
-            {
-                found = Some(at);
+    /// How much to read at a time.
+    const PART: u64 = 8 * 1024 * 1024;
+    let mut file = std::fs::File::open(path).ok()?;
+    let end = end.min(file.metadata().ok()?.len());
+    let (mut at, mut part) = (end, PART);
+    while at > 0 && end - at < limit {
+        let start = at.saturating_sub(part);
+        let mut read = vec![0; (at - start) as usize];
+        file.seek(SeekFrom::Start(start)).ok()?;
+        file.read_exact(&mut read).ok()?;
+        // The line `start` cuts is read whole with the part before it.
+        let newline = read.iter().position(|byte| *byte == b'\n');
+        let cut = match start {
+            0 => 0,
+            _ => newline.map_or(read.len(), |newline| newline + 1),
+        };
+        // One line filled it: a larger part.
+        part = if cut == read.len() { part * 2 } else { PART };
+        for line in read[cut..].split_inclusive(|byte| *byte == b'\n').rev() {
+            at -= line.len() as u64;
+            if wanted(&String::from_utf8_lossy(line)) {
+                return Some(at);
             }
-            at += line.len() as u64;
         }
-        if let Some(offset) = found {
-            return offset;
-        }
-        if start == 0 || span >= COMPACTION_LIMIT {
-            return 0;
-        }
-        span = span.saturating_mul(2);
     }
+    None
+}
+
+/// Where a seed can start counting with the same result: the last compaction, which
+/// resets the count. 0 when none is near the end.
+pub fn seed_from(path: &Path) -> u64 {
+    const LIMIT: u64 = 64 * 1024 * 1024;
+    let compacted = |line: &str| {
+        crate::protocol::read_recorded(line)
+            .iter()
+            .any(|event| matches!(event, crate::protocol::Event::Compacted))
+    };
+    last_line(path, u64::MAX, LIMIT, compacted).unwrap_or(0)
 }
 
 /// Count what was appended since `so_far`, stopping before a partial last line. A
