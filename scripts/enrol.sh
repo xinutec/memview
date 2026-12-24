@@ -24,17 +24,17 @@ trap 'rm -rf "$WORK"' EXIT
 # Fresh, so a compromised phone cannot have its answer ready.
 CHALLENGE="$(openssl rand -hex 32)"
 
-# A Pixel 5 is often connected too; enrol only the Pixel 9.
-for EP in "${1:-}" "10.100.0.12:5555"; do
+# Other phones are often connected too; enrol only one he carries.
+for EP in "${1:-}" "10.100.0.19:5555"; do
   [ -z "$EP" ] && continue
   [[ "$EP" == *:* ]] || EP="$EP:5555"
   "$ADB" connect "$EP" 2>&1 | grep -iE "connected|already" >/dev/null || continue
   MODEL="$("$ADB" -s "$EP" shell getprop ro.product.model 2>/dev/null | tr -d '\r')"
-  [ "$MODEL" = "Pixel 9" ] && DEVICE="$EP" && break
-  echo "  skip $EP — reports model '$MODEL', not 'Pixel 9'." >&2
+  case "$MODEL" in "Pixel 11" | "Pixel 9") DEVICE="$EP" && break ;; esac
+  echo "  skip $EP — reports model '$MODEL', not a Pixel 11 or 9." >&2
 done
 if [ -z "${DEVICE:-}" ]; then
-  echo "Pixel 9 not reachable. Pass its ip:port as an argument." >&2
+  echo "Pixel 11 not reachable. Pass its ip:port as an argument." >&2
   exit 1
 fi
 
@@ -47,7 +47,7 @@ sleep 5
 # exec-out: `adb shell`'s pty turns LF into CRLF and breaks the PEM.
 "$ADB" -s "$DEVICE" exec-out run-as "$PACKAGE" cat "files/enrolment.pem" > "$WORK/chain.pem"
 if [ ! -s "$WORK/chain.pem" ]; then
-  echo "The phone wrote no chain. Is the app installed (plan-run android-pixel9)," >&2
+  echo "The phone wrote no chain. Is the app installed (plan-run android-pixel11)," >&2
   echo "and did it come to the foreground?" >&2
   exit 1
 fi
