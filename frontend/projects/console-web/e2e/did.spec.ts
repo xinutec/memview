@@ -43,6 +43,7 @@ const DID = {
     {
       path: `${HOME}/memview/console/tui/src/markdown.rs`,
       repo: 'memview',
+      within: 'console/tui/src/markdown.rs',
       added: 114,
       removed: 52,
       calls: ['c1'],
@@ -50,6 +51,7 @@ const DID = {
     {
       path: `${HOME}/memview/console/tui/src/lines.rs`,
       repo: 'memview',
+      within: 'console/tui/src/lines.rs',
       added: 37,
       removed: 17,
       calls: ['c1'],
@@ -57,14 +59,23 @@ const DID = {
     {
       path: `${HOME}/memview/docs/agent-console.md`,
       repo: 'memview',
+      within: 'docs/agent-console.md',
       added: 4,
       removed: 0,
       calls: ['c1'],
     },
-    { path: `${HOME}/memview/gate.json`, repo: 'memview', added: 13, removed: 0, calls: [] },
+    {
+      path: `${HOME}/memview/gate.json`,
+      repo: 'memview',
+      within: 'gate.json',
+      added: 13,
+      removed: 0,
+      calls: [],
+    },
     {
       path: `${HOME}/kubes/dhall/a-directory-with-a-long-name-for-a-phone/networkpolicy.yaml`,
       repo: 'kubes',
+      within: 'dhall/a-directory-with-a-long-name-for-a-phone/networkpolicy.yaml',
       added: 0,
       removed: 9,
       calls: ['c2'],
@@ -74,13 +85,20 @@ const DID = {
   checked: [
     {
       name: 'tests of console-tui',
+      repo: 'memview',
+      gated: false,
       runs: [
         { call: 'c1', ok: false, says: '1 failed, 67 passed' },
         { call: 'c2', ok: true, says: '69 passed' },
       ],
     },
-    { name: 'clippy', runs: [{ call: 'c1' }] },
-    { name: 'commit gate', runs: [{ call: 'c2', ok: false, says: '1 of 26 checks failed' }] },
+    { name: 'clippy', repo: 'memview', gated: false, runs: [{ call: 'c1' }] },
+    {
+      name: 'commit gate',
+      repo: 'memview',
+      gated: false,
+      runs: [{ call: 'c2', ok: false, says: '1 of 26 checks failed' }],
+    },
   ],
   commits: [
     {
@@ -166,7 +184,11 @@ async function mockDid(page: Page): Promise<void> {
   await page.route('**/api/sessions/*/did?**', (r) =>
     r.fulfill({ json: [EARLIER, DID] satisfies Done[] }),
   );
-  await page.route(`**/api/sessions/*/did/${AT}`, (r) => r.fulfill({ json: TOLD satisfies Told }));
+  await page.route(`**/api/sessions/*/did/${AT}`, (r) => r.fulfill({ json: DID satisfies Done }));
+  // Its key is a path, slashes and all.
+  await page.route(`**/api/sessions/*/did/${AT}/**`, (r) =>
+    r.fulfill({ json: TOLD satisfies Told }),
+  );
   await page.route('**/api/sessions/*/earlier*', (r) =>
     r.fulfill({ json: { events: [], from: 0 } satisfies Earlier }),
   );
@@ -287,7 +309,7 @@ test('the page keeps up while the session is at work on it @ phone width', async
     asked += 1;
     const over = asked > 1;
     const did = { ...DID, latest: !over, running: over ? 0 : 1, calls: over ? 63 : 62 };
-    return r.fulfill({ json: { did, events: [] } satisfies Told });
+    return r.fulfill({ json: did satisfies Done });
   });
   await page.goto(`/s/${RUNNING.id}/did/${AT}`);
   const lede = page.locator('app-did-view .lede');

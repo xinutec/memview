@@ -4,7 +4,7 @@
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use console::did::{Dids, Done, Of};
+use console::did::{Dids, Done, Of, Part, Row, Told};
 use serde_json::{Value, json};
 
 const SESSION: &str = "11111111-2222-3333-4444-555555555555";
@@ -114,6 +114,16 @@ impl Session {
         dids.since(&self.of(&transcript, &edits), from, to)
     }
 
+    /// The message at byte `at`, and one row of it whole.
+    fn told(&self, dids: &Dids, at: u64, row: Option<(Part, &str)>) -> Option<Told> {
+        let (transcript, edits) = (self.dir.join("t.jsonl"), self.dir.join("edits"));
+        let row = row.map(|(part, key)| Row {
+            part,
+            key: key.to_string(),
+        });
+        dids.one(&self.of(&transcript, &edits), at, row.as_ref())
+    }
+
     fn of<'a>(&self, transcript: &'a Path, edits: &'a Path) -> Of<'a> {
         Of {
             session: SESSION,
@@ -145,6 +155,14 @@ impl Session {
         assert!(out.status.success(), "{args:?}: {out:?}");
         String::from_utf8_lossy(&out.stdout).trim().to_string()
     }
+}
+
+/// A file's changed regions, before and after.
+fn regions(file: &console::did::Changed) -> Vec<(&str, &str)> {
+    let hunks = file.hunks.iter();
+    hunks
+        .map(|hunk| (hunk.before.as_str(), hunk.after.as_str()))
+        .collect()
 }
 
 /// Each message, and how many calls were made for it.
@@ -272,22 +290,52 @@ fn a_file_is_its_change_over_every_call() {
         s.predicts(call, "a.rs", before, after, "agreed");
         s.returns(call, true, "", json!({}));
     }
-    let (transcript, edits) = (s.dir.join("t.jsonl"), s.dir.join("edits"));
-    let told = Dids::default()
-        .one(&s.of(&transcript, &edits), 0)
+    let dids = Dids::default();
+    let told = s
+        .told(&dids, 0, Some((Part::Changed, &*s.path("a.rs"))))
         .expect("told");
     let [changed] = &told.did.changed[..] else {
         panic!("{:?}", told.did.changed);
     };
-    let regions: Vec<_> = changed
-        .hunks
-        .iter()
-        .map(|h| (h.before.as_str(), h.after.as_str()))
-        .collect();
-    assert_eq!(regions, [("0\na\nb\nc\n", "0\na\nB3\nc\n")]);
+    assert_eq!(regions(changed), [("0\na\nb\nc\n", "0\na\nB3\nc\n")]);
     assert_eq!((changed.added, changed.removed), (1, 1));
     // Every call it names comes with it: made, returned, and what it changed.
     assert_eq!(told.events.len(), 15);
+    // And neither its change nor its calls where only the rows are asked for.
+    let told = s.told(&dids, 0, None).expect("told");
+    assert_eq!((told.did.changed[0].added, told.events.len()), (1, 0));
+    assert!(told.did.changed[0].hunks.is_empty());
+}
+
+/// One row of a page is opened at a time, and the others may be hundreds.
+#[test]
+fn a_row_comes_with_its_own_calls_and_no_others() {
+    let mut s = Session::new("row");
+    s.says("m1", "Go");
+    for (call, command) in [("c1", "./edit.sh"), ("c2", "./edit.sh"), ("c3", "git push")] {
+        s.runs(call, command);
+        s.predicts(call, &format!("{call}.rs"), "", "a\n", "agreed");
+        s.returns(call, true, "", json!({}));
+    }
+    s.runs("c4", "cargo test && kubectl rollout restart deploy/x");
+    s.returns("c4", true, "", json!({}));
+    let dids = Dids::default();
+    let calls = |part, key: &str| {
+        let told = s.told(&dids, 0, Some((part, key))).expect("told");
+        let whole = told.did.changed.iter().filter(|one| !one.hunks.is_empty());
+        let mut calls: Vec<String> = Vec::new();
+        for timed in told.events {
+            if let console::protocol::Event::Tool { id, .. } = timed.event {
+                calls.push(id);
+            }
+        }
+        (whole.count(), calls.join(" "))
+    };
+    let c2 = s.path("c2.rs");
+    assert_eq!(calls(Part::Changed, &c2), (1, "c2".to_string()));
+    assert_eq!(calls(Part::Checked, "did-row:tests"), (0, "c4".to_string()));
+    assert_eq!(calls(Part::Outside, "pushed"), (0, "c3".to_string()));
+    assert_eq!(calls(Part::Outside, "no such act"), (0, String::new()));
 }
 
 #[test]
@@ -395,6 +443,174 @@ fn a_commit_is_gits_word_and_so_are_the_files_nobody_followed() {
          r b.rs +2 -0 []\n\
          r: fix: both (2 files) by c1\n"
     );
+}
+
+/// A step nobody could follow may have changed a file beside the ones followed: a
+/// commit that holds it says what became of it, whole.
+#[test]
+fn a_committed_file_changed_as_git_says_and_since_as_the_calls_do() {
+    let mut s = Session::new("held");
+    s.repo("r");
+    let root = s.git("r", &["rev-parse", "--show-toplevel"]);
+    let write = |s: &Session, text: &str| std::fs::write(s.dir.join("r/a.rs"), text);
+    write(&s, "one\ntwo\n").expect("writes");
+    s.git("r", &["add", "-A"]);
+    s.git("r", &["commit", "-q", "-m", "first"]);
+    let edits = |s: &Session, call: &str, before: &str, after: &str| {
+        let path = format!("{root}/a.rs");
+        s.append(
+            &format!("edits/{SESSION}.jsonl"),
+            &json!({"call": call, "hunks": [{"path": path, "before": before, "after": after}]}),
+        );
+        s.append(
+            "edits/outcomes.jsonl",
+            &json!({"session": SESSION, "call": call, "path": path, "outcome": "agreed"}),
+        );
+    };
+    let commits = |s: &mut Session, call: &str, how: &[&str]| {
+        s.runs(
+            call,
+            "cd r && git add -A && git commit -q -m 'both' && git log --oneline -1",
+        );
+        s.git("r", &["add", "-A"]);
+        s.git("r", how);
+        let sha = s.git("r", &["rev-parse", "--short", "HEAD"]);
+        s.returns(call, true, &format!("{sha} both"), json!({}));
+    };
+    s.says("m1", "Go");
+    // One line followed, then three that were not, and a file of its own.
+    s.runs("c1", "cd r && ./edit.sh && ./generate.sh");
+    edits(&s, "c1", "one\ntwo\n", "one\n2\n");
+    s.returns("c1", true, "", json!({}));
+    write(&s, "one\n2\nx\n").expect("writes");
+    std::fs::write(s.dir.join("r/b.rs"), "b\n").expect("writes");
+    commits(&mut s, "c2", &["commit", "-q", "-m", "both"]);
+    let dids = Dids::default();
+    let row = |s: &Session, name: &str| {
+        let path = format!("{root}/{name}");
+        let told = s
+            .told(&dids, 0, Some((Part::Changed, &path)))
+            .expect("told");
+        let mut files = told.did.changed.into_iter();
+        files.find(|file| file.path == path).expect("listed")
+    };
+    let a = row(&s, "a.rs");
+    assert_eq!(
+        (a.added, a.removed, a.calls.join(" ")),
+        (2, 1, "c1".to_string())
+    );
+    assert_eq!(regions(&a), [("one\ntwo\n", "one\n2\nx\n")]);
+    // Known from the commit alone, and drawn from it.
+    let b = row(&s, "b.rs");
+    assert_eq!((b.added, b.calls.len()), (1, 0));
+    assert_eq!(regions(&b), [("", "b\n")]);
+    // Made again, it is counted once.
+    write(&s, "one\n2\nx\ny\n").expect("writes");
+    commits(&mut s, "c3", &["commit", "-q", "--amend", "-m", "both"]);
+    assert_eq!(row(&s, "a.rs").added, 3);
+    // What came after it is beside it.
+    s.runs("c4", "cd r && ./edit.sh");
+    edits(&s, "c4", "one\n", "eins\n");
+    s.returns("c4", true, "", json!({}));
+    let a = row(&s, "a.rs");
+    assert_eq!(
+        (a.added, a.removed, a.calls.join(" ")),
+        (4, 2, "c1 c4".to_string())
+    );
+    assert_eq!(regions(&a).last(), Some(&("one\n", "eins\n")));
+}
+
+/// A check that failed, and that the work's commit gate then passed, does not stand
+/// failed; one in another repository does.
+#[test]
+fn a_gate_that_passed_since_answers_for_an_earlier_failure() {
+    let mut s = Session::new("gated");
+    for repo in ["r", "q"] {
+        std::fs::create_dir_all(s.dir.join(repo).join(".git")).expect("a repository");
+    }
+    let says = |s: &mut Session, call: &str, command: &str, ok, printed: &str| {
+        s.runs(call, command);
+        s.returns(call, ok, printed, json!({}));
+    };
+    let gate = "✓ r gate passed (12 checks, 1m 2s wall, 2m of rows)\n[main 1234567] fix";
+    s.says("m1", "Go");
+    says(
+        &mut s,
+        "c1",
+        "cd r && cargo test",
+        false,
+        "test result: FAILED. 3 passed; 1 failed; 0 ignored",
+    );
+    says(
+        &mut s,
+        "c2",
+        "cd q && cargo test",
+        false,
+        "test result: FAILED. 1 passed; 2 failed; 0 ignored",
+    );
+    says(&mut s, "c3", "cd r && git commit -m fix", true, gate);
+    says(
+        &mut s,
+        "c4",
+        "cd r && cargo clippy",
+        false,
+        "error: could not compile `r` (lib) due to 1 previous error",
+    );
+    let all = s.since(&Dids::default(), 0, None);
+    let stands: Vec<_> = all[0]
+        .checked
+        .iter()
+        .map(|one| {
+            let repo = one.repo.as_deref().unwrap_or("-");
+            (one.name.as_str(), repo, one.runs.len(), one.gated)
+        })
+        .collect();
+    assert_eq!(
+        stands,
+        [
+            // The same words in two repositories are two checks.
+            ("tests", "r", 1, true),
+            ("tests", "q", 1, false),
+            ("commit gate", "r", 1, false),
+            // And one that failed after it still stands.
+            ("clippy", "r", 1, false),
+        ]
+    );
+}
+
+/// A worktree is a checkout of its repository, whatever its directory is called.
+#[test]
+fn a_file_changed_in_two_checkouts_is_one() {
+    let mut s = Session::new("worktree");
+    s.repo("r");
+    s.git("r", &["worktree", "add", "-q", "--detach", "../w"]);
+    s.says("m1", "Go");
+    for (call, name) in [
+        ("c1", "w/src/a.rs"),
+        ("c2", "r/src/a.rs"),
+        ("c3", "w/src/a.rs"),
+    ] {
+        s.runs(call, "cd w && ./edit.sh");
+        s.predicts(call, name, "", &format!("{call}\n"), "agreed");
+        s.returns(call, true, "", json!({}));
+    }
+    s.runs("c4", "cd w && cargo test");
+    s.returns(
+        "c4",
+        true,
+        "test result: ok. 1 passed; 0 failed; 0 ignored",
+        json!({}),
+    );
+    let all = s.since(&Dids::default(), 0, None);
+    assert_eq!(
+        drawn(&all[0]),
+        "Go: 4 calls, 0 failed\n\
+         r a.rs +3 -0 [\"c1\", \"c2\", \"c3\"]\n\
+         tests: ✓ 1 passed\n"
+    );
+    let file = &all[0].changed[0];
+    assert_eq!(file.within.as_deref(), Some("src/a.rs"));
+    assert_eq!(all[0].checked[0].repo.as_deref(), Some("r"));
 }
 
 /// A commit a script made is known by git's own words, where it printed them.
@@ -536,9 +752,9 @@ fn the_latest_message_asked_for_alone_is_read_on() {
     s.says("m1", "Go");
     s.runs("c1", "git status");
     let dids = Dids::default();
-    let (transcript, edits) = (s.dir.join("t.jsonl"), s.dir.join("edits"));
+    let transcript = s.dir.join("t.jsonl");
     let one = |s: &Session| {
-        let told = dids.one(&s.of(&transcript, &edits), 0).expect("told");
+        let told = s.told(&dids, 0, None).expect("told");
         (told.did.calls, told.did.running)
     };
     assert_eq!(one(&s), (1, 1));

@@ -6,12 +6,18 @@ import type { Hunk } from "./Hunk";
  */
 export type Changed = { path: string, 
 /**
- * The repository it is in, by its directory's name.
+ * The repository it is in, by its directory's name: a worktree's is that of the
+ * repository it is of.
  */
 repo?: string, 
 /**
- * Lines, over the whole of it: what one call wrote and a later one took back
- * is in neither.
+ * And its path there.
+ */
+within?: string, 
+/**
+ * Lines: git's count where a commit holds the file, and what the calls changed
+ * since. Of a file in no commit, what the calls changed over all of them: what
+ * one wrote and a later one took back is in neither.
  */
 added: number, removed: number, 
 /**
@@ -20,6 +26,6 @@ added: number, removed: number,
  */
 calls: Array<string>, 
 /**
- * The change itself. Sent for one message, not in a list.
+ * The change itself. Sent for the one row asked for.
  */
 hunks?: Array<Hunk>, };

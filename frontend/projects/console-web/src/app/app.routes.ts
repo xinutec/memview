@@ -14,7 +14,7 @@ export const routes: Routes = [
   // What was done for one message, by where it begins, and one thing of it. See [[DidView]].
   { path: 's/:id/did/:at', component: DidView, data: { up: '/s/:id' } },
   {
-    path: 's/:id/did/:at/:part/:nth',
+    path: 's/:id/did/:at/:part',
     component: DidPartView,
     data: { up: '/s/:id/did/:at' },
   },

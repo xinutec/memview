@@ -126,6 +126,12 @@ type UnlistedCall = Exclude<Call['kind'], (typeof CALLS)[number]>;
 const everyCallIsListed: UnlistedCall extends never ? true : never = true;
 void everyCallIsListed;
 
+/** One row of a [[Done]]: the list it is in, and what it is there — see `did::Row`. */
+export interface Row {
+  readonly part: string;
+  readonly key: string;
+}
+
 /** One line of the transcript as drawn: what the fold makes of the events. */
 export type Entry = Said | Asked | Sent | ToolCall | Asking | Noted;
 

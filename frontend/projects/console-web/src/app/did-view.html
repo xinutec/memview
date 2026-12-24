@@ -27,7 +27,7 @@
         >
       </h2>
       @for (row of shown('changed', files()); track row.file.path) {
-        <a class="row" [routerLink]="['changed', row.nth]">
+        <a class="row" routerLink="changed" [queryParams]="{ key: row.file.path }">
           <span class="what">
             <span class="name">{{ row.name }}</span>
             <span class="about">{{ row.folder }}</span>
@@ -53,12 +53,17 @@
   @if (checks().length) {
     <section class="checked">
       <h2><span class="title">Checked</span></h2>
-      @for (row of shown('checked', checks()); track row.check.name) {
-        <a class="row" [attr.data-stand]="row.stand" [routerLink]="['checked', row.nth]">
+      @for (row of shown('checked', checks()); track row.key) {
+        <a
+          class="row"
+          [attr.data-stand]="row.stand"
+          routerLink="checked"
+          [queryParams]="{ key: row.key }"
+        >
           <mat-icon [attr.aria-label]="row.said">{{ row.icon }}</mat-icon>
           <span class="what">
             <span class="name">{{ row.check.name }}</span>
-            <span class="about">{{ row.says }}</span>
+            <span class="about">{{ row.about }}</span>
           </span>
           @if (row.check.runs.length > 1) {
             <span class="runs" role="img" [attr.aria-label]="row.check.runs.length + ' runs'">
@@ -78,7 +83,7 @@
     <section class="outside">
       <h2><span class="title">Outside the files</span></h2>
       @for (commit of commits(); track commit.sha) {
-        <a class="row" [routerLink]="['commits', $index]">
+        <a class="row" routerLink="commits" [queryParams]="{ key: commit.sha }">
           <mat-icon aria-label="committed">commit</mat-icon>
           <span class="what">
             <span class="name">{{ commit.subject }}</span>
@@ -90,7 +95,7 @@
         </a>
       }
       @for (row of shown('outside', acts()); track row.act.did) {
-        <a class="row" [routerLink]="['outside', row.nth]">
+        <a class="row" routerLink="outside" [queryParams]="{ key: row.act.did }">
           <mat-icon aria-hidden="true">north_east</mat-icon>
           <span class="what">
             <span class="name">{{ row.act.did }}</span>

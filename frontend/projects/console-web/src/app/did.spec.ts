@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { byRepository, callsOf, inShort, placed, standings, summed } from './did';
-import type { Changed, Done, Entry, Ran } from './models';
+import { byRepository, callsOf, inShort, keyOf, placed, standings, summed } from './did';
+import type { Changed, Checked, Done, Entry, Ran } from './models';
 import { blocks } from './transcript';
 
+/** A file of the repository `memview`, or of none where its path does not say so. */
 const file = (path: string, more: Partial<Changed> = {}): Changed => ({
   path,
-  repo: 'memview',
+  ...(path.includes('/memview/') && { repo: 'memview', within: path.split('/memview/')[1] }),
   added: 1,
   removed: 0,
   calls: ['c1'],
@@ -26,6 +27,7 @@ const did = (more: Partial<Done>): Done => ({
   outside: [],
   ...more,
 });
+const check = (name: string, runs: Ran[], gated = false): Checked => ({ name, runs, gated });
 const passed: Ran = { call: 'c1', ok: true, says: '69 passed' };
 const failed: Ran = { call: 'c2', ok: false, says: '1 failed' };
 const unread: Ran = { call: 'c3' };
@@ -45,12 +47,12 @@ describe('a message in short', () => {
           changed: [
             file('/home/example/Code/memview/a.rs'),
             file('/home/example/Code/memview/b.rs'),
-            file('/home/example/scratch/fix.py', { repo: undefined }),
+            file('/home/example/scratch/fix.py'),
           ],
           checked: [
-            { name: 'tests', runs: [failed, passed] },
-            { name: 'clippy', runs: [passed, failed] },
-            { name: 'tsc', runs: [unread] },
+            check('tests', [failed, passed]),
+            check('clippy', [passed, failed]),
+            check('tsc', [unread]),
           ],
           commits: [commit],
           outside: [act('task edit'), act('stopped a process'), act('pushed'), act('ran x.sh')],
@@ -61,7 +63,7 @@ describe('a message in short', () => {
 
   it('says one of a thing as one, and only what there is', () => {
     expect(inShort(did({ changed: [file('/home/example/Code/memview/a.rs')] }))).toBe('1 file');
-    expect(inShort(did({ checked: [{ name: 'tests', runs: [failed] }] }))).toBe('1 check failing');
+    expect(inShort(did({ checked: [check('tests', [failed])] }))).toBe('1 check failing');
   });
 
   it('says nothing for a message whose calls only looked, or whose one act failed', () => {
@@ -140,7 +142,7 @@ describe('the files', () => {
       name: 'lint.rs',
       folder: 'memview/reader/src',
     });
-    expect(placed(file('/home/example/scratch/fix.py', { repo: undefined }))).toEqual({
+    expect(placed(file('/home/example/scratch/fix.py'))).toEqual({
       name: 'fix.py',
       folder: '/home/example/scratch',
     });
@@ -148,8 +150,8 @@ describe('the files', () => {
 
   it('go by repository, the fullest first, then what nobody followed, and scratch last', () => {
     const names = byRepository([
-      file('/x/scratch/fix.py', { repo: undefined, added: 900 }),
-      file('/x/tui/big.rs', { repo: 'tui', added: 500 }),
+      file('/x/scratch/fix.py', { added: 900 }),
+      file('/x/tui/big.rs', { repo: 'tui', within: 'big.rs', added: 500 }),
       file('/x/memview/unseen.rs', { calls: [], added: 80 }),
       file('/x/memview/small.rs', { added: 2 }),
       file('/x/memview/large.rs', { added: 9 }),
@@ -161,19 +163,26 @@ describe('the files', () => {
 describe('the checks', () => {
   it('stand as their last run came out, and say what came before it', () => {
     const says = standings([
-      { name: 'quiet', runs: [{ call: 'c1', ok: true }] },
-      { name: 'never read', runs: [unread] },
-      { name: 'mended', runs: [failed, failed, unread, passed] },
-      { name: 'broken', runs: [passed, failed] },
-      { name: 'lost', runs: [passed, unread] },
+      check('quiet', [{ call: 'c1', ok: true }]),
+      check('never read', [unread]),
+      check('mended', [failed, failed, unread, passed]),
+      check('broken', [passed, failed]),
+      check('lost', [passed, unread]),
+      check('gated', [passed, failed], true),
     ]).map((one) => [one.check.name, one.stand, one.says]);
     expect(says).toEqual([
       ['broken', 'failed', '1 failed'],
       ['quiet', 'passed', 'passed'],
       ['mended', 'passed', '69 passed, after 2 failed'],
+      ['gated', 'passed', '1 failed, then the commit gate passed'],
       ['never read', 'unread', 'result not read'],
       ['lost', 'unread', 'last result not read; before that, 69 passed'],
     ]);
+  });
+
+  it('do not count as failing once the gate has passed, and are known by where they ran', () => {
+    expect(inShort(did({ checked: [check('tests', [failed], true)] }))).toBe('1 check passing');
+    expect(keyOf({ ...check('tests', [failed]), repo: 'memview' })).toBe('memview:tests');
   });
 });
 

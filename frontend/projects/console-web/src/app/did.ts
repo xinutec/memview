@@ -16,9 +16,9 @@ const NAMED = 3;
  */
 export function inShort(did: Done): string {
   const files = kept(did.changed).length;
-  const last = did.checked.map((check) => check.runs.at(-1)?.ok);
-  const passing = last.filter((ok) => ok === true).length;
-  const failing = last.filter((ok) => ok === false).length;
+  const stands = standings(did.checked).map((one) => one.stand);
+  const passing = stands.filter((stand) => stand === 'passed').length;
+  const failing = stands.filter((stand) => stand === 'failed').length;
   const checks = [
     passing && `${many(passing, 'check')} passing`,
     failing && `${passing ? failing : many(failing, 'check')} failing`,
@@ -84,8 +84,8 @@ export function kept(files: readonly Changed[]): Changed[] {
 /** A file's name, and where it is: in its repository, or by its whole path. */
 export function placed(file: Changed): { name: string; folder: string } {
   const name = file.path.split('/').at(-1) ?? file.path;
-  const top = file.repo === undefined ? -1 : file.path.indexOf(`/${file.repo}/`);
-  return { name, folder: file.path.slice(top + 1, -name.length - 1) };
+  const whole = file.within === undefined ? file.path : `${file.repo ?? ''}/${file.within}`;
+  return { name, folder: whole.slice(0, -name.length - 1) };
 }
 
 /**
@@ -107,7 +107,10 @@ export function byRepository(files: readonly Changed[]): Changed[] {
   );
 }
 
-/** How a check stands: by its last run, whatever the ones before it said. */
+/**
+ * How a check stands: by its last run, whatever the ones before it said; or, if
+ * that failed, by the commit gate, where it has passed since.
+ */
 export type Stand = 'failed' | 'passed' | 'unread';
 
 export interface Standing {
@@ -116,13 +119,18 @@ export interface Standing {
   readonly says: string;
 }
 
+/** What tells a check from the others, as the runner spells it: `Checked::key`. */
+export function keyOf(check: Checked): string {
+  return `${check.repo ?? ''}:${check.name}`;
+}
+
 /** Each check in a sentence, what failed first and what nothing is known of last. */
 export function standings(checks: readonly Checked[]): Standing[] {
   const order: readonly Stand[] = ['failed', 'passed', 'unread'];
   return checks
     .map((check) => {
-      const last = check.runs.at(-1);
-      const stand: Stand = last?.ok === undefined ? 'unread' : last.ok ? 'passed' : 'failed';
+      const ok = check.runs.at(-1)?.ok;
+      const stand: Stand = ok === undefined ? 'unread' : ok || check.gated ? 'passed' : 'failed';
       return { check, stand, says: saying(check, stand) };
     })
     .sort((a, b) => order.indexOf(a.stand) - order.indexOf(b.stand));
@@ -140,6 +148,7 @@ function saying(check: Checked, stand: Stand): string {
   if (stand === 'unread' || !last) {
     return last ? `last result not read; before that, ${words(last)}` : 'result not read';
   }
+  if (check.gated) return `${words(last)}, then the commit gate passed`;
   const before = known.slice(0, -1).filter((run) => !run.ok).length;
   return stand === 'passed' && before ? `${words(last)}, after ${before} failed` : words(last);
 }

@@ -24,8 +24,9 @@
       ></li>
     }
   </ol>
-} @else if (waiting() && !trouble()) {
-  <mat-progress-bar mode="indeterminate" />
-} @else if (!trouble()) {
+} @else if (!waiting() && !trouble()) {
   <p class="about">Nothing of what was done is here any more.</p>
+}
+@if (waiting() && !trouble()) {
+  <mat-progress-bar mode="indeterminate" />
 }

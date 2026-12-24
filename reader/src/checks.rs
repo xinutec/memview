@@ -26,6 +26,8 @@ pub struct Check {
     /// What it checks, in a few words: `tests of reader`, `clippy`, `commit gate`.
     pub name: String,
     pub tool: Tool,
+    /// The directory it ran in, where the script says.
+    pub dir: Option<String>,
     settles: Settles,
     ran: Ran,
     /// The call's next check runs only when this one passes.
@@ -114,7 +116,10 @@ pub fn of(script: &Script, steps: &[Step]) -> Vec<Check> {
     let found: Vec<(usize, String, Tool)> = steps
         .iter()
         .enumerate()
-        .filter_map(|(at, step)| named(step).map(|(name, tool)| (at, name, tool)))
+        .filter_map(|(at, step)| {
+            let (name, tool) = named(command(step), step.op.as_ref())?;
+            Some((at, name, tool))
+        })
         .collect();
     found
         .iter()
@@ -131,6 +136,7 @@ pub fn of(script: &Script, steps: &[Step]) -> Vec<Check> {
             Check {
                 name: name.clone(),
                 tool: *tool,
+                dir: steps[*at].cwd.clone(),
                 settles: match (last_chain && !piped, certain(steps, *at)) {
                     (true, true) if at + 1 == steps.len() => Settles::Both,
                     (true, _) if steps[*at].reached != Reached::Sometimes => Settles::Zero,
@@ -153,9 +159,9 @@ pub fn of(script: &Script, steps: &[Step]) -> Vec<Check> {
                 },
                 silence: readers
                     .filter(|_| within(steps, *at).all(|step| !redirected(&steps[step])))
-                    .map(|readers| silence(*tool, is_script(&steps[*at]), &readers))
+                    .map(|readers| silence(*tool, is_script(command(&steps[*at])), &readers))
                     .unwrap_or_default(),
-                script: is_script(&steps[*at]),
+                script: is_script(command(&steps[*at])),
                 logs: steps[*at]
                     .files
                     .iter()
@@ -261,17 +267,31 @@ fn furniture(step: &Step) -> bool {
             .is_some_and(|head| CONTEXT.contains(&basename(head)))
 }
 
-/// What a step checks and whose words it answers in, when it is a check.
-fn named(step: &Step) -> Option<(String, Tool)> {
+/// The command line of the check a step runs: its own, or one it gives a script to
+/// run, as `with-test-db -- cargo test` does.
+fn command(step: &Step) -> &[String] {
+    let argv = innermost(&step.argv);
+    let runs = matches!(step.op, Some(Op::Run { .. }))
+        || matches!(argv, [nix, run, ..] if nix == "nix" && run == "run");
+    let given = (1..argv.len()).filter(|at| runs && (*at == 1 || argv[at - 1] == "--"));
+    given
+        .map(|at| innermost(&argv[at..]))
+        .find(|given| named(given, None).is_some_and(|(_, tool)| tool != Tool::Other))
+        .unwrap_or(argv)
+}
+
+/// What a command line checks and whose words it answers in, when it is a check.
+/// `op` is what the step it is of does.
+fn named(argv: &[String], op: Option<&Op>) -> Option<(String, Tool)> {
     if matches!(
-        step.op,
+        op,
         Some(Op::Nested { .. } | Op::Remote { .. } | Op::RemoteRun { .. } | Op::Write { .. })
     ) {
         return None;
     }
-    let argv = innermost(&step.argv);
     let head = basename(argv.first()?);
-    if CONTEXT.contains(&head) {
+    // An unresolved `$B` names no program.
+    if CONTEXT.contains(&head) || head.starts_with('$') {
         return None;
     }
     let words: Vec<&str> = argv[1..]
@@ -334,7 +354,9 @@ fn named(step: &Step) -> Option<(String, Tool)> {
         ("nix", "build") => (of("nix build", named), Tool::Nix),
         ("nix", "flake") if named == ["check"] => ("nix flake check".to_string(), Tool::Nix),
         ("nix", "run") => {
-            let run = named.first()?.rsplit('#').next()?;
+            // `git+file:../dev-lint?ref=HEAD`: a flake whose own program it is.
+            let run = named.first()?.rsplit('#').next()?.split('?').next()?;
+            let run = basename(run);
             if !says_check(run) {
                 return None;
             }
@@ -347,7 +369,7 @@ fn named(step: &Step) -> Option<(String, Tool)> {
             _ => return None,
         },
         (_, _) if is_python(head) => {
-            let Some(Op::Run { script }) = &step.op else {
+            let Some(Op::Run { script }) = op else {
                 return None;
             };
             let script = stem(basename(script));
@@ -366,10 +388,9 @@ fn stem(name: &str) -> &str {
     name.split_once('.').map_or(name, |(stem, _)| stem)
 }
 
-/// Whether a package manager runs the step's command as one of its scripts.
-fn is_script(step: &Step) -> bool {
-    innermost(&step.argv)
-        .first()
+/// Whether a package manager runs a command as one of its scripts.
+fn is_script(argv: &[String]) -> bool {
+    argv.first()
         .is_some_and(|head| matches!(basename(head), "pnpm" | "npm" | "yarn" | "bun"))
 }
 

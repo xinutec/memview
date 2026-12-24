@@ -1310,16 +1310,21 @@ also tells of the message that stretch belongs to, however far back it was said.
 
 The console folds it (`console/src/did.rs`) and the client draws it.
 
-- **Git says what changed; the reader says who changed it.** A file is a call's
-  only when the console saw it end as the evaluator predicted, or an edit tool
-  said so. What a commit holds beyond that is listed too, as _changed by a step it
-  could not follow_: how many of those there are is how far the reader still has
-  to go.
+- **Git says what changed; the reader says who changed it.** Where a commit holds a
+  file, its lines are counted and its diff drawn as git has them, and what the calls
+  changed after it beside that: a step nobody followed can have changed a file as
+  well as the ones that were. A file is a call's only when the console saw it end as
+  the evaluator predicted, or an edit tool said so. One no call explains is listed as
+  _changed by a step it could not follow_: how many of those there are is how far the
+  reader still has to go.
 - **A check says what its output says, or nothing.** `reader/src/checks.rs` names
   the checks a call runs and reads their answers off the lines each tool prints,
   the exit status where it is the check's own, and silence where the evaluator says
   a failure would have been shown. What none of those settle is drawn as _not
   read_. A wrong verdict is worse than none.
+- **A check stands as its last run came out**, in the repository it ran in: the same
+  words in two repositories are two checks. One that failed stands no longer once the
+  commit gate there has passed, which runs the repository's checks.
 - **Outside is what changes something**, `reader/src/outside.rs`: a rollout
   restarted, a message sent, a phone tapped. A look is not listed, wherever it ran.
 - **A message is one somebody sent, and that is what its id says.** What the CLI
@@ -1329,6 +1334,10 @@ The console folds it (`console/src/did.rs`) and the client draws it.
   gigabytes and is never read from its head. The page is folded from there; a
   stretch further back is folded for whoever scrolls to it, and the end of the
   transcript is held and read on, which costs milliseconds.
+- **The page asks for its rows, and a row for its own calls.** Both are read again
+  while the session works, and everything behind every row runs to megabytes. A row
+  is asked for by what it is — a path, a check, a commit — since its place in the
+  list moves as more is done.
 - **Nothing is stored.** The transcript, the record of predictions and git hold all
   of it.
 

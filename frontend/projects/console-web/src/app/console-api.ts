@@ -30,6 +30,7 @@ import {
   type SudoAnswer,
   type Task,
   type Timed,
+  type Row,
   type Told,
   type Returned,
   type Unreached,
@@ -103,9 +104,15 @@ export class ConsoleApi {
     return this.http.get<Done[]>(`${session(id)}/did`, { params });
   }
 
-  /** The same for the message that begins at `at`, with the calls it names. */
-  didOne(id: string, at: number): Observable<Told> {
-    return this.http.get<Told>(`${session(id)}/did/${at}`);
+  /** The same for the message that begins at `at`. */
+  didOne(id: string, at: number): Observable<Done> {
+    return this.http.get<Done>(`${session(id)}/did/${at}`);
+  }
+
+  /** And one row of it whole: a file's change, and the calls behind it. */
+  didRow(id: string, at: number, { part, key }: Row): Observable<Told> {
+    const row = `${session(id)}/did/${at}/${encodeURIComponent(part)}`;
+    return this.http.get<Told>(row, { params: { key } });
   }
 
   /** A workflow run the session launched: its agents by phase. */

@@ -68,6 +68,58 @@ fn a_check_is_named_by_what_it_checks() {
     assert_eq!(names("ssh isis 'cd /srv/x && cargo test'"), ["tests"]);
 }
 
+/// `scripts/dev cargo test` runs the tests, whatever the script does around them.
+#[test]
+fn a_script_given_a_check_to_run_is_named_by_it() {
+    assert_eq!(
+        names("scripts/dev cargo nextest run -p backend"),
+        ["tests of backend"]
+    );
+    assert_eq!(names("L=/x; $L/in.sh pnpm run lint"), ["lint"]);
+    assert_eq!(names("./sh.sh cargo fmt --check"), ["formatting"]);
+    assert_eq!(
+        names("nix run ../dev-lint#with-test-db -- --user u --port 33 -- cargo test --test db"),
+        ["tests"]
+    );
+    // It answers in that check's words.
+    assert_eq!(
+        said(
+            "./sh.sh cargo test",
+            "test result: ok. 3 passed; 0 failed; 0 ignored",
+            None
+        ),
+        ["✓ 3 passed"]
+    );
+    // Not one that is only told the words, nor one whose own name says it checks.
+    assert!(names("./say.sh 'cargo test'").is_empty());
+    assert_eq!(names("./check.sh src"), ["check"]);
+}
+
+#[test]
+fn a_flake_is_named_by_its_last_part_and_an_unknown_program_not_at_all() {
+    assert_eq!(
+        names("nix run 'git+file:../dev-lint?ref=HEAD' -- ."),
+        ["dev-lint"]
+    );
+    assert_eq!(names("nix run ../dev-lint -- ."), ["dev-lint"]);
+    assert!(names("B=$(cat at.txt); $B --check gate.dhall").is_empty());
+}
+
+#[test]
+fn a_check_knows_where_it_ran() {
+    let ran: Vec<_> = checks("cargo test; cd ../q && cargo test")
+        .into_iter()
+        .map(|check| check.dir)
+        .collect();
+    assert_eq!(
+        ran,
+        [
+            Some(CWD.to_string()),
+            Some("/home/example/Code/q".to_string())
+        ]
+    );
+}
+
 #[test]
 fn what_changes_the_tree_or_only_asks_is_no_check() {
     for command in [

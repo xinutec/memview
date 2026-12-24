@@ -10,6 +10,7 @@ import {
   expectCleanLayout,
   mockRunner,
   test,
+  type Done,
   type Run,
   type Stretched,
   type Told,
@@ -23,28 +24,29 @@ const AGENT = 'a1';
 /** Where the message begins that something was done for. */
 const AT = '4096';
 
+const DONE = {
+  at: Number(AT),
+  message: 'm1',
+  said: 'Go ahead',
+  latest: false,
+  calls: 1,
+  failed: 0,
+  running: 0,
+  changed: [],
+  checked: [{ name: 'clippy', runs: [{ call: 'c1', ok: true }], gated: false }],
+  commits: [],
+  outside: [],
+} satisfies Done;
+
+/** What a route needs beside its path: which row of what was done. */
+const QUERY: Readonly<Record<string, string>> = { '/s/:id/did/:at/:part': '?key=:clippy' };
+
 /** The runner, with the sample run and its agent answering, and what a message came to. */
 async function mockRun(page: Page): Promise<void> {
   await mockRunner(page);
-  await page.route(`**/api/sessions/*/did/${AT}`, (r) =>
-    r.fulfill({
-      json: {
-        did: {
-          at: Number(AT),
-          message: 'm1',
-          said: 'Go ahead',
-          latest: false,
-          calls: 1,
-          failed: 0,
-          running: 0,
-          changed: [],
-          checked: [{ name: 'clippy', runs: [{ call: 'c1', ok: true }] }],
-          commits: [],
-          outside: [],
-        },
-        events: [],
-      } satisfies Told,
-    }),
+  await page.route(`**/api/sessions/*/did/${AT}`, (r) => r.fulfill({ json: DONE satisfies Done }));
+  await page.route(`**/api/sessions/*/did/${AT}/**`, (r) =>
+    r.fulfill({ json: { did: DONE, events: [] } satisfies Told }),
   );
   await page.route(`**/api/sessions/*/workflows/${RUN}`, (r) =>
     r.fulfill({
@@ -68,14 +70,14 @@ async function mockRun(page: Page): Promise<void> {
 }
 
 /** Every screen the console routes to, from its route table (`routes.json`). */
-for (const { route, url } of screens(ROUTES.routes, {
+for (const { route, url: path } of screens(ROUTES.routes, {
   id: RUNNING.id,
   at: AT,
   part: 'checked',
-  nth: '0',
   run: RUN,
   agent: AGENT,
 })) {
+  const url = path + (QUERY[route] ?? '');
   test(`back from ${route} as the first screen goes up`, async ({ page }) => {
     await mockRun(page);
     await expectBackGoesUp(page, url);

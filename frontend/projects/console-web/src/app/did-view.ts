@@ -5,7 +5,7 @@ import { RouterLink } from '@angular/router';
 import { scaffoldTitle } from '@xinutec/ui-scaffold';
 
 import { Clock } from './clock';
-import { byRepository, kept, many, placed, standings } from './did';
+import { byRepository, kept, keyOf, many, placed, standings } from './did';
 import { toldOf } from './did-told';
 
 /** How many rows a part shows before the rest are asked for. */
@@ -32,18 +32,13 @@ export class DidView {
 
   private readonly read = toldOf(this.id, this.at);
   protected readonly trouble = this.read.trouble;
-  protected readonly did = computed(() => this.read.told()?.did);
+  protected readonly did = this.read.did;
   /** The parts shown whole. */
   private readonly whole = signal<ReadonlySet<string>>(new Set());
 
-  protected readonly files = computed(() => {
-    const files = this.did()?.changed ?? [];
-    return byRepository(files).map((file) => ({
-      file,
-      nth: files.indexOf(file),
-      ...placed(file),
-    }));
-  });
+  protected readonly files = computed(() =>
+    byRepository(this.did()?.changed ?? []).map((file) => ({ file, ...placed(file) })),
+  );
   protected readonly tally = computed(() => {
     const files = kept(this.did()?.changed ?? []);
     return {
@@ -52,22 +47,22 @@ export class DidView {
       removed: files.reduce((sum, file) => sum + file.removed, 0),
     };
   });
-  protected readonly checks = computed(() => {
-    const checks = this.did()?.checked ?? [];
-    return standings(checks).map((one) => ({
+  protected readonly checks = computed(() =>
+    standings(this.did()?.checked ?? []).map((one) => ({
       ...one,
-      nth: checks.indexOf(one.check),
+      key: keyOf(one.check),
+      about: [one.check.repo, one.says].filter(Boolean).join(' · '),
       icon: ICON[one.stand],
       said: SAID[one.stand],
-    }));
-  });
+    })),
+  );
   protected readonly commits = computed(() => this.did()?.commits ?? []);
   protected readonly acts = computed(() =>
-    (this.did()?.outside ?? []).map((act, nth) => {
+    (this.did()?.outside ?? []).map((act) => {
       const times = act.calls.length - act.failed;
       const did = times > Math.max(1, act.on.length) ? `${times} times` : '';
       const lost = act.failed ? `${act.failed} ${act.failed === 1 ? 'try' : 'tries'} failed` : '';
-      return { act, nth, on: act.on.join(', '), times: [did, lost].filter(Boolean).join(', ') };
+      return { act, on: act.on.join(', '), times: [did, lost].filter(Boolean).join(', ') };
     }),
   );
   protected readonly nothing = computed(

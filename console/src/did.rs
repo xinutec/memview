@@ -64,18 +64,24 @@ pub struct Done {
 #[cfg_attr(feature = "ts", ts(export))]
 pub struct Changed {
     pub path: String,
-    /// The repository it is in, by its directory's name.
+    /// The repository it is in, by its directory's name: a worktree's is that of the
+    /// repository it is of.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub repo: Option<String>,
-    /// Lines, over the whole of it: what one call wrote and a later one took back
-    /// is in neither.
+    /// And its path there.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub within: Option<String>,
+    /// Lines: git's count where a commit holds the file, and what the calls changed
+    /// since. Of a file in no commit, what the calls changed over all of them: what
+    /// one wrote and a later one took back is in neither.
     pub added: usize,
     pub removed: usize,
     /// The calls that changed it; none when it is known only from a commit, and a
     /// step nobody could follow changed it.
     pub calls: Vec<String>,
-    /// The change itself. Sent for one message, not in a list.
+    /// The change itself. Sent for the one row asked for.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     #[cfg_attr(feature = "ts", ts(as = "Option<Vec<Hunk>>", optional))]
     pub hunks: Vec<Hunk>,
@@ -87,7 +93,21 @@ pub struct Changed {
 #[cfg_attr(feature = "ts", ts(export))]
 pub struct Checked {
     pub name: String,
+    /// The repository it ran in, by its directory's name.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub repo: Option<String>,
     pub runs: Vec<Ran>,
+    /// Its last run failed, and the commit gate of its repository has passed since.
+    pub gated: bool,
+}
+
+impl Checked {
+    /// What tells it from the message's other checks: the same words in two
+    /// repositories are two checks.
+    fn key(&self) -> String {
+        format!("{}:{}", self.repo.as_deref().unwrap_or_default(), self.name)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -131,15 +151,33 @@ pub struct Act {
     pub failed: usize,
 }
 
-/// What was done for one message, with the calls it names, for opening them.
+/// What was done for one message, and one row of it whole.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[cfg_attr(feature = "ts", ts(export))]
 pub struct Told {
     pub did: Done,
-    /// As the transcript has them: each call, its result, and what it was
-    /// predicted to change.
+    /// The calls behind the row, as the transcript has them: each call, its result,
+    /// and what it was predicted to change.
     pub events: Vec<Timed>,
+}
+
+/// One row of a [`Done`]: the list it is in, and what it is there — a file's path, a
+/// check's repository and name, a commit's id, an act's words. Not its place, which
+/// moves as more is done.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Row {
+    pub part: Part,
+    pub key: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Part {
+    Changed,
+    Checked,
+    Commits,
+    Outside,
 }
 
 /// Whose doings, and where they are written down.
@@ -191,18 +229,19 @@ impl Dids {
         all
     }
 
-    /// What was done for the message that begins at byte `at`. Blocking.
-    pub fn one(&self, of: &Of, at: u64) -> Option<Told> {
+    /// What was done for the message that begins at byte `at`, and one row of it
+    /// whole. Blocking.
+    pub fn one(&self, of: &Of, at: u64, row: Option<&Row>) -> Option<Told> {
         let held = self
             .held
             .lock()
             .get(of.session)
             .map(|held| Arc::clone(&held.fold));
-        if let Some(told) = held.and_then(|fold| fold.lock().told(at)) {
+        if let Some(told) = held.and_then(|fold| fold.lock().told(at, row)) {
             return Some(told);
         }
         let mut fold = Fold::new(of, at, Some(at + 1));
-        let told = fold.told(at)?;
+        let told = fold.told(at, row)?;
         if told.did.latest {
             // It reaches the transcript's end, and will be asked for again.
             fold.to = None;
@@ -353,24 +392,40 @@ struct Fold {
     hunks: HashMap<String, Vec<Hunk>>,
     agreed: HashMap<String, HashSet<String>>,
     /// Git's answers, by directory and id: a commit does not change.
-    shown: HashMap<(String, String), Option<Shown>>,
-    roots: HashMap<PathBuf, Option<PathBuf>>,
+    shown: HashMap<(String, String), Option<Arc<Shown>>>,
+    checkouts: HashMap<PathBuf, Option<Checkout>>,
+}
+
+/// A checkout of a repository: its own, or a worktree.
+#[derive(Clone)]
+struct Checkout {
+    /// The repository, by its directory's name.
+    repo: String,
+    root: PathBuf,
 }
 
 /// What git says of one commit.
-#[derive(Clone)]
 struct Shown {
     at: i64,
     sha: String,
     subject: String,
     root: String,
-    files: Vec<(String, usize, usize)>,
+    files: Vec<Diff>,
+}
+
+/// One file of a commit.
+struct Diff {
+    path: String,
+    added: usize,
+    removed: usize,
+    /// Each changed region, before and after; none of a file too long to show.
+    regions: Vec<(String, String)>,
 }
 
 /// The fields of a transcript line this reads beside its [`Event`]s.
 #[derive(Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
-struct Row {
+struct Line {
     cwd: Option<String>,
     tool_use_result: Value,
 }
@@ -401,7 +456,7 @@ impl Fold {
             hunks: HashMap::new(),
             agreed: HashMap::new(),
             shown: HashMap::new(),
-            roots: HashMap::new(),
+            checkouts: HashMap::new(),
         }
     }
 
@@ -461,11 +516,17 @@ impl Fold {
     }
 
     /// The message that begins at byte `at`, read as far as it goes.
-    fn told(&mut self, at: u64) -> Option<Told> {
+    fn told(&mut self, at: u64, row: Option<&Row>) -> Option<Told> {
         self.read_on();
         let nth = self.messages.iter().position(|one| one.at == at)?;
-        let did = self.tell(nth);
-        let events = self.events(nth, &did);
+        let mut did = self.tell(nth);
+        let events = row.map_or_else(Vec::new, |row| self.events(nth, &did, row));
+        let file = row.filter(|row| row.part == Part::Changed);
+        for changed in &mut did.changed {
+            if file.is_none_or(|file| file.key != changed.path) {
+                changed.hunks.clear();
+            }
+        }
         Some(Told { did, events })
     }
 
@@ -476,7 +537,7 @@ impl Fold {
         if !kinds.any(|kind| line.contains(&kind)) {
             return;
         }
-        let Ok(row) = serde_json::from_str::<Row>(line) else {
+        let Ok(row) = serde_json::from_str::<Line>(line) else {
             return;
         };
         let at = crate::protocol::recorded_at(line);
@@ -568,7 +629,7 @@ impl Fold {
         }
     }
 
-    fn returned(&mut self, timed: Timed, line: &str, row: &Row) {
+    fn returned(&mut self, timed: Timed, line: &str, row: &Line) {
         let Event::ToolResult { id, ok, .. } = &timed.event else {
             return;
         };
@@ -644,37 +705,17 @@ impl Fold {
 
     /// The whole of what was done for the message at `at`.
     fn tell(&mut self, at: usize) -> Done {
-        let mut files: Vec<(String, Net)> = Vec::new();
+        let mut files: Vec<(String, File)> = Vec::new();
         let mut checked: Vec<Checked> = Vec::new();
+        // The call each check last ran in.
+        let mut last: Vec<usize> = Vec::new();
+        // Each commit gate that passed: the call, and the repository.
+        let mut gates: Vec<(usize, String)> = Vec::new();
         let mut commits: Vec<Commit> = Vec::new();
+        // What git says of each of them.
+        let mut held: Vec<Arc<Shown>> = Vec::new();
         let mut outside: Vec<Act> = Vec::new();
-        let mut held: Vec<(String, usize, usize)> = Vec::new();
         for nth in 0..self.messages[at].calls.len() {
-            for shown in self.committed(at, nth) {
-                // One made again, amended or after a reset, stands for the first.
-                let repo = leaf(&shown.root).to_string();
-                let again =
-                    |known: &&mut Commit| known.repo == repo && known.subject == shown.subject;
-                if let Some(known) = commits.iter_mut().find(again) {
-                    known.sha = shown.sha;
-                    known.files = shown.files.len();
-                    continue;
-                }
-                commits.push(Commit {
-                    sha: shown.sha,
-                    subject: shown.subject,
-                    repo,
-                    files: shown.files.len(),
-                    call: self.messages[at].calls[nth].id.clone(),
-                });
-                let root = shown.root;
-                held.extend(
-                    shown
-                        .files
-                        .into_iter()
-                        .map(|(path, added, removed)| (format!("{root}/{path}"), added, removed)),
-                );
-            }
             let call = &self.messages[at].calls[nth];
             let agreed = self.agreed.get(&call.id);
             let seen = |hunk: &&Hunk| {
@@ -688,32 +729,75 @@ impl Fold {
                 }
                 let known = files.iter().position(|(path, _)| *path == hunk.path);
                 let known = known.unwrap_or_else(|| {
-                    files.push((hunk.path.clone(), Net::default()));
+                    files.push((hunk.path.clone(), File::default()));
                     files.len() - 1
                 });
                 files[known].1.take(&call.id, hunk);
             }
-            for (check, answer) in call.checks.iter().zip(&call.answers) {
-                let ran = Ran {
-                    call: call.id.clone(),
-                    ok: answer.as_ref().map(|answer| answer.ok),
-                    says: answer.as_ref().map(|a| a.says.clone()).unwrap_or_default(),
-                };
-                // A repository with no gate says nothing when it is committed to.
-                if check.tool == reader::checks::Tool::Gate
-                    && ran.says.is_empty()
-                    && ran.ok != Some(false)
-                {
+            // After what it changed, which a commit of its own holds.
+            for shown in self.committed(at, nth) {
+                for (path, file) in &mut files {
+                    if shown.files.iter().any(|diff| diff.path == *path) {
+                        file.since = Net::default();
+                    }
+                }
+                // One made again, amended or after a reset, stands for the first.
+                let root = Path::new(&shown.root);
+                let repo = self.repo(root).unwrap_or_default();
+                let again = |known: &Commit| known.repo == repo && known.subject == shown.subject;
+                if let Some(known) = commits.iter().position(again) {
+                    commits[known].sha.clone_from(&shown.sha);
+                    commits[known].files = shown.files.len();
+                    held[known] = shown;
                     continue;
                 }
-                match checked.iter_mut().find(|known| known.name == check.name) {
-                    Some(known) => known.runs.push(ran),
-                    None => checked.push(Checked {
-                        name: check.name.clone(),
-                        runs: vec![ran],
-                    }),
-                }
+                commits.push(Commit {
+                    sha: shown.sha.clone(),
+                    subject: shown.subject.clone(),
+                    repo,
+                    files: shown.files.len(),
+                    call: self.messages[at].calls[nth].id.clone(),
+                });
+                held.push(shown);
             }
+            let call = &self.messages[at].calls[nth];
+            let committed = call.commits.iter().find_map(|commit| commit.dir.clone());
+            let answered: Vec<_> = (call.checks.iter().zip(&call.answers))
+                .map(|(check, answer)| {
+                    let ran = Ran {
+                        call: call.id.clone(),
+                        ok: answer.as_ref().map(|answer| answer.ok),
+                        says: answer.as_ref().map(|a| a.says.clone()).unwrap_or_default(),
+                    };
+                    (check.name.clone(), check.dir.clone(), check.tool, ran)
+                })
+                .collect();
+            for (name, dir, tool, ran) in answered {
+                let gate = tool == reader::checks::Tool::Gate;
+                // A repository with no gate says nothing when it is committed to.
+                if gate && ran.says.is_empty() && ran.ok != Some(false) {
+                    continue;
+                }
+                let dir = if gate { committed.clone().or(dir) } else { dir };
+                let repo = dir.and_then(|dir| self.repo(Path::new(&dir)));
+                if gate && ran.ok == Some(true) {
+                    gates.extend(repo.clone().map(|repo| (nth, repo)));
+                }
+                let known = |one: &Checked| one.name == name && one.repo == repo;
+                let known = checked.iter().position(known).unwrap_or_else(|| {
+                    checked.push(Checked {
+                        name,
+                        repo,
+                        runs: Vec::new(),
+                        gated: false,
+                    });
+                    last.push(nth);
+                    checked.len() - 1
+                });
+                checked[known].runs.push(ran);
+                last[known] = nth;
+            }
+            let call = &self.messages[at].calls[nth];
             for act in &call.outside {
                 let known = outside.iter().position(|known| known.did == act.did);
                 let known = known.unwrap_or_else(|| {
@@ -733,22 +817,39 @@ impl Fold {
                 known.failed += usize::from(call.ok == Some(false));
             }
         }
-        let mut changed: Vec<Changed> = files
-            .into_iter()
-            .filter_map(|(path, net)| self.changed(path, net))
-            .collect();
-        for (path, added, removed) in held {
-            if changed.iter().any(|known| known.path == path) {
-                continue;
+        for (one, ran) in checked.iter_mut().zip(last) {
+            let failed = one.runs.last().is_some_and(|ran| ran.ok == Some(false));
+            let passed =
+                |(at, repo): &(usize, String)| *at > ran && one.repo.as_ref() == Some(repo);
+            one.gated = failed && gates.iter().any(passed);
+        }
+        // Known only from a commit: a step nobody could follow changed it.
+        for diff in held.iter().flat_map(|shown| &shown.files) {
+            if !files.iter().any(|(path, _)| *path == diff.path) {
+                files.push((diff.path.clone(), File::default()));
             }
-            changed.push(Changed {
-                repo: self.repo(&path),
-                path,
-                added,
-                removed,
-                calls: Vec::new(),
-                hunks: Vec::new(),
-            });
+        }
+        let mut changed: Vec<Changed> = Vec::new();
+        for (path, file) in files {
+            let diffs = held.iter().flat_map(|shown| &shown.files);
+            let diffs: Vec<&Diff> = diffs.filter(|diff| diff.path == path).collect();
+            let Some(new) = self.changed(path, file, &diffs) else {
+                continue;
+            };
+            // One file, in however many checkouts of its repository.
+            let same = |one: &&mut Changed| {
+                one.within.is_some() && (&one.repo, &one.within) == (&new.repo, &new.within)
+            };
+            let Some(one) = changed.iter_mut().find(same) else {
+                changed.push(new);
+                continue;
+            };
+            one.added += new.added;
+            one.removed += new.removed;
+            one.hunks.extend(new.hunks);
+            one.calls.extend(new.calls);
+            one.calls.sort_by_key(|call| self.calls.get(call));
+            one.calls.dedup();
         }
         let message = &self.messages[at];
         let calls = &message.calls;
@@ -768,57 +869,61 @@ impl Fold {
             outside,
         }
     }
-
-    fn changed(&mut self, path: String, net: Net) -> Option<Changed> {
-        let hunks: Vec<Hunk> = net
-            .regions
-            .into_iter()
-            .filter(|(before, after)| before != after)
-            .map(|(before, after)| Hunk {
-                path: path.clone(),
-                before,
-                after,
-                assumed: None,
-                alternative: None,
-            })
-            .collect();
+    /// What became of one file: as git has it where commits hold it, and as the calls
+    /// changed it since; else as they changed it.
+    fn changed(&mut self, path: String, file: File, held: &[&Diff]) -> Option<Changed> {
+        let own = if held.is_empty() {
+            file.net
+        } else {
+            file.since
+        };
         // What one call wrote and a later one took back is no change.
-        if hunks.is_empty() {
+        let own = own.0.into_iter().filter(|(before, after)| before != after);
+        let own: Vec<(String, String)> = own.collect();
+        if held.is_empty() && own.is_empty() {
             return None;
         }
-        let (mut added, mut removed) = (0, 0);
-        for hunk in &hunks {
-            let diff = similar::TextDiff::from_lines(&hunk.before, &hunk.after);
-            for change in diff.iter_all_changes() {
-                match change.tag() {
-                    similar::ChangeTag::Insert => added += 1,
-                    similar::ChangeTag::Delete => removed += 1,
-                    similar::ChangeTag::Equal => {}
-                }
-            }
+        let (mut added, mut removed) = counted(&own);
+        for diff in held {
+            added += diff.added;
+            removed += diff.removed;
         }
+        let regions = held.iter().flat_map(|diff| diff.regions.clone()).chain(own);
+        let hunks = regions.map(|(before, after)| Hunk {
+            path: path.clone(),
+            before,
+            after,
+            assumed: None,
+            alternative: None,
+        });
+        let at = Path::new(&path);
+        let checkout = at.parent().and_then(|dir| self.checkout(dir));
+        let within = checkout
+            .as_ref()
+            .and_then(|of| at.strip_prefix(&of.root).ok());
         Some(Changed {
-            repo: self.repo(&path),
+            hunks: hunks.collect(),
+            within: within.map(|path| path.to_string_lossy().into_owned()),
+            repo: checkout.map(|of| of.repo),
             path,
             added,
             removed,
-            calls: net.calls,
-            hunks,
+            calls: file.calls,
         })
     }
 
-    /// The name of the repository a file is in.
-    fn repo(&mut self, path: &str) -> Option<String> {
-        let dir = Path::new(path).parent()?;
-        let root = self.roots.entry(dir.to_path_buf()).or_insert_with(|| {
-            let root = dir.ancestors().find(|dir| dir.join(".git").exists());
-            root.map(Path::to_path_buf)
-        });
-        Some(root.as_ref()?.file_name()?.to_str()?.to_string())
+    /// The name of the repository a directory is in.
+    fn repo(&mut self, dir: &Path) -> Option<String> {
+        self.checkout(dir).map(|of| of.repo)
+    }
+
+    fn checkout(&mut self, dir: &Path) -> Option<Checkout> {
+        let known = self.checkouts.entry(dir.to_path_buf());
+        known.or_insert_with(|| checkout(dir)).clone()
     }
 
     /// The commits one call made, as git shows them.
-    fn committed(&mut self, at: usize, nth: usize) -> Vec<Shown> {
+    fn committed(&mut self, at: usize, nth: usize) -> Vec<Arc<Shown>> {
         let call = &self.messages[at].calls[nth];
         let Some(began) = call.events.first().and_then(|event| event.at) else {
             return Vec::new();
@@ -842,35 +947,47 @@ impl Fold {
             let shown = self
                 .shown
                 .entry((dir.clone(), sha.clone()))
-                .or_insert_with(|| shown(&dir, &sha));
+                .or_insert_with(|| shown(&dir, &sha).map(Arc::new));
             // Its words where the command has them; and an older one the call only
             // printed, as `git log` does, was not made by it.
             if let Some(shown) = shown
                 && subject.is_none_or(|subject| subject == shown.subject)
                 && shown.at >= began / 1000
             {
-                found.push(shown.clone());
+                found.push(Arc::clone(shown));
             }
         }
         found
     }
 
-    /// The calls a [`Done`] names, as the transcript has them.
-    fn events(&self, at: usize, did: &Done) -> Vec<Timed> {
-        let named: HashSet<&str> = (did.changed.iter().flat_map(|one| &one.calls))
-            .chain(
-                did.checked
-                    .iter()
-                    .flat_map(|one| &one.runs)
-                    .map(|ran| &ran.call),
-            )
-            .chain(did.commits.iter().map(|commit| &commit.call))
-            .chain(did.outside.iter().flat_map(|act| &act.calls))
-            .map(String::as_str)
-            .collect();
+    /// The calls behind one row, as the transcript has them.
+    fn events(&self, at: usize, did: &Done, Row { part, key }: &Row) -> Vec<Timed> {
+        let mut named: Vec<&String> = Vec::new();
+        match part {
+            Part::Changed => {
+                let file = did.changed.iter().find(|file| file.path == *key);
+                named.extend(file.into_iter().flat_map(|file| &file.calls));
+            }
+            Part::Checked => {
+                let check = did.checked.iter().find(|check| check.key() == *key);
+                named.extend(
+                    check
+                        .into_iter()
+                        .flat_map(|check| check.runs.iter().map(|ran| &ran.call)),
+                );
+            }
+            Part::Commits => {
+                let commit = did.commits.iter().find(|commit| commit.sha == *key);
+                named.extend(commit.map(|commit| &commit.call));
+            }
+            Part::Outside => {
+                let act = did.outside.iter().find(|act| act.did == *key);
+                named.extend(act.into_iter().flat_map(|act| &act.calls));
+            }
+        }
         let calls = self.messages[at].calls.iter();
         calls
-            .filter(|call| named.contains(call.id.as_str()))
+            .filter(|call| named.contains(&&call.id))
             .flat_map(|call| {
                 let hunks = self.hunks.get(&call.id).map(|hunks| Timed {
                     at: None,
@@ -933,24 +1050,37 @@ fn abbreviates(word: &str) -> bool {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
-/// A file's change over several calls: each changed region, before the first and
-/// after the last of them.
+/// One file, over every call that changed it.
 #[derive(Default)]
-struct Net {
-    regions: Vec<(String, String)>,
+struct File {
     calls: Vec<String>,
+    net: Net,
+    /// The same since the last commit that holds it.
+    since: Net,
 }
 
-impl Net {
-    /// A later change into the region that holds it, where it can be only one
-    /// place in it; else a region of its own, and the two are summed.
+impl File {
     fn take(&mut self, call: &str, hunk: &Hunk) {
         if self.calls.last().is_none_or(|last| last != call) {
             self.calls.push(call.to_string());
         }
+        self.net.take(hunk);
+        self.since.take(hunk);
+    }
+}
+
+/// A file's change over several calls: each changed region, before the first and
+/// after the last of them.
+#[derive(Default)]
+struct Net(Vec<(String, String)>);
+
+impl Net {
+    /// A later change into the region that holds it, where it can be only one
+    /// place in it; else a region of its own, and the two are summed.
+    fn take(&mut self, hunk: &Hunk) {
         let once = |text: &str, part: &str| !part.is_empty() && text.matches(part).count() == 1;
         let (before, after) = (&hunk.before, &hunk.after);
-        for (was, is) in &mut self.regions {
+        for (was, is) in &mut self.0 {
             if once(is, before) {
                 *is = is.replacen(before.as_str(), after, 1);
                 return;
@@ -961,8 +1091,31 @@ impl Net {
                 return;
             }
         }
-        self.regions.push((before.clone(), after.clone()));
+        self.0.push((before.clone(), after.clone()));
     }
+}
+
+/// The lines added and removed over changed regions.
+fn counted(regions: &[(String, String)]) -> (usize, usize) {
+    let (mut added, mut removed) = (0, 0);
+    for (before, after) in regions {
+        for change in similar::TextDiff::from_lines(before, after).iter_all_changes() {
+            match change.tag() {
+                similar::ChangeTag::Insert => added += 1,
+                similar::ChangeTag::Delete => removed += 1,
+                similar::ChangeTag::Equal => {}
+            }
+        }
+    }
+    (added, removed)
+}
+
+/// One side of a patch's hunk: its lines under any of `marks`, without them.
+fn side<'a>(lines: impl Iterator<Item = &'a str>, marks: [char; 2]) -> String {
+    lines
+        .filter(|line| line.starts_with(marks))
+        .map(|line| format!("{}\n", &line[1..]))
+        .collect()
 }
 
 /// What an `Edit` or a `Write` says it changed, as hunks.
@@ -986,18 +1139,11 @@ fn patched(answer: &Value) -> Vec<Hunk> {
     {
         return vec![hunk(String::new(), content.to_string())];
     }
-    // One hunk's lines, each under `+`, `-` or a space.
-    let side = |one: &Value, marks: [char; 2]| -> String {
+    let hunks = patch.iter().map(|one| {
         let lines = one.get("lines").and_then(Value::as_array);
         let lines = lines.into_iter().flatten().filter_map(Value::as_str);
-        lines
-            .filter(|line| line.starts_with(marks))
-            .map(|line| format!("{}\n", &line[1..]))
-            .collect()
-    };
-    let hunks = patch
-        .iter()
-        .map(|one| hunk(side(one, [' ', '-']), side(one, [' ', '+'])));
+        hunk(side(lines.clone(), [' ', '-']), side(lines, [' ', '+']))
+    });
     hunks.collect()
 }
 
@@ -1011,9 +1157,20 @@ fn whole(path: &Path) -> Option<String> {
     Some(String::from_utf8_lossy(&std::fs::read(path).ok()?).into_owned())
 }
 
-/// The last name in a path.
-fn leaf(path: &str) -> &str {
-    path.rsplit('/').next().unwrap_or(path)
+/// The checkout a directory is in.
+fn checkout(dir: &Path) -> Option<Checkout> {
+    let root = dir.ancestors().find(|dir| dir.join(".git").exists())?;
+    // A worktree's `.git` is a file, naming its place in the repository's own.
+    let own = std::fs::read_to_string(root.join(".git")).unwrap_or_default();
+    let own = own.strip_prefix("gitdir: ");
+    let main = own.and_then(|own| Some(Path::new(own.split_once("/.git/")?.0)));
+    let name = main
+        .and_then(Path::file_name)
+        .or_else(|| root.file_name())?;
+    Some(Checkout {
+        repo: name.to_str()?.to_string(),
+        root: root.to_path_buf(),
+    })
 }
 
 /// One commit, by git's own account. Reads only.
@@ -1039,29 +1196,60 @@ fn shown(dir: &str, sha: &str) -> Option<Shown> {
     let said = git(&[
         "show",
         "--numstat",
+        "--patch",
         "--no-renames",
         "--no-ext-diff",
         "--no-textconv",
+        "--no-color",
         "--format=%ct%x09%h%x09%s",
         sha,
         "--",
     ])?;
     let (head, files) = said.split_once('\n').unwrap_or((&said, ""));
     let mut head = head.splitn(3, '\t');
+    // The counts, a line a file, then each file's patch, in the same order. A line of
+    // one never begins as its head does: it is under a mark.
+    let mut parts = files.split("\ndiff --git ");
+    let counts: Vec<&str> = (parts.next()?.lines())
+        .filter(|line| line.contains('\t'))
+        .collect();
+    let patches: Vec<&str> = parts.collect();
+    let file = |(nth, line): (usize, &&str)| {
+        let mut cells = line.splitn(3, '\t');
+        let (added, removed, path) = (cells.next()?, cells.next()?, cells.next()?);
+        // A picture has no lines: git writes `-`.
+        let lines = |n: &str| n.parse().unwrap_or(0);
+        let patch = patches.get(nth).filter(|_| patches.len() == counts.len());
+        Some(Diff {
+            path: format!("{root}/{path}"),
+            added: lines(added),
+            removed: lines(removed),
+            regions: patch.map_or_else(Vec::new, |patch| regions(patch)),
+        })
+    };
+    let files = counts.iter().enumerate().filter_map(file).collect();
     Some(Shown {
         at: head.next()?.parse().ok()?,
         sha: head.next()?.to_string(),
         subject: head.next()?.to_string(),
+        files,
         root,
-        files: files
-            .lines()
-            .filter_map(|line| {
-                let mut cells = line.splitn(3, '\t');
-                let (added, removed, path) = (cells.next()?, cells.next()?, cells.next()?);
-                // A picture has no lines: git writes `-`.
-                let lines = |n: &str| n.parse().unwrap_or(0);
-                Some((path.to_string(), lines(added), lines(removed)))
-            })
-            .collect(),
     })
+}
+
+/// The changed regions of one file's patch, before and after.
+fn regions(patch: &str) -> Vec<(String, String)> {
+    /// A generated file's is not read, and every page of it would be sent.
+    const LONGEST: usize = 256 * 1024;
+    if patch.len() > LONGEST {
+        return Vec::new();
+    }
+    let hunks = patch.split("\n@@ ").skip(1);
+    hunks
+        .map(|hunk| {
+            // The first line is the rest of its head.
+            let lines = || hunk.lines().skip(1);
+            (side(lines(), [' ', '-']), side(lines(), [' ', '+']))
+        })
+        .collect()
 }

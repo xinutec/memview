@@ -3,11 +3,11 @@ import type { Done } from "./Done";
 import type { Timed } from "./Timed";
 
 /**
- * What was done for one message, with the calls it names, for opening them.
+ * What was done for one message, and one row of it whole.
  */
 export type Told = { did: Done, 
 /**
- * As the transcript has them: each call, its result, and what it was
- * predicted to change.
+ * The calls behind the row, as the transcript has them: each call, its result,
+ * and what it was predicted to change.
  */
 events: Array<Timed>, };

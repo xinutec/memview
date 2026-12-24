@@ -56,6 +56,7 @@ pub fn router(roster: Arc<Roster>) -> Router {
         .route("/api/sessions/{id}/parse", post(parse))
         .route("/api/sessions/{id}/did", get(did))
         .route("/api/sessions/{id}/did/{at}", get(did_one))
+        .route("/api/sessions/{id}/did/{at}/{part}", get(did_row))
         .route("/api/sessions/{id}/workflows/{run}", get(workflow))
         .route(
             "/api/sessions/{id}/workflows/{run}/agents/{agent}",
@@ -1048,14 +1049,40 @@ async fn did(
 }
 
 /// GET /api/sessions/{id}/did/{at} — the same for the message that begins at byte
-/// `at`, whole.
+/// `at`.
 async fn did_one(
     State(roster): State<Arc<Roster>>,
     Path((id, at)): Path<(String, u64)>,
+) -> Result<Json<crate::did::Done>, (StatusCode, String)> {
+    let told = told_of(&roster, id, at, None).await?;
+    Ok(Json(told.did))
+}
+
+/// GET /api/sessions/{id}/did/{at}/{part}?key= — and one row of it whole: a file's
+/// change, and the calls behind it.
+async fn did_row(
+    State(roster): State<Arc<Roster>>,
+    Path((id, at, part)): Path<(String, u64, crate::did::Part)>,
+    Query(Keyed { key }): Query<Keyed>,
 ) -> Result<Json<crate::did::Told>, (StatusCode, String)> {
-    asked_of(&roster, id, move |dids, of| dids.one(of, at))
+    let row = crate::did::Row { part, key };
+    told_of(&roster, id, at, Some(row)).await.map(Json)
+}
+
+/// See [`crate::did::Row::key`].
+#[derive(Debug, Deserialize)]
+struct Keyed {
+    key: String,
+}
+
+async fn told_of(
+    roster: &Roster,
+    id: String,
+    at: u64,
+    row: Option<crate::did::Row>,
+) -> Result<crate::did::Told, (StatusCode, String)> {
+    asked_of(roster, id, move |dids, of| dids.one(of, at, row.as_ref()))
         .await?
-        .map(Json)
         .ok_or((StatusCode::NOT_FOUND, format!("no message begins at {at}")))
 }
 

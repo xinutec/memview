@@ -4,4 +4,12 @@ import type { Ran } from "./Ran";
 /**
  * One check, over every time it ran.
  */
-export type Checked = { name: string, runs: Array<Ran>, };
+export type Checked = { name: string, 
+/**
+ * The repository it ran in, by its directory's name.
+ */
+repo?: string, runs: Array<Ran>, 
+/**
+ * Its last run failed, and the commit gate of its repository has passed since.
+ */
+gated: boolean, };
