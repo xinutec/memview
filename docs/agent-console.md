@@ -1948,6 +1948,10 @@ is kept for the call and drawn at once: the tool row gets a pencil, and its shee
 shows the change as a diff, hunks with a few lines of context. For an edit waiting
 on permission, that is the change being asked about.
 
+The call waits for this, so it is kept to about a second. A program still being
+followed then is refused with what it writes, and lines of two texts not matched
+up by then are drawn as removed and added.
+
 **After.** The console reads the same files again and compares them with what was
 predicted. Agreement is silent. A divergence is kept as a finding — the command,
 the prediction and what the file actually holds — and shown on the row as what it

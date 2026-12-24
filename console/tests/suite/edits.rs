@@ -68,6 +68,38 @@ fn changes_far_apart_are_separate_hunks() {
     assert_eq!(hunks("/f", &was, &now).len(), 2);
 }
 
+/// The call waits for this. A program that takes long to follow is refused, a
+/// change that takes long to compare is drawn all the same, and the rest is told.
+#[test]
+fn a_call_does_not_wait_long_for_its_prediction() {
+    let dir = scratch("patience");
+    let (was, now) = (
+        numbered(6_000),
+        numbered(6_000).replace("line", "another line"),
+    );
+    std::fs::write(dir.join("was.txt"), &was).expect("seed");
+    std::fs::write(dir.join("now.txt"), &now).expect("seed");
+    let slow = "rows = [[a, b] for a in range(99) for b in range(100)]\n\
+        seen = 0\n\
+        for a in range(70):\n    for b in range(70):\n        seen = seen + len(rows)\n\
+        open('slow.txt', 'w').write(str(seen))";
+    let began = std::time::Instant::now();
+    let edited = Edits::new(dir.join("store"))
+        .before(
+            "s1",
+            "c1",
+            &format!("python3 - <<'PY'\n{slow}\nPY\ncp now.txt was.txt"),
+            at(&dir),
+        )
+        .expect("the copy is predicted");
+    let took = began.elapsed();
+    let side = |of: fn(&Hunk) -> &str| edited.hunks.iter().map(of).collect::<String>();
+    assert!(edited.hunks.iter().all(|h| h.path.ends_with("/was.txt")));
+    assert_eq!(side(|h| &h.before), was);
+    assert_eq!(side(|h| &h.after), now);
+    assert!(took.as_secs() < 5, "{took:?}");
+}
+
 #[test]
 fn a_call_is_predicted_before_it_runs_against_what_the_file_holds() {
     let dir = scratch("predicted");

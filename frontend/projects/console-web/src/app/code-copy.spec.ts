@@ -1,6 +1,6 @@
 import { Clipboard } from '@angular/cdk/clipboard';
 import { TestBed } from '@angular/core/testing';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ConsoleApi } from './console-api';
 import { EntryRow } from './entry-row';
@@ -23,7 +23,6 @@ describe('a copy button on code blocks', () => {
       ],
     });
   });
-  afterEach(() => vi.useRealTimers());
 
   async function said(text: string) {
     const fixture = TestBed.createComponent(EntryRow);

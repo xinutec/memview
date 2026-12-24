@@ -34,7 +34,6 @@ describe('Restyle', () => {
   });
 
   afterEach(() => {
-    vi.useRealTimers();
     for (const link of sheets()) link.remove();
   });
 

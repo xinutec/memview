@@ -137,6 +137,14 @@ struct Outcome<'a> {
 /// Larger files are not read: a hook waits on this.
 const LARGEST: u64 = 2 * 1024 * 1024;
 
+/// How long a command may be followed: it waits for that. A program still
+/// running then is refused with what it writes.
+const PATIENCE: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// How long two texts are compared: unlike ones of thousands of lines take
+/// seconds. What is not aligned by then is all removed and all added.
+const COMPARING: std::time::Duration = std::time::Duration::from_millis(200);
+
 /// Lines of unchanged text kept either side of a change.
 const CONTEXT: usize = 3;
 
@@ -236,7 +244,7 @@ impl Edits {
     pub fn before(&self, session: &str, call: &str, command: &str, cwd: &str) -> Option<Edited> {
         let script = reader::syntax::parse(command).ok()?;
         let home = std::env::var("HOME").unwrap_or_default();
-        let seen = Seen::default();
+        let seen = Seen::until(std::time::Instant::now() + PATIENCE);
         let prediction = predict(&script, cwd, &home, &seen);
         let (mut files, dirs) = (seen.files.into_inner(), seen.dirs.into_inner());
         let links = seen.links.into_inner();
@@ -719,14 +727,29 @@ fn lines(file: &Path) -> impl Iterator<Item = String> + use<> {
 }
 
 /// Sight from this disk, recording what it showed for a later replay. Reads only.
-#[derive(Default)]
 struct Seen {
     files: std::cell::RefCell<Files>,
     dirs: std::cell::RefCell<Dirs>,
     links: std::cell::RefCell<Links>,
+    until: std::time::Instant,
+}
+
+impl Seen {
+    fn until(until: std::time::Instant) -> Self {
+        Self {
+            files: Default::default(),
+            dirs: Default::default(),
+            links: Default::default(),
+            until,
+        }
+    }
 }
 
 impl Sight for Seen {
+    fn late(&self) -> bool {
+        std::time::Instant::now() >= self.until
+    }
+
     fn file(&self, path: &str) -> Option<Option<String>> {
         let shown = read(Path::new(path))?;
         self.files
@@ -852,12 +875,19 @@ fn read(path: &Path) -> Option<Option<String>> {
     }
 }
 
+/// The lines of two texts, set against each other for no longer than [`COMPARING`].
+pub(crate) fn compared<'a>(was: &'a str, now: &'a str) -> TextDiff<'a, 'a, 'a, str> {
+    TextDiff::configure()
+        .timeout(COMPARING)
+        .diff_lines(was, now)
+}
+
 /// The changed regions between two texts, each with [`CONTEXT`] lines around it.
 pub fn hunks(path: &str, was: &str, now: &str) -> Vec<Hunk> {
     if was == now {
         return Vec::new();
     }
-    let diff = TextDiff::from_lines(was, now);
+    let diff = compared(was, now);
     diff.grouped_ops(CONTEXT)
         .iter()
         .map(|group| {

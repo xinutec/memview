@@ -1099,7 +1099,7 @@ impl Net {
 fn counted(regions: &[(String, String)]) -> (usize, usize) {
     let (mut added, mut removed) = (0, 0);
     for (before, after) in regions {
-        for change in similar::TextDiff::from_lines(before, after).iter_all_changes() {
+        for change in crate::edits::compared(before, after).iter_all_changes() {
             match change.tag() {
                 similar::ChangeTag::Insert => added += 1,
                 similar::ChangeTag::Delete => removed += 1,

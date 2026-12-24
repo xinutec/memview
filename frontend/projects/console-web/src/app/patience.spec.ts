@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { Patience } from './patience';
 
@@ -6,7 +6,6 @@ const TROUBLE = { kind: 'runner', what: 'no answer' } as const;
 
 describe('Patience', () => {
   beforeEach(() => vi.useFakeTimers());
-  afterEach(() => vi.useRealTimers());
 
   it('says nothing about trouble that is gone before anyone could read it', () => {
     // The blink this exists to prevent. A burst of polls fails together while the

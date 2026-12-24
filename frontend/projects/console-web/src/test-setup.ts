@@ -6,3 +6,9 @@
 // refuses the database must not take the app down. So a test asserting that
 // something was kept would read back nothing and agree with itself.
 import 'fake-indexeddb/auto';
+
+import { afterEach, vi } from 'vitest';
+
+// The spec files of one worker share its clock: one left faked stops whatever
+// the next file waits for.
+afterEach(() => vi.useRealTimers());

@@ -332,7 +332,6 @@ describe('SessionStore', () => {
     // it: a failed assertion skips whatever follows it, and one leaked set of fake
     // timers stalled the next three tests into their own timeouts.
     beforeEach(() => vi.useFakeTimers());
-    afterEach(() => vi.useRealTimers());
 
     it('says nothing in the gap before the first attempts are made', () => {
       // The blink this exists to prevent: three seconds of disconnection is the

@@ -88,6 +88,12 @@ pub trait Sight {
     fn real_dir(&self, _dir: &str) -> Option<String> {
         None
     }
+
+    /// Whether whoever asked has waited long enough: a program is then followed
+    /// no further, and what it could write is refused.
+    fn late(&self) -> bool {
+        false
+    }
 }
 
 impl Sight for Files {
@@ -281,8 +287,12 @@ pub fn predict(script: &Script, cwd: &str, home: &str, sight: &dyn Sight) -> Pre
     }
 }
 
-/// A file that is one of `members`: itself when they agree, unknown when one
-/// is, and each distinct text or absence once otherwise.
+/// How many texts one file is kept as at most: what four undecided `if`s make of
+/// it. Each one more may double them, and nobody reads that many diffs.
+const MOST_TEXTS: usize = 16;
+
+/// A file that is one of `members`: itself when they agree, unknown when one is
+/// or when they are too many, and each distinct text or absence once otherwise.
 fn one_of(members: Vec<Held>) -> Held {
     let mut distinct: Vec<Held> = Vec::new();
     for member in members {
@@ -299,7 +309,8 @@ fn one_of(members: Vec<Held>) -> Held {
     }
     match distinct.len() {
         1 => distinct.remove(0),
-        _ => Held::OneOf(distinct),
+        2..=MOST_TEXTS => Held::OneOf(distinct),
+        _ => Held::Unknown,
     }
 }
 

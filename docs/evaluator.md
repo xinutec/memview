@@ -86,8 +86,9 @@ could not produce.
   is the world where it was not taken.
 - A member enters the set only from a branch the text has. Two undecided
   tests over one file give four texts; a loop whose count is unknown gives a
-  set nobody can write down, and stays refused. Exact or refused, and a set is
-  exact when it is finite and every member is reachable.
+  set nobody can write down, and stays refused, as does a file that may hold more
+  texts than anybody reads: each test in a loop can double them. Exact or refused,
+  and a set is exact when it is finite and every member is reachable.
 - A check can only refute a set. It cannot show that an extra member was
   reachable, so a padded set passes every check — the same blind spot as sound
   over-approximation, and the guard is construction, not the oracle.
@@ -125,6 +126,9 @@ is shown is decided by these rules (the user, 2026-09-28):
   finding replayable. From history nothing is shown and every ask is `not
   read`; in a test the fixture answers; before a live call the console answers
   from disk.
+- **Sight says when it has taken long enough.** The console does, since a call
+  waits; the Python program being followed then is refused. From history nothing
+  does, so there a prediction depends on the text alone.
 - **A directory's names come in no order.** A listing (`glob.glob`,
   `os.listdir`, `Path.glob`, `iterdir`) is a set of names: `sorted` of it is
   exact, and a loop over it is refused, since the order a directory gives

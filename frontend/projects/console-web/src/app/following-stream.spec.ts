@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type Source, type Streamed, following } from './following-stream';
 import { Link, RETRY_MS } from '@xinutec/ui-scaffold';
@@ -39,7 +39,6 @@ const EVENT: Timed = { at: 1, kind: 'text', text: 'said' };
 
 describe('following a session', () => {
   beforeEach(() => vi.useFakeTimers({ now: 1_000_000 }));
-  afterEach(() => vi.useRealTimers());
 
   /** A stream being listened to: each connection made, and everything yielded. */
   function listening(after = 0) {

@@ -4432,3 +4432,94 @@ fn a_script_python_cannot_read_from_its_input_is_not_followed() {
     let files = known(&[("/repo/s.py", Some(&file))]);
     assert_eq!(run("python3 s.py", &files).written, whole);
 }
+
+/// A hook waits for the answer, and a program may load a file of many nested
+/// lists: what it costs grows with the file, not with its square.
+#[test]
+fn a_program_over_many_nested_lists_is_followed_in_time() {
+    let row = |n: usize| {
+        format!(
+            r#"{{"name": "d{n}", "parts": [{{"at": [{n}, 1]}}, {{"at": [{n}, 2]}}, {{"at": [{n}, 3]}}]}}"#
+        )
+    };
+    let rows: Vec<String> = (0..2400).map(row).collect();
+    let shown = known(&[("/repo/rows.jsonl", Some(&rows.join("\n")))]);
+    let program = "import json\nrows = [json.loads(l) for l in open('rows.jsonl')]\nparts = [p for r in rows for p in r['parts']]\nopen('o', 'w').write(str(len(parts)))";
+    let began = std::time::Instant::now();
+    let found = run(&format!("python3 - <<'PY'\n{program}\nPY"), &shown);
+    assert_eq!(found.written, vec![written("/repo/o", "7200")]);
+    // Well under a second when it does; ten when it does not.
+    assert!(began.elapsed().as_secs() < 5, "{:?}", began.elapsed());
+}
+
+/// Each `if` not decided can double the texts a file may hold. A few are a
+/// prediction; a loop's worth is refused, or they would fill the memory.
+#[test]
+fn a_file_left_one_of_too_many_texts_is_refused() {
+    let appended = |passes: usize| {
+        let program = format!(
+            "o = open('o', 'w')\nfor n in range({passes}):\n    if input():\n        o.write(str(n))"
+        );
+        run(
+            &format!("python3 - <<'PY'\n{program}\nPY"),
+            &nothing_known(),
+        )
+    };
+    let few = appended(3);
+    assert_eq!(few.alternatives[0].texts.len(), 8);
+    assert!(few.unfollowed.is_empty(), "{:?}", few.unfollowed);
+
+    let many = appended(12);
+    assert!(many.alternatives.is_empty() && many.written.is_empty());
+    assert!(
+        many.unfollowed
+            .iter()
+            .any(|u| u.path.as_deref() == Some("/repo/o")),
+        "{:?}",
+        many.unfollowed
+    );
+}
+
+/// A command waits for its prediction. Once that has taken long enough, the
+/// program being followed is refused with all it could write, the file it had
+/// half written included; what the shell does next is still followed.
+#[test]
+fn a_program_is_followed_only_as_long_as_its_caller_waits() {
+    /// Waits for this many of a program's steps.
+    struct Patience(std::cell::Cell<usize>);
+    impl Sight for Patience {
+        fn file(&self, _: &str) -> Option<Option<String>> {
+            Some(None)
+        }
+        fn late(&self) -> bool {
+            let left = self.0.get();
+            self.0.set(left.saturating_sub(1));
+            left == 0
+        }
+    }
+    let command = "python3 - <<'PY'\no = open('o', 'w')\nfor n in range(9):\n    o.write(str(n))\nPY\necho done > p";
+    let patient = run(command, &Patience(1000.into()));
+    assert_eq!(
+        patient.written,
+        vec![
+            written("/repo/o", "012345678"),
+            written("/repo/p", "done\n")
+        ]
+    );
+    for steps in [0, 1, 20] {
+        let hurried = run(command, &Patience(steps.into()));
+        assert_eq!(
+            hurried.written,
+            vec![written("/repo/p", "done\n")],
+            "{steps}"
+        );
+        assert!(
+            hurried
+                .unfollowed
+                .iter()
+                .any(|u| u.why == Why::Python("longer than its caller waits".to_string())),
+            "{steps}: {:?}",
+            hurried.unfollowed
+        );
+    }
+}

@@ -8,7 +8,7 @@
 //! forgotten, as a shell loop does. An `assert` it can evaluate as false ends the
 //! program there, so nothing after it is written.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 mod float;
 mod json;
@@ -303,6 +303,8 @@ enum Stop {
     Return(Value),
     Break,
     Continue,
+    /// Whoever asked has waited long enough: it is followed no further.
+    Late,
 }
 
 /// How far a comprehension is run: to the end, or to the first element
@@ -394,7 +396,9 @@ fn instance(value: &Value, types: &Value) -> Option<bool> {
 }
 
 pub(super) fn run(shell: &mut Run<'_>, module: &Module) {
-    let _ = Eval::new(shell).block(&module.body);
+    if let Err(Stop::Late) = Eval::new(shell).block(&module.body) {
+        forget(shell, module, &construct("longer than its caller waits"));
+    }
 }
 
 /// Every file `module` could write is refused for `why`: it runs in a place the
@@ -438,9 +442,9 @@ struct Eval<'r, 'a, 'm> {
     /// A store is being followed, whose forgetting of other holders the aliases
     /// outlive: they are read again from the holder after it.
     storing: bool,
-    /// Containers stored somewhere while something else held them — see
-    /// [`Self::twinned`].
-    twins: Vec<Value>,
+    /// Containers stored somewhere while something else held them, each by its
+    /// [`mark`] — see [`Self::twinned`].
+    twins: HashSet<u64>,
 }
 
 /// One call's names, and the ones it declared `global`.
@@ -482,7 +486,7 @@ impl<'r, 'a, 'm> Eval<'r, 'a, 'm> {
             aliases: BTreeMap::new(),
             alias_epoch: 0,
             storing: false,
-            twins: Vec::new(),
+            twins: HashSet::new(),
         }
     }
 
@@ -1182,13 +1186,7 @@ impl<'r, 'a, 'm> Eval<'r, 'a, 'm> {
     /// for [`Self::store_through`] to refuse a store into one of them while
     /// its holder still has the other.
     fn twinned(&mut self, value: &Value) {
-        let mut inside = Vec::new();
-        containers_in(value, &mut inside);
-        for one in inside {
-            if !self.twins.contains(one) {
-                self.twins.push(one.clone());
-            }
-        }
+        mark(value, &mut self.twins);
     }
 
     /// Whether `name` or something on the way down its `keys` is unknown.
@@ -1248,7 +1246,9 @@ impl<'r, 'a, 'm> Eval<'r, 'a, 'm> {
         // Into a container stored twice, with the holder still holding its
         // twin: Python changes both, and which is the twin this cannot say.
         for (depth, level) in levels.iter().enumerate().skip(1) {
-            if self.twins.contains(level) && holds(&without(&levels[0], &keys[..depth]), level) {
+            if self.twins.contains(&mark(level, &mut HashSet::new()))
+                && holds(&without(&levels[0], &keys[..depth]), level)
+            {
                 return false;
             }
         }
@@ -1782,6 +1782,9 @@ impl<'r, 'a, 'm> Eval<'r, 'a, 'm> {
     }
 
     fn expr(&mut self, expr: &'m Expr) -> Result<Value, Stop> {
+        if self.shell.sight.late() {
+            return Err(Stop::Late);
+        }
         Ok(match expr {
             Expr::Name(name) => self.name(name),
             Expr::Str(text) => Value::Str(text.clone()),
@@ -2770,7 +2773,7 @@ impl<'r, 'a, 'm> Eval<'r, 'a, 'm> {
         let possibly = std::mem::replace(&mut self.maybe_jumped, outer);
         self.frames.pop();
         match result {
-            Err(Stop::Ended) => Err(Stop::Ended),
+            Err(stop @ (Stop::Ended | Stop::Late)) => Err(stop),
             _ if possibly => Ok(Value::Unknown(construct("an early return"))),
             Ok(()) | Err(Stop::Break | Stop::Continue) => Ok(Value::None),
             Err(Stop::Return(value)) => Ok(value),
@@ -4852,24 +4855,42 @@ fn fresh(expr: &Expr) -> bool {
     }
 }
 
-/// Every list, dict and set in `value`, itself included.
-fn containers_in<'v>(value: &'v Value, out: &mut Vec<&'v Value>) {
+/// A number equal values share, adding that of every list, dict and set in `value`
+/// to `containers`, itself included. Two values that share one by chance are taken
+/// for equal, which refuses more and never less.
+fn mark(value: &Value, containers: &mut HashSet<u64>) -> u64 {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+
+    let mut hasher = DefaultHasher::new();
+    std::mem::discriminant(value).hash(&mut hasher);
+    let mut own = |value: &Value| mark(value, containers).hash(&mut hasher);
     match value {
-        Value::Tuple(items) => {
-            out.push(value);
-            for item in items {
-                containers_in(item, out);
-            }
+        Value::Tuple(items) | Value::Set(items) => items.iter().for_each(own),
+        Value::Dict(pairs) => pairs.iter().for_each(|(key, value)| {
+            own(key);
+            own(value);
+        }),
+        Value::Str(text) | Value::Path(text) | Value::Name(text) | Value::Defined(text) => {
+            text.hash(&mut hasher);
         }
-        Value::Dict(pairs) => {
-            out.push(value);
-            for (_, item) in pairs {
-                containers_in(item, out);
-            }
-        }
-        Value::Set(_) => out.push(value),
-        _ => {}
+        Value::Int(number) => number.hash(&mut hasher),
+        // The two zeros are equal.
+        Value::Float(number) => (number + 0.0).to_bits().hash(&mut hasher),
+        Value::Bool(truth) => truth.hash(&mut hasher),
+        // Equal only to its own kind, and rare: told apart by the kind alone.
+        Value::None
+        | Value::File { .. }
+        | Value::Pattern { .. }
+        | Value::Callable
+        | Value::Lambda(_)
+        | Value::Match { .. }
+        | Value::Unknown(_) => {}
     }
+    let mark = hasher.finish();
+    if container(value) {
+        containers.insert(mark);
+    }
+    mark
 }
 
 /// `container` with what is at `keys` taken out, where they lead somewhere.
