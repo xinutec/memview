@@ -418,8 +418,7 @@ impl Fold {
         let mut begun = self.predicted.through > 0;
         let (calls, hunks, agreed) = (&self.calls, &mut self.hunks, &mut self.agreed);
         self.predicted.each(|_, line| {
-            let named = line.strip_prefix(r#"{"call":""#);
-            let call = named.and_then(|rest| rest.split('"').next());
+            let call = crate::edits::call_of(line);
             begun = begun || call.is_some_and(|call| calls.contains_key(call));
             if begun && let Ok(Edited { call, hunks: new }) = serde_json::from_str(line) {
                 hunks.insert(call, new);

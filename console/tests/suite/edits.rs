@@ -2,8 +2,8 @@
 
 use std::path::{Path, PathBuf};
 
-use console::edits::{Edits, Hunk, hunks};
-use console::protocol::Ended;
+use console::edits::{Edits, Hunk, beside, hunks};
+use console::protocol::{Ended, Event, Timed};
 
 fn scratch(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("console-edits-{name}-{}", std::process::id()));
@@ -16,6 +16,27 @@ fn scratch(name: &str) -> PathBuf {
 
 fn at(dir: &Path) -> &str {
     dir.to_str().expect("utf-8")
+}
+
+/// What a page of the past tells of these calls, in words, given a store of `edits`.
+fn told(store: &Path, session: &str, calls: &[&str]) -> Vec<String> {
+    let made = |call: &&str| {
+        let line = serde_json::json!({
+            "type": "assistant", "timestamp": "2026-12-24T12:00:00Z",
+            "message": {"content": [{"type": "tool_use", "id": call, "name": "Bash", "input": {"command": "x"}}]}
+        });
+        let events = console::protocol::read_recorded(&line.to_string());
+        events.into_iter().map(|event| Timed { at: Some(1), event })
+    };
+    beside(store, session, calls.iter().flat_map(made).collect())
+        .into_iter()
+        .map(|timed| match timed.event {
+            Event::Tool { id, .. } => id,
+            Event::Edited { call, hunks } => format!("{call} writes {:?}", hunks[0].after),
+            Event::Diverged { call, paths } => format!("{call} did not: {}", paths.len()),
+            other => panic!("{other:?}"),
+        })
+        .collect()
 }
 
 fn numbered(lines: usize) -> String {
@@ -60,11 +81,43 @@ fn a_call_is_predicted_before_it_runs_against_what_the_file_holds() {
     assert_eq!(edited.hunks.len(), 1);
     assert_eq!(edited.hunks[0].before, "old\n");
     assert_eq!(edited.hunks[0].after, "new\n");
+}
+
+/// A transcript does not say what a call was predicted to change, or that it did
+/// otherwise. A page of one does, where the live stream says it: behind the call.
+#[test]
+fn a_page_of_the_past_has_each_prediction_behind_its_call() {
+    let dir = scratch("beside");
+    let store = dir.join("store");
+    let edits = Edits::new(store.clone());
+    for (session, call, text) in [("s1", "c1", "a"), ("s1", "c2", "b"), ("s2", "c1", "other")] {
+        edits
+            .before(
+                session,
+                call,
+                &format!("echo {text} > {call}.txt"),
+                at(&dir),
+            )
+            .expect("predicted");
+    }
+    std::fs::write(dir.join("c2.txt"), "not b\n").expect("write");
+    edits
+        .finished("c2", &serde_json::json!({}))
+        .expect("checked");
     assert_eq!(
-        edits.of("s1").edited,
-        vec![edited],
-        "kept for the conversation"
+        told(&store, "s1", &["c0", "c1", "c2"]),
+        [
+            "c0",
+            "c1",
+            "c1 writes \"a\\n\"",
+            "c2",
+            "c2 writes \"b\\n\"",
+            "c2 did not: 1"
+        ]
     );
+    // Only of the calls on the page, and nothing for a session never predicted.
+    assert_eq!(told(&store, "s1", &["c1"]).len(), 2);
+    assert_eq!(told(&store, "s3", &["c1"]), ["c1"]);
 }
 
 #[test]
@@ -92,7 +145,7 @@ fn a_call_that_did_what_was_predicted_agrees() {
         .expect("checked");
     assert_eq!(session, "s1");
     assert!(diverged.paths.is_empty());
-    assert!(edits.of("s1").diverged.is_empty());
+    assert_eq!(told(&dir.join("store"), "s1", &["c1"]).len(), 2);
 }
 
 #[test]
@@ -110,7 +163,6 @@ fn a_call_that_left_something_else_is_a_finding() {
         diverged.paths,
         vec![dir.join("a.txt").display().to_string()]
     );
-    assert_eq!(edits.of("s1").diverged, vec![diverged]);
     let findings = std::fs::read_to_string(dir.join("store/findings.jsonl")).expect("kept");
     assert!(
         findings.contains("echo x > a.txt"),

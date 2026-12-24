@@ -103,7 +103,7 @@ export interface Held {
    * is about where the reader is, not the connection.
    */
   readonly adrift: WritableSignal<boolean>;
-  /** What each `Bash` call is predicted to change, by call — see [[ConsoleApi.edits]]. */
+  /** What each `Bash` call is predicted to change, by call: told behind the call. */
   readonly edited: WritableSignal<ReadonlyMap<string, readonly Change[]>>;
   /** Calls whose files did not end up as predicted. */
   readonly diverged: WritableSignal<ReadonlySet<string>>;
@@ -146,22 +146,6 @@ export class SessionStore {
     this.held.set(id, held);
     // What was seen last time, at once: the Mac's answer replaces it.
     void this.hydrate(id, held);
-    // Kept on the Mac, so it covers calls older than the stream's scrollback.
-    // Merged, never set: the record and the stream race, and an edit the stream
-    // announced before the record landed must survive it.
-    this.api.edits(id).subscribe({
-      next: (record) => {
-        held.edited.update((edited) => {
-          const merged = new Map(edited);
-          for (const one of record.edited) merged.set(one.call, one.hunks.map(change));
-          return merged;
-        });
-        held.diverged.update(
-          (diverged) => new Set([...diverged, ...record.diverged.map((one) => one.call)]),
-        );
-      },
-      error: (err: unknown) => console.warn('edits:', reason(err)),
-    });
     const watching = this.api.follow(id, held.seen).subscribe((from) => {
       switch (from.kind) {
         case 'event':
@@ -265,8 +249,7 @@ export class SessionStore {
         if (older.events.some(begins)) this.readDone(id, held, older.from, to);
         // Folded on their own and put in front: fold joins an event to what precedes
         // it, and appending would glue the top of the conversation onto the bottom.
-        let head: Entry[] = [];
-        for (const event of older.events) head = fold(head, event);
+        const head = page(held, older.events);
         held.entries.update((entries) => [...head, ...entries]);
       }),
     );
@@ -282,9 +265,7 @@ export class SessionStore {
     held.close = undefined;
     return this.api.earlier(id, at).pipe(
       map((there) => {
-        let page: Entry[] = [];
-        for (const event of there.events) page = fold(page, event);
-        held.entries.set(page);
+        held.entries.set(page(held, there.events));
         // From the Mac, so whatever copy was up has been answered.
         held.source.set('stream');
         held.building = undefined;
@@ -373,13 +354,7 @@ export class SessionStore {
         held.spoken.set(true);
       }
     }
-    if (event.kind === 'edited') {
-      const hunks = event.hunks.map(change);
-      held.edited.update((edited) => new Map(edited).set(event.call, hunks));
-    }
-    if (event.kind === 'diverged') {
-      held.diverged.update((diverged) => new Set(diverged).add(event.call));
-    }
+    predicted(held, event);
     // Beside the conversation, and like it built out of sight behind a kept copy:
     // a list newer than the copy on screen would drop what the copy lacks.
     if (event.kind === 'messages') {
@@ -436,6 +411,23 @@ export class SessionStore {
 function list(held: Held, listing: Listed): void {
   held.listed.set({ taken: listing.taken, messages: listing.messages });
   held.accepted.update((accepted) => accepted.filter((one) => one.taken > listing.taken));
+}
+
+/** A page of the past, folded on its own, with what its calls were predicted to change. */
+function page(held: Held, events: readonly Timed[]): Entry[] {
+  for (const event of events) predicted(held, event);
+  return events.reduce<Entry[]>(fold, []);
+}
+
+/** What a call is predicted to change, and that it did otherwise, beside the conversation. */
+function predicted(held: Held, event: Timed): void {
+  if (event.kind === 'edited') {
+    const hunks = event.hunks.map(change);
+    held.edited.update((edited) => new Map(edited).set(event.call, hunks));
+  }
+  if (event.kind === 'diverged') {
+    held.diverged.update((diverged) => new Set(diverged).add(event.call));
+  }
 }
 
 /** An observed hunk, in the shape the diff view draws. Only the lines shown changed. */

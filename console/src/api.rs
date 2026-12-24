@@ -54,7 +54,6 @@ pub fn router(roster: Arc<Roster>) -> Router {
         .route("/api/sessions/{id}/landmarks", get(landmarks))
         .route("/api/sessions/{id}/commands", get(commands))
         .route("/api/sessions/{id}/parse", post(parse))
-        .route("/api/sessions/{id}/edits", get(edits))
         .route("/api/sessions/{id}/did", get(did))
         .route("/api/sessions/{id}/did/{at}", get(did_one))
         .route("/api/sessions/{id}/workflows/{run}", get(workflow))
@@ -785,22 +784,33 @@ async fn earlier(
 ) -> Result<Json<Page>, (StatusCode, String)> {
     // Through the roster, as above.
     session_of(&roster, &id)?;
-    let root = crate::past::projects_root();
-    let path = crate::past::transcript_of(&root, &id).ok_or((
-        StatusCode::NOT_FOUND,
-        format!("no transcript on disk for {id}"),
-    ))?;
-    let page = crate::past::page(&path, asked.before);
-    tracing::info!(
-        "{id:?}: {} earlier events before byte {:?}, page starts at {}",
-        page.events.len(),
-        asked.before,
-        page.from
-    );
-    Ok(Json(Page {
-        events: page.events,
-        from: page.from,
-    }))
+    let read = move || {
+        let path = crate::past::transcript_of(&crate::past::projects_root(), &id).ok_or((
+            StatusCode::NOT_FOUND,
+            format!("no transcript on disk for {id}"),
+        ))?;
+        let page = crate::past::page(&path, asked.before);
+        tracing::info!(
+            "{id:?}: {} earlier events before byte {:?}, page starts at {}",
+            page.events.len(),
+            asked.before,
+            page.from
+        );
+        Ok(Json(Page {
+            events: crate::edits::beside(&crate::edits::edits_root(), &id, page.events),
+            from: page.from,
+        }))
+    };
+    off_executor(read).await?
+}
+
+/// What reading files gives, without holding up everybody else's requests.
+async fn off_executor<T: Send + 'static>(
+    read: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, (StatusCode, String)> {
+    tokio::task::spawn_blocking(read)
+        .await
+        .map_err(|err| (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()))
 }
 
 /// One event on the wire, numbered, so a reconnect's `Last-Event-ID` fills the gap.
@@ -841,8 +851,8 @@ fn cold(id: &str, session: &crate::session::Session) -> Option<(Vec<Sse>, u64)> 
     // The page's own time, not the connection's.
     let ends = page.events.last().and_then(|timed| timed.at);
     // Unnumbered until the closing `joined`, so a half-sent seed is asked for again.
-    let mut held: Vec<Sse> = page
-        .events
+    let events = crate::edits::beside(&crate::edits::edits_root(), id, page.events);
+    let mut held: Vec<Sse> = events
         .into_iter()
         .map(|timed| unnumbered(timed.at, timed.event))
         .collect();
@@ -890,18 +900,17 @@ async fn events(
     let live = BroadcastStream::new(session.listen());
     let backlog = session.since(after);
     // A client holding nothing is seeded from the transcript, else the log.
-    let (held, through) = match backlog.resumed {
-        true => (
-            backlog.events.into_iter().map(wire).collect(),
-            backlog.through,
-        ),
-        false => cold(&id, &session).unwrap_or_else(|| {
-            (
-                backlog.events.into_iter().map(wire).collect(),
-                backlog.through,
-            )
-        }),
+    let seeded = match backlog.resumed {
+        true => None,
+        false => {
+            let (id, session) = (id.clone(), Arc::clone(&session));
+            off_executor(move || cold(&id, &session)).await?
+        }
     };
+    let (held, through) = seeded.unwrap_or_else(|| {
+        let log = backlog.events.into_iter().map(wire);
+        (log.collect(), backlog.through)
+    });
     tracing::info!(
         "{id:?}: {} events for a reader at {after:?} ({}), holding through {through}",
         held.len(),
@@ -1016,14 +1025,6 @@ async fn commands(
     Ok(Json(session.commands()))
 }
 
-/// GET /api/sessions/{id}/edits — predicted changes, and which diverged, from disk.
-async fn edits(
-    State(roster): State<Arc<Roster>>,
-    Path(id): Path<String>,
-) -> Json<crate::edits::Record> {
-    Json(roster.edits().of(&id))
-}
-
 /// Which messages: from the one byte `from` is in the middle of, to the last that
 /// begins before `to`.
 #[derive(Debug, Deserialize)]
@@ -1079,9 +1080,7 @@ async fn asked_of<T: Send + 'static>(
         };
         ask(&dids, &of)
     };
-    tokio::task::spawn_blocking(read)
-        .await
-        .map_err(|err| (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()))
+    off_executor(read).await
 }
 
 /// The directory of one workflow run launched by a session this console owns.

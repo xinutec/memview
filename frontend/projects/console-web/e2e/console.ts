@@ -9,7 +9,6 @@ import type {
   CorpusRead,
   Described,
   Done,
-  EditRecord,
   Landmark,
   LoginCode,
   LoginResult,
@@ -704,9 +703,6 @@ export async function mockRunner(page: Page): Promise<void> {
   // say: the catch-all once answered these `[]` without anybody choosing to.
   await page.route('**/api/past', (r) => r.fulfill({ json: [] satisfies Conversation[] }));
   await page.route('**/api/sessions/*/tasks', (r) => r.fulfill({ json: [] satisfies Task[] }));
-  await page.route('**/api/sessions/*/edits', (r) =>
-    r.fulfill({ json: { edited: [], diverged: [] } satisfies EditRecord }),
-  );
   await page.route('**/api/sessions/*/did?**', (r) => r.fulfill({ json: [] satisfies Done[] }));
   await page.route('**/api/state', (r) => r.fulfill({ json: STATE }));
   await page.route('**/api/reading', (r) => r.fulfill({ json: READING }));
@@ -1611,7 +1607,6 @@ export type {
   CorpusRead,
   Described,
   Done,
-  EditRecord,
   Landmark,
   LoginCode,
   LoginResult,

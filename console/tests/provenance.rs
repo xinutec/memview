@@ -77,6 +77,8 @@ fn provenance(event: &Event) -> Provenance {
         // The console's own words.
         Event::Joined { .. } => Provenance::Runtime(Care::Replayed),
         Event::Ask { .. } => Provenance::Runtime(Care::Replayed),
+        // Kept on disk per conversation, and put behind its call on every page.
+        Event::Edited { .. } | Event::Diverged { .. } => Provenance::Runtime(Care::Replayed),
 
         Event::Busy { .. } => Provenance::Runtime(Care::Covered(
             "Summary::busy, which the page reads until `caught-up` — see Held.spoken",
@@ -94,9 +96,6 @@ fn provenance(event: &Event) -> Provenance {
         }
         Event::Answered { .. } => Provenance::Runtime(Care::Covered(
             "the tool result the answer produced, which IS in the transcript",
-        )),
-        Event::Edited { .. } | Event::Diverged { .. } => Provenance::Runtime(Care::Covered(
-            "/api/sessions/{id}/edits, kept on disk per conversation — see edits::Edits::of",
         )),
         Event::Messages { .. } => Provenance::Runtime(Care::Covered(
             "the list every stream join ends with, taken under the replay's lock — Backlog::messages",
@@ -241,9 +240,13 @@ async fn what_is_marked_replayed_reaches_a_cold_reader() {
     let scratch = std::env::temp_dir().join(format!("console-prov-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&scratch);
     std::fs::create_dir_all(&scratch).expect("scratch");
-    // SAFETY: one test in this binary reads it, and it is set before the session
-    // that would consult it exists.
-    unsafe { std::env::set_var("CLAUDE_PROJECTS_DIR", &scratch) };
+    let edits = scratch.join("edits");
+    // SAFETY: one test in this binary reads them, and they are set before the
+    // session that would consult them exists.
+    unsafe {
+        std::env::set_var("CLAUDE_PROJECTS_DIR", &scratch);
+        std::env::set_var("CONSOLE_EDIT_DIR", &edits);
+    }
 
     let dir = std::env::temp_dir();
     let roster = roster(&dir);
@@ -261,11 +264,26 @@ async fn what_is_marked_replayed_reaches_a_cold_reader() {
     }
     let folder = scratch.join("project");
     std::fs::create_dir_all(&folder).expect("project dir");
+    let line = r#"{"type":"assistant","timestamp":"2026-08-24T10:00:00Z","message":{"role":"assistant","content":[{"type":"text","text":"answer"},{"type":"tool_use","id":"c1","name":"Bash","input":{"command":"./edit.sh"}}]}}"#;
     std::fs::write(
         folder.join(format!("{}.jsonl", session.id)),
-        "{\"type\":\"assistant\",\"timestamp\":\"2026-08-24T10:00:00Z\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"answer\"}]}}\n",
+        format!("{line}\n"),
     )
     .expect("transcript");
+    std::fs::create_dir_all(&edits).expect("edits dir");
+    for (name, row) in [
+        (
+            "jsonl",
+            r#"{"call":"c1","hunks":[{"path":"/home/example/a.rs","before":"","after":"a\n"}]}"#,
+        ),
+        (
+            "diverged.jsonl",
+            r#"{"call":"c1","paths":["/home/example/a.rs"]}"#,
+        ),
+    ] {
+        let file = edits.join(format!("{}.{name}", session.id));
+        std::fs::write(file, format!("{row}\n")).expect("a prediction");
+    }
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
@@ -275,32 +293,42 @@ async fn what_is_marked_replayed_reaches_a_cold_reader() {
         let _ = axum::serve(listener, api::router(roster)).await;
     });
 
-    let mut socket = TcpStream::connect(addr).await.expect("connect");
-    socket
-        .write_all(
-            format!(
-                "GET /api/sessions/{}/events HTTP/1.1\r\nHost: console\r\n\r\n",
-                session.id
-            )
-            .as_bytes(),
-        )
-        .await
-        .expect("request");
-    let mut seen = Vec::new();
-    let mut buffer = [0u8; 8192];
-    while let Ok(Ok(read)) =
-        tokio::time::timeout(Duration::from_millis(400), socket.read(&mut buffer)).await
-    {
-        if read == 0 {
-            break;
+    let get = async |path: String| {
+        let mut socket = TcpStream::connect(addr).await.expect("connect");
+        socket
+            .write_all(format!("GET {path} HTTP/1.1\r\nHost: console\r\n\r\n").as_bytes())
+            .await
+            .expect("request");
+        let mut seen = Vec::new();
+        let mut buffer = [0u8; 8192];
+        while let Ok(Ok(read)) =
+            tokio::time::timeout(Duration::from_millis(400), socket.read(&mut buffer)).await
+        {
+            if read == 0 {
+                break;
+            }
+            seen.extend_from_slice(&buffer[..read]);
         }
-        seen.extend_from_slice(&buffer[..read]);
-    }
-    let cold = String::from_utf8_lossy(&seen);
-    for kind in ["joined", "ask"] {
+        String::from_utf8_lossy(&seen).into_owned()
+    };
+    let cold = get(format!("/api/sessions/{}/events", session.id)).await;
+    for kind in ["joined", "ask", "edited", "diverged"] {
         assert!(
             cold.contains(&format!("\"kind\":\"{kind}\"")),
             "{kind} is declared Replayed and did not reach a cold reader"
+        );
+    }
+    // And what is behind a call is behind it on a page read further back.
+    let before = line.len() + 1;
+    let earlier = get(format!(
+        "/api/sessions/{}/earlier?before={before}",
+        session.id
+    ))
+    .await;
+    for kind in ["tool", "edited", "diverged"] {
+        assert!(
+            earlier.contains(&format!("\"kind\":\"{kind}\"")),
+            "{kind} is not on the page before"
         );
     }
 }

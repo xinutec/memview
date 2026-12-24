@@ -11,7 +11,6 @@ import {
   type Decision,
   type Described,
   type Done,
-  type EditRecord,
   KINDS,
   type Landmark,
   type LoginCode,
@@ -95,14 +94,9 @@ export class ConsoleApi {
     return this.http.get<Described>(`${session(id)}/tasks/${encodeURIComponent(task)}`);
   }
 
-  /** What each `Bash` call of a conversation was predicted to change, and which diverged. */
-  edits(id: string): Observable<EditRecord> {
-    return this.http.get<EditRecord>(`${session(id)}/edits`);
-  }
-
   /**
-   * What was done for each message that begins at or after the cursor `from`, and
-   * before `to` where one is given.
+   * What was done for each message from the one the cursor `from` is in the middle
+   * of, to the last that begins before `to` where one is given.
    */
   did(id: string, from: number, to?: number): Observable<Done[]> {
     const params: Record<string, number> = to === undefined ? { from } : { from, to };

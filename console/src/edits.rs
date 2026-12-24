@@ -18,6 +18,8 @@ use reader::predict::{
 use serde::{Deserialize, Serialize};
 use similar::TextDiff;
 
+use crate::protocol::{Event, Timed};
+
 /// One changed region of one file, with its context lines on both sides.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -66,31 +68,19 @@ impl From<&reader::predict::Assumed> for Assumed {
     }
 }
 
-/// What one call is predicted to change, as stored and as sent.
+/// What one call is predicted to change, as stored: a client is told it as an
+/// [`Event::Edited`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-#[cfg_attr(feature = "ts", ts(export))]
 pub struct Edited {
     pub call: String,
     pub hunks: Vec<Hunk>,
 }
 
-/// A call whose files did not end up as predicted, as the client is told it.
+/// A call whose files did not end up as predicted, likewise.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-#[cfg_attr(feature = "ts", ts(export))]
 pub struct Diverged {
     pub call: String,
     pub paths: Vec<String>,
-}
-
-/// What a conversation's calls were predicted to change, and which of them did not.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-#[cfg_attr(feature = "ts", ts(export))]
-pub struct Record {
-    pub edited: Vec<Edited>,
-    pub diverged: Vec<Diverged>,
 }
 
 /// A call whose files did not end up as predicted, with what the evaluator was
@@ -347,7 +337,7 @@ impl Edits {
             },
         );
         drop(pending);
-        if let Err(why) = self.keep(&self.file(session), &edited) {
+        if let Err(why) = self.keep(&file(&self.root, session), &edited) {
             tracing::warn!("could not keep the prediction of {call}: {why}");
         }
         Some(edited)
@@ -530,20 +520,11 @@ impl Edits {
             paths: diverged.into_iter().map(|d: Divergence| d.path).collect(),
         };
         if !diverged.paths.is_empty()
-            && let Err(why) = self.keep(&self.diverged_file(&pending.session), &diverged)
+            && let Err(why) = self.keep(&diverged_file(&self.root, &pending.session), &diverged)
         {
             tracing::warn!("could not keep the divergence of {call}: {why}");
         }
         Some((pending.session, diverged))
-    }
-
-    /// Every prediction for `session`, and the calls whose files did not end up
-    /// as predicted, oldest first.
-    pub fn of(&self, session: &str) -> Record {
-        Record {
-            edited: lines(&self.file(session)),
-            diverged: lines(&self.diverged_file(session)),
-        }
     }
 
     /// An outcome row for each file a prediction named that was never checked.
@@ -582,10 +563,6 @@ impl Edits {
         }
     }
 
-    fn diverged_file(&self, session: &str) -> PathBuf {
-        self.file(session).with_extension("diverged.jsonl")
-    }
-
     fn keep(&self, file: &Path, value: &impl Serialize) -> std::io::Result<()> {
         std::fs::create_dir_all(&self.root)?;
         let mut out = std::fs::OpenOptions::new()
@@ -594,13 +571,54 @@ impl Edits {
             .open(file)?;
         writeln!(out, "{}", serde_json::to_string(value)?)
     }
+}
 
-    fn file(&self, session: &str) -> PathBuf {
-        file(&self.root, session)
+/// Events read from a transcript, with what each call was predicted to change behind
+/// it, and whether it did otherwise: the live stream says so there, and a transcript
+/// does not.
+pub fn beside(root: &Path, session: &str, events: Vec<Timed>) -> Vec<Timed> {
+    let mut behind: HashMap<String, Vec<Event>> = HashMap::new();
+    for timed in &events {
+        if let Event::Tool { id, .. } = &timed.event {
+            behind.insert(id.clone(), Vec::new());
+        }
     }
+    // A session's file runs to tens of megabytes: only these calls' rows are read.
+    for line in lines(&file(root, session)) {
+        if let Some(behind) = call_of(&line).and_then(|call| behind.get_mut(call))
+            && let Ok(Edited { call, hunks }) = serde_json::from_str(&line)
+        {
+            behind.push(Event::Edited { call, hunks });
+        }
+    }
+    for line in lines(&diverged_file(root, session)) {
+        if let Some(behind) = call_of(&line).and_then(|call| behind.get_mut(call))
+            && let Ok(Diverged { call, paths }) = serde_json::from_str(&line)
+        {
+            behind.push(Event::Diverged { call, paths });
+        }
+    }
+    let mut told = Vec::with_capacity(events.len());
+    for timed in events {
+        let behind = match &timed.event {
+            Event::Tool { id, .. } => behind.remove(id),
+            _ => None,
+        };
+        let at = timed.at;
+        told.push(timed);
+        let behind = behind.into_iter().flatten();
+        told.extend(behind.map(|event| Timed { at, event }));
+    }
+    told
+}
+
+/// Whose row a line of a session's predictions is, without reading the row.
+pub(crate) fn call_of(line: &str) -> Option<&str> {
+    line.strip_prefix(r#"{"call":""#)?.split('"').next()
 }
 
 /// Where a session's predictions are kept.
+// dev-lint: sanitises path — letters, digits and `-` only
 pub(crate) fn file(root: &Path, session: &str) -> PathBuf {
     // A session id is a UUID; anything else must not become a path.
     let safe: String = session
@@ -608,6 +626,10 @@ pub(crate) fn file(root: &Path, session: &str) -> PathBuf {
         .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
         .collect();
     root.join(format!("{safe}.jsonl"))
+}
+
+fn diverged_file(root: &Path, session: &str) -> PathBuf {
+    file(root, session).with_extension("diverged.jsonl")
 }
 
 /// Where what became of every prediction is kept.
@@ -687,13 +709,13 @@ fn now() -> String {
         .expect("RFC 3339 formats any instant")
 }
 
-/// Every value one JSON line each in `file`, skipping any that do not read.
-fn lines<T: serde::de::DeserializeOwned>(file: &Path) -> Vec<T> {
-    std::fs::read_to_string(file)
-        .unwrap_or_default()
-        .lines()
-        .filter_map(|line| serde_json::from_str(line).ok())
-        .collect()
+/// The lines of `file`; none when it is not there.
+fn lines(file: &Path) -> impl Iterator<Item = String> + use<> {
+    use std::io::BufRead as _;
+
+    let file = std::fs::File::open(file).ok().map(std::io::BufReader::new);
+    file.into_iter()
+        .flat_map(|file| file.lines().map_while(Result::ok))
 }
 
 /// Sight from this disk, recording what it showed for a later replay. Reads only.

@@ -18,7 +18,6 @@ import {
   settleTransforms,
   test,
   type Call,
-  type EditRecord,
   type Overview,
   type Run,
   type Stretched,
@@ -217,9 +216,6 @@ test('what a command is predicted to change is marked on its row and drawn in it
 }, testInfo) => {
   const command = "sed -i '' 's/one/two/' src/a.rs";
   await mockRunner(page);
-  await page.route('**/api/sessions/*/edits', (r) =>
-    r.fulfill({ json: { edited: [], diverged: [] } satisfies EditRecord }),
-  );
   await routeStream(page, (r) =>
     r.fulfill({
       contentType: 'text/event-stream',
@@ -266,9 +262,6 @@ test('a command waiting for permission shows what it will change @ phone width',
 }, testInfo) => {
   const command = "cat > notes.txt <<'EOF'\nnew\nEOF";
   await mockRunner(page);
-  await page.route('**/api/sessions/*/edits', (r) =>
-    r.fulfill({ json: { edited: [], diverged: [] } satisfies EditRecord }),
-  );
   await routeStream(page, (r) =>
     r.fulfill({
       contentType: 'text/event-stream',
@@ -377,9 +370,6 @@ test('a call whose files did not end up as predicted says so @ phone width', asy
   page,
 }, testInfo) => {
   await mockRunner(page);
-  await page.route('**/api/sessions/*/edits', (r) =>
-    r.fulfill({ json: { edited: [], diverged: [] } satisfies EditRecord }),
-  );
   await routeStream(page, (r) =>
     r.fulfill({
       contentType: 'text/event-stream',
@@ -424,9 +414,6 @@ test('a prediction that assumed an unknown program harmless says which @ phone w
 }, testInfo) => {
   const command = "python3 edit.py && scripts/dev bash -c 'cd lean && lake build'";
   await mockRunner(page);
-  await page.route('**/api/sessions/*/edits', (r) =>
-    r.fulfill({ json: { edited: [], diverged: [] } satisfies EditRecord }),
-  );
   await routeStream(page, (r) =>
     r.fulfill({
       contentType: 'text/event-stream',
@@ -476,9 +463,6 @@ test('a prediction that assumed an unknown program harmless says which @ phone w
 test('a file one of several texts shows each outcome @ phone width', async ({ page }, testInfo) => {
   const command = 'if grep -q x f; then echo a > o; else echo b > o; fi';
   await mockRunner(page);
-  await page.route('**/api/sessions/*/edits', (r) =>
-    r.fulfill({ json: { edited: [], diverged: [] } satisfies EditRecord }),
-  );
   await routeStream(page, (r) =>
     r.fulfill({
       contentType: 'text/event-stream',

@@ -1,10 +1,10 @@
 import { TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Observable, of, Subject } from 'rxjs';
+import { Observable, of } from 'rxjs';
 
 import { ConsoleApi, type Streamed } from './console-api';
 import { Local } from './local';
-import { type Done, type EditRecord, Entry, Page, Timed, type Waiting } from './models';
+import { type Done, Entry, Page, Timed, type Waiting } from './models';
 import { SessionStore, unseen } from './session-store';
 import { first, last, nth } from './testing';
 
@@ -48,16 +48,6 @@ class Runner {
       this.opened.push(stream);
       return () => (stream.closed = true);
     });
-  }
-
-  /** What the Mac has kept of each call's predictions. Set by the test. */
-  kept: EditRecord = { edited: [], diverged: [] };
-
-  /** When set, the record arrives when the test says, not at once. */
-  late?: Subject<EditRecord>;
-
-  edits(): Observable<EditRecord> {
-    return this.late ?? of(this.kept);
   }
 
   /** What was done, by the stretch asked about: `from` alone, or `from-to`. */
@@ -128,44 +118,28 @@ describe('SessionStore', () => {
     expect(held.accepted(), 'let go of once a list as new arrived').toEqual([]);
   });
 
-  it('knows the edits the Mac kept as soon as a session is opened', () => {
-    runner.kept = {
-      edited: [{ call: 'b1', hunks: [{ path: '/a.rs', before: 'one\n', after: 'two\n' }] }],
-      diverged: [{ call: 'b1', paths: ['/a.rs'] }],
-    };
-    const held = store.open('s1');
-    expect(held.edited().get('b1')).toEqual([
-      { path: '/a.rs', before: 'one\n', after: 'two\n', everywhere: false },
-    ]);
-    expect(held.diverged().has('b1')).toBe(true);
-  });
-
-  it('adds an edit the moment the runner announces it', () => {
-    const held = store.open('s1');
-    first(runner.opened).send(
-      { kind: 'edited', call: 'b2', hunks: [{ path: '/b.rs', before: '', after: 'new\n' }] },
-      1,
-    );
-    expect(held.edited().get('b2')?.[0]?.after).toBe('new\n');
-  });
-
-  it('keeps an edit the stream announced when the record arrives after it', () => {
-    // The record is fetched beside the stream, and either can land first. It
-    // used to REPLACE what was held, so a slow record wiped an edit the stream
-    // had just drawn — seen in the browser suite under load, a marker that never
-    // appeared.
-    runner.late = new Subject<EditRecord>();
-    const held = store.open('s1');
-    first(runner.opened).send(
-      { kind: 'edited', call: 'b2', hunks: [{ path: '/b.rs', before: '', after: 'new\n' }] },
-      1,
-    );
-    runner.late.next({
-      edited: [{ call: 'b1', hunks: [{ path: '/a.rs', before: 'one\n', after: 'two\n' }] }],
-      diverged: [{ call: 'b1', paths: ['/a.rs'] }],
+  it('knows what each call was predicted to change, on the stream or on a page before it', () => {
+    const edited = (call: string): Timed => ({
+      kind: 'edited',
+      call,
+      hunks: [{ path: `/${call}.rs`, before: 'one\n', after: 'two\n' }],
     });
-    expect([...held.edited().keys()].sort()).toEqual(['b1', 'b2']);
-    expect(held.diverged().has('b1')).toBe(true);
+    const held = store.open('s1');
+    first(runner.opened).send(edited('now'), 1);
+    expect(held.edited().get('now')).toEqual([
+      { path: '/now.rs', before: 'one\n', after: 'two\n', everywhere: false },
+    ]);
+    runner.page = {
+      events: [edited('before'), { kind: 'diverged', call: 'before', paths: ['/before.rs'] }],
+      from: 0,
+    };
+    store.earlier('s1').subscribe();
+    expect([...held.edited().keys()]).toEqual(['now', 'before']);
+    expect([...held.diverged()]).toEqual(['before']);
+    // And on the page a jump lands on, which is all there is on screen then.
+    runner.page = { events: [edited('there')], from: 0 };
+    store.goTo('s1', 500).subscribe();
+    expect(held.edited().has('there')).toBe(true);
   });
 
   it('resumes a session it is re-entered rather than reading it again', () => {

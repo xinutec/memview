@@ -56,8 +56,6 @@ export type { Page } from './generated/Page';
 export type { Parsed } from './generated/Parsed';
 export type { Phase } from './generated/Phase';
 export type { Assumed } from './generated/Assumed';
-export type { Edited } from './generated/Edited';
-export type { Record as EditRecord } from './generated/Record';
 export type { Ranked } from './generated/Ranked';
 export type { Reach } from './generated/Reach';
 export type { Reading } from './generated/Reading';
