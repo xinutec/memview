@@ -20,7 +20,7 @@ import { DiffSheet } from './diff-sheet';
 import { reason } from './errors';
 import { Folding } from './folding';
 import { type Change, type Entry, type Timed, type ToolCall } from './models';
-import { ParseSheet } from './parse-sheet';
+import { openCommand } from './parse-sheet';
 import { Link } from '@xinutec/ui-scaffold';
 import { Roster } from './roster';
 import { TranscriptList } from './transcript-list';
@@ -156,9 +156,6 @@ export class AgentView {
   }
 
   protected parse(entry: ToolCall): void {
-    this.sheets.open(ParseSheet, {
-      data: { session: this.id(), command: entry.text, ok: entry.ok },
-      panelClass: 'session-sheet',
-    });
+    openCommand(this.sheets, this.id(), entry);
   }
 }

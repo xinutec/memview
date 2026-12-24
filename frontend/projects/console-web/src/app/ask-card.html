@@ -1,18 +1,21 @@
 <div class="question">
+  @if (command()?.description; as purpose) {
+    <span class="what">{{ purpose }}</span>
+  }
   <div class="wants">
     <span class="tool-name">{{ entry().tool }}</span>
     <!-- An edit can be read before it is allowed. -->
     @if (entry().change; as change) {
       <button type="button" class="tool-arg opens" (click)="diff.emit(change)">
-        {{ entry().text }}
+        {{ asked() }}
       </button>
     } @else if (predicted()) {
       <!-- A command the reader predicts: its sheet shows what it will change. -->
       <button type="button" class="tool-arg opens" (click)="parse.emit()">
-        {{ entry().text }}
+        {{ asked() }}
       </button>
     } @else {
-      <span class="tool-arg">{{ entry().text }}</span>
+      <span class="tool-arg">{{ asked() }}</span>
     }
   </div>
   @if (entry().allowed === undefined) {

@@ -36,7 +36,11 @@ const tool = (id: string, name: string, does: Call): Timed => ({
   does,
 });
 /** Calls as the runner reads them; see `console/src/call.rs`. */
-const bash = (command: string): Call => ({ kind: 'bash', command });
+const bash = (command: string, description?: string): Call => ({
+  kind: 'bash',
+  command,
+  description,
+});
 const other = (shown: string): Call => ({ kind: 'other', shown });
 const edit = (path: string, before: string, after: string, everywhere = false): Call => ({
   kind: 'edit',
@@ -111,6 +115,12 @@ describe('transcript', () => {
     expect(read.text).toBe('/etc/hosts');
     const task = first(tools(transcript(tool('b', 'Task', other('subagent_type')))));
     expect(task.text).toBe('subagent_type');
+  });
+
+  it('names a command by what it is for, where the session said', () => {
+    const said = first(tools(transcript(tool('a', 'Bash', bash('ls -la', 'List the files')))));
+    expect(said.text).toBe('List the files');
+    expect(said.does).toEqual(bash('ls -la', 'List the files'));
   });
 
   it('leaves session state out of the transcript', () => {

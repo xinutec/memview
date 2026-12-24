@@ -44,7 +44,7 @@ import {
 import { modeIcon, modeIsLoud, modeTitle } from './modes';
 import { Notice, NoticeBar, notice } from './notice';
 import { DiffSheet } from './diff-sheet';
-import { ParseSheet } from './parse-sheet';
+import { openCommand } from './parse-sheet';
 import { PICTURE } from './rendered';
 import { MOST, type Picture, looking, pointedAt, shrink } from './picture';
 import { Outbox, type Standing, age, behindRefused, standing } from './outbox';
@@ -711,16 +711,7 @@ export class SessionView implements OnDestroy {
   }
 
   protected parse(entry: ToolCall): void {
-    this.sheets.open(ParseSheet, {
-      data: {
-        session: this.id(),
-        command: entry.text,
-        ok: entry.ok,
-        hunks: entry.hunks,
-        diverged: entry.diverged,
-      },
-      panelClass: 'session-sheet',
-    });
+    openCommand(this.sheets, this.id(), entry);
   }
 
   /** A picture link inside rendered markdown opens the picture sheet. */

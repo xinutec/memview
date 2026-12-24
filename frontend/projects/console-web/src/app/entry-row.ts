@@ -79,7 +79,8 @@ export class EntryRow {
     return this.now() - entry.at;
   }
 
-  protected parseable(entry: ToolCall): boolean {
-    return entry.does?.kind === 'bash';
+  /** The command a `Bash` call runs, which its sheet reads. */
+  protected command(entry: ToolCall): string | undefined {
+    return entry.does?.kind === 'bash' ? entry.does.command : undefined;
   }
 }

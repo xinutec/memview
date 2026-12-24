@@ -3,10 +3,11 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { MAT_BOTTOM_SHEET_DATA } from '@angular/material/bottom-sheet';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
+import type { Sheets } from '@xinutec/ui-scaffold';
 
 import { ConsoleApi } from './console-api';
 import { DiffView } from './diff-view';
-import { type Assumed, type Change, Parsed, Line } from './models';
+import { type Assumed, type Change, type Line, type Parsed, type ToolCall } from './models';
 import { reason } from './errors';
 import { gather, ranged, segments } from './loops';
 
@@ -15,12 +16,23 @@ import { gather, ranged, segments } from './loops';
 export interface About {
   readonly session: string;
   readonly command: string;
+  /** What the session said the command is for. */
+  readonly purpose?: string;
   /** `undefined` while the call is still running — see [[ConsoleApi.parse]]. */
   readonly ok?: boolean;
   /** What the call will change in the files it writes, as the reader predicts it. */
   readonly hunks?: readonly Change[];
   /** The files did not end up as predicted. */
   readonly diverged?: boolean;
+}
+
+/** Open the sheet of a `Bash` call. */
+export function openCommand(sheets: Sheets, session: string, call: ToolCall): void {
+  const { does, ok, hunks, diverged } = call;
+  if (does?.kind !== 'bash') return;
+  const { command, description: purpose } = does;
+  const data: About = { session, command, purpose, ok, hunks, diverged };
+  sheets.open(ParseSheet, { data, panelClass: 'session-sheet' });
 }
 
 /**

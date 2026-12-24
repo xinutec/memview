@@ -83,6 +83,12 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   flex: 1;
+
+  // The session's own sentence: read as prose, and whole.
+  &.purpose {
+    font-family: inherit;
+    white-space: normal;
+  }
 }
 
 .running {

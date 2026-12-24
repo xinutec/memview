@@ -23,6 +23,13 @@ export class AskCard {
     return entry.kind === 'tool' && !!entry.hunks?.length;
   });
 
+  protected readonly command = computed(() => {
+    const does = this.entry().does;
+    return does?.kind === 'bash' ? does : undefined;
+  });
+  /** What is approved: a command itself, never only the sentence that names it. */
+  protected readonly asked = computed(() => this.command()?.command ?? this.entry().text);
+
   protected readonly asks = inject(Asks);
   /**
    * This question while it is still answerable, else null: the one place a card's

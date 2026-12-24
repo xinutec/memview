@@ -240,8 +240,9 @@ function changed(does: Call): Change | undefined {
 /** The one thing worth showing for a call. */
 function describe(tool: string, does: Call): string {
   switch (does.kind) {
+    // What it is for, where the session said; else the command.
     case 'bash':
-      return does.command;
+      return does.description ?? does.command;
     case 'edit':
       return does.path;
     case 'question':

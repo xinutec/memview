@@ -1,4 +1,5 @@
 import {
+  BUSY_BAR,
   GOLDEN,
   NEXT,
   RUNNING,
@@ -305,6 +306,71 @@ test('a command waiting for permission shows what it will change @ phone width',
   await expect(sheet.locator('.line.added')).toHaveText('+ new');
   await settleTransforms(page);
   await expectCleanLayout(page, testInfo, { root: 'mat-bottom-sheet-container' });
+});
+
+test('a command is titled by its sentence, and asked about whole @ phone width', async ({
+  page,
+}, testInfo) => {
+  const ran = 'git -C /home/example/Code/memview log --oneline -20 | grep -c console';
+  const asked =
+    'ssh root@isis.xinutec.org "kubectl -n health rollout restart deployment/health-sync" && ssh root@isis.xinutec.org "kubectl -n health rollout status deployment/health-sync --timeout=300s"';
+  const says = 'Count the recent commits that touch the console and compare them with last week';
+  const wants = 'Restart the health service and wait until it is up';
+  await mockRunner(page);
+  await routeStream(page, (r) =>
+    r.fulfill({
+      contentType: 'text/event-stream',
+      body: (
+        [
+          { kind: 'started', model: 'claude-opus-5[1m]', cwd: '/home/example/Code', tools: 14 },
+          {
+            kind: 'tool',
+            id: 'b1',
+            name: 'Bash',
+            does: { kind: 'bash', command: ran, description: says },
+            at: NEXT,
+          },
+          { kind: 'tool_result', id: 'b1', ok: true, detail: '7', at: NEXT },
+          {
+            kind: 'tool',
+            id: 'b2',
+            name: 'Bash',
+            does: { kind: 'bash', command: asked, description: wants },
+            at: NEXT,
+          },
+          {
+            kind: 'ask',
+            id: 'q1',
+            call: 'b2',
+            tool: 'Bash',
+            does: { kind: 'bash', command: asked, description: wants },
+            at: NEXT,
+          },
+        ] satisfies Timed[]
+      )
+        .map((event) => `data: ${JSON.stringify(event)}\n\n`)
+        .join(''),
+    }),
+  );
+  await mockParse(page);
+  await page.goto(`/s/${RUNNING.id}`);
+
+  // The row says what the call is for, all of it, and leaves the shell to its sheet.
+  const row = page.locator('.entry.tool');
+  await expect(row).toContainText(says);
+  await expect(row).not.toContainText('git -C');
+  // What is approved is the command, whatever the session says it is for.
+  const card = page.locator('app-ask-card');
+  await expect(card).toContainText(wants);
+  await expect(card).toContainText(asked);
+  await expectNoClippedText(page, testInfo, '.entry.tool');
+  await expectNoClippedText(page, testInfo, 'app-ask-card');
+  await expectCleanLayout(page, testInfo, { allow: BUSY_BAR });
+
+  await row.locator('button.opens').click();
+  const sheet = page.locator('app-parse-sheet');
+  await expect(sheet.getByRole('heading')).toHaveText(says);
+  await expect(sheet.locator('.raw')).toHaveText(ran);
 });
 
 test('a call whose files did not end up as predicted says so @ phone width', async ({
