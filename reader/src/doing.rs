@@ -363,9 +363,8 @@ impl Log {
         }
     }
 
-    /// Freeze into the artefact, oldest first.
-    /// As [`Log::finish`], and also the map from each episode's OLD index to its
-    /// canonical one.
+    /// Freeze into the artefact, oldest first, with the map from each episode's OLD
+    /// index to its canonical one.
     ///
     /// A caller holding episode indices of its own must remap them, or they name a
     /// different instruction next run.
@@ -413,12 +412,6 @@ impl Log {
             episodes: self.episodes,
         };
         (done, canonical)
-    }
-
-    /// Freeze the timeline. Use [`Log::finish_canonical`] when episode indices
-    /// are held elsewhere and have to be remapped.
-    pub fn finish(self, generated: &str) -> Doing {
-        self.finish_canonical(generated).0
     }
 }
 

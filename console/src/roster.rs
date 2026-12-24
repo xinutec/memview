@@ -293,7 +293,7 @@ impl Roster {
             tokio::spawn(async move {
                 tokio::time::sleep(std::time::Duration::from_millis(left)).await;
                 // Which confirms the pid first.
-                crate::session::finish(one.pid, &one.id);
+                crate::session::finish(one.pid, &one.id).await;
             });
         }
         waiting
@@ -324,17 +324,17 @@ impl Roster {
     /// Pick a conversation back up with its id and mode — refused while anything runs
     /// it, so a transcript never has two writers. The mode comes from the session in
     /// hand, else [`crate::modes`].
-    pub fn resume(&self, dir: &str, id: &str) -> Result<Arc<Session>, String> {
+    pub async fn resume(&self, dir: &str, id: &str) -> Result<Arc<Session>, String> {
         let known = self
             .get(id)
             .and_then(|held| held.mode())
             .or_else(|| self.modes.get(id));
-        self.resume_as(dir, id, known)
+        self.resume_as(dir, id, known).await
     }
 
     /// The same, with the mode stated outright — `None` for the console's configured
     /// one. See [`Self::revive`].
-    fn resume_as(
+    async fn resume_as(
         &self,
         dir: &str,
         id: &str,
@@ -348,9 +348,15 @@ impl Roster {
             return Err(format!("{id} is already open here"));
         }
         // Refused when anything else appears to run it — `past::in_use`.
-        if crate::past::conversations(&crate::past::projects_root())
-            .iter()
-            .any(|conversation| conversation.id == id && conversation.busy)
+        let asked = id.to_string();
+        let busy = tokio::task::spawn_blocking(move || {
+            crate::past::conversations(&crate::past::projects_root())
+                .iter()
+                .any(|conversation| conversation.id == asked && conversation.busy)
+        });
+        if busy
+            .await
+            .map_err(|why| format!("could not see whether {id} is in use: {why}"))?
         {
             // Logged: the phone shows only one sentence.
             tracing::info!("refused {id}: past::in_use says something is already there");
@@ -417,7 +423,7 @@ impl Roster {
                 REVIVE_PATIENCE.as_secs()
             ));
         }
-        let fresh = self.resume_as(&dir, id, mode)?;
+        let fresh = self.resume_as(&dir, id, mode).await?;
         // Under the same ids: one the old process did read is ignored by the CLI.
         for (message, unread) in unread {
             let line = crate::protocol::prompt(&unread.text, Some(&message));

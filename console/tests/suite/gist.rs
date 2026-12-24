@@ -10,8 +10,13 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use console::gist::{Gists, answer, sentence};
+use console::gist::{Gists, answer};
 use console::past::material;
+
+/// The first line of an answer, which is the sentence.
+fn sentence(said: &str) -> Option<String> {
+    answer(said).map(|(text, _)| text)
+}
 
 /// A transcript in the shape the reader meets: opening plumbing that is not a
 /// prompt, then a conversation, with tool calls between the sentences.

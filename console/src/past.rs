@@ -165,11 +165,6 @@ const REPLAY_BYTES: u64 = 512 * 1024;
 /// And how many events of it to keep.
 const REPLAY_EVENTS: usize = 400;
 
-/// When this session last did anything, from its transcript.
-pub fn touched(root: &Path, id: &str) -> Option<u64> {
-    Some(about(root, id)?.touched)
-}
-
 /// What a live session's transcript says about it, in one read.
 #[derive(Debug)]
 pub struct About {
@@ -333,12 +328,6 @@ pub enum Mark {
 /// How much of a landmark to carry: shorter than [`LINE`], a strip of things to tap.
 const SIGN: usize = 120;
 
-/// Every landmark in a transcript, oldest first. Parses the whole file — seconds;
-/// call it off the executor. A byte prescan would miss most landmarks.
-pub fn landmarks(path: &Path) -> Vec<Landmark> {
-    landmarks_from(path, 0).found
-}
-
 /// What one walk read, and the byte the next one should start at.
 #[derive(Debug, Clone, Default)]
 pub struct Walk {
@@ -347,8 +336,9 @@ pub struct Walk {
     pub through: u64,
 }
 
-/// The same walk from a previous walk's [`Walk::through`]. A half-written last line
-/// is left for next time.
+/// The landmarks of a transcript from byte `from`, oldest first: 0, or a previous
+/// walk's [`Walk::through`]. A half-written last line is left for next time. Parses
+/// every line — seconds for a whole file; call it off the executor.
 pub fn landmarks_from(path: &Path, from: u64) -> Walk {
     use std::io::BufRead;
     use std::io::Seek;

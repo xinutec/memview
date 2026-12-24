@@ -185,7 +185,7 @@ fn a_fold_split_in_two_says_what_one_pass_says() {
         log.resolve("c1", Verdict::Ok);
         log.push(work("c2", "memview", "Edit", 11));
         log.resolve("c2", Verdict::Failed);
-        log.finish("stamp")
+        log.finish_canonical("stamp").0
     };
 
     let split = {
@@ -195,13 +195,13 @@ fn a_fold_split_in_two_says_what_one_pass_says() {
         first.push(work("c1", "memview", "Read", 10));
         first.resolve("c1", Verdict::Ok);
         let (episode, prompt) = first.open_episode();
-        let frozen = first.finish("stamp");
+        let frozen = first.finish_canonical("stamp").0;
 
         let mut second = Log::resume(frozen);
         second.reopen(episode, prompt);
         second.push(work("c2", "memview", "Edit", 11));
         second.resolve("c2", Verdict::Failed);
-        second.finish("stamp")
+        second.finish_canonical("stamp").0
     };
 
     assert_eq!(
@@ -219,12 +219,12 @@ fn resuming_without_the_open_episode_orphans_the_rows_after_the_cut() {
     first.open_transcript();
     first.begin_episode("memview");
     first.push(work("c1", "memview", "Read", 10));
-    let frozen = first.finish("stamp");
+    let frozen = first.finish_canonical("stamp").0;
 
     let mut second = Log::resume(frozen);
     // No `reopen`: exactly what a resume that carried only the byte offset does.
     second.push(work("c2", "memview", "Edit", 11));
-    let out = second.finish("stamp");
+    let out = second.finish_canonical("stamp").0;
 
     assert_eq!(out.rows[0].e, Some(0));
     assert_eq!(
@@ -246,11 +246,11 @@ fn a_call_answered_after_the_cut_keeps_no_verdict() {
     first.open_transcript();
     first.begin_episode("memview");
     first.push(work("c1", "memview", "Bash", 10));
-    let frozen = first.finish("stamp");
+    let frozen = first.finish_canonical("stamp").0;
 
     let mut second = Log::resume(frozen);
     second.resolve("c1", Verdict::Ok);
-    let out = second.finish("stamp");
+    let out = second.finish_canonical("stamp").0;
     assert_eq!(out.rows[0].v, Verdict::Unknown);
 }
 
@@ -280,7 +280,7 @@ fn episode_numbering_does_not_depend_on_the_order_the_work_arrived() {
             log.push(work("cargo build", "alpha", "build", minute));
             log.push(work("cargo test", "alpha", "test", minute + 1));
         }
-        log.finish("2026-08-30T00:00:00Z")
+        log.finish_canonical("2026-08-30T00:00:00Z").0
     };
 
     let forward = build(false);
@@ -311,7 +311,7 @@ fn renumbering_keeps_each_row_inside_its_own_episode() {
     log.begin_episode("beta");
     log.push(work("b", "beta", "test", 100));
 
-    let done = log.finish("2026-08-30T00:00:00Z");
+    let done = log.finish_canonical("2026-08-30T00:00:00Z").0;
     assert_eq!(done.episodes.len(), 2);
     for row in &done.rows {
         let e = row.e.expect("every row here has a prompt above it");

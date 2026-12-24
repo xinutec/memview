@@ -233,6 +233,7 @@ impl Tasks {
     }
 
     /// TaskCount leftovers in `store` instead of the one beside `$HOME`.
+    // dev-lint: allow-test-only a test counts a store of its own, never the person's
     pub fn counting(mut self, store: impl Into<std::path::PathBuf>) -> Self {
         self.store = store.into();
         self

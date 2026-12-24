@@ -59,13 +59,6 @@ impl Session {
         self.state.lock().heard
     }
 
-    /// How long this session has failed to read what was written to it, in
-    /// milliseconds: a message in flight, between turns, for long enough. Blind to a
-    /// session that goes deaf mid-turn. See [`crate::deaf`].
-    pub fn deaf(&self) -> Option<i64> {
-        deaf_for(&self.state.lock(), now())
-    }
-
     /// What this session was last told it may do without asking. See [`Summary::mode`].
     pub fn mode(&self) -> Option<crate::modes::Mode> {
         self.state.lock().mode.clone()
@@ -124,6 +117,7 @@ impl Session {
     }
 
     /// The messages handed over and not yet in the conversation, oldest first.
+    // dev-lint: allow-test-only the queue as it stands, without the stream that carries it
     pub fn messages(&self) -> Vec<super::messages::Waiting> {
         self.state.lock().messages.waiting()
     }

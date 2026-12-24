@@ -4,16 +4,16 @@
 use std::collections::BTreeMap;
 
 use reader::predict::{
-    Alternatives, Assumed, Conditional, Dirs, Files, Prediction, Shown, Unfollowed, Why, Written,
-    needs, predict,
+    Alternatives, Assumed, Conditional, Dirs, Files, Prediction, Shown, Sight, Unfollowed, Why,
+    Written, predict,
 };
 
 const HOME: &str = "/home/me";
 const CWD: &str = "/repo";
 
-fn run(script: &str, files: &Files) -> Prediction {
+fn run(script: &str, sight: &dyn Sight) -> Prediction {
     let parsed = reader::syntax::parse(script).expect("parses");
-    predict(&parsed, CWD, HOME, files)
+    predict(&parsed, CWD, HOME, sight)
 }
 
 fn written(path: &str, text: &str) -> Written {
@@ -40,6 +40,27 @@ fn known(pairs: &[(&str, Option<&str>)]) -> Files {
         .iter()
         .map(|(path, text)| (path.to_string(), text.map(str::to_string)))
         .collect::<BTreeMap<_, _>>()
+}
+
+/// Shows nothing, and keeps what it was asked for: each file once, in order.
+#[derive(Default)]
+struct Blind(std::cell::RefCell<Vec<String>>);
+
+impl Sight for Blind {
+    fn file(&self, path: &str) -> Option<Option<String>> {
+        let mut asked = self.0.borrow_mut();
+        if !asked.iter().any(|seen| seen == path) {
+            asked.push(path.to_string());
+        }
+        None
+    }
+}
+
+/// The files a prediction of `script` needs to be shown.
+fn asked_for(script: &str) -> Vec<String> {
+    let blind = Blind::default();
+    run(script, &blind);
+    blind.0.into_inner()
 }
 
 #[test]
@@ -107,8 +128,7 @@ fn printf_with_a_directive_is_not_followed() {
 #[test]
 fn an_append_needs_what_the_file_held() {
     let script = "echo two >> a";
-    let parsed = reader::syntax::parse(script).expect("parses");
-    assert_eq!(needs(&parsed, CWD, HOME), vec!["/repo/a".to_string()]);
+    assert_eq!(asked_for(script), vec!["/repo/a".to_string()]);
     let found = run(script, &known(&[("/repo/a", Some("one\n"))]));
     assert_eq!(found.written, vec![written("/repo/a", "one\ntwo\n")]);
 }
@@ -150,9 +170,8 @@ fn tee_writes_its_input_to_every_file_it_names() {
 #[test]
 fn cat_of_known_files_concatenates_them() {
     let script = "cat a b > c";
-    let parsed = reader::syntax::parse(script).expect("parses");
     assert_eq!(
-        needs(&parsed, CWD, HOME),
+        asked_for(script),
         vec!["/repo/a".to_string(), "/repo/b".to_string()]
     );
     let found = run(
@@ -1532,8 +1551,7 @@ fn a_named_destination_survives_an_expanded_source() {
 #[test]
 fn a_python_edit_is_predicted_from_the_file_it_reads() {
     let script = "python3 - <<'PY'\np = 'a.txt'\ns = open(p).read()\ns = s.replace('x', 'y', 1)\nopen(p, 'w').write(s)\nPY";
-    let parsed = reader::syntax::parse(script).expect("parses");
-    assert_eq!(needs(&parsed, CWD, HOME), vec!["/repo/a.txt".to_string()]);
+    assert_eq!(asked_for(script), vec!["/repo/a.txt".to_string()]);
     let found = run(script, &known(&[("/repo/a.txt", Some("x x\n"))]));
     assert_eq!(found.written, vec![written("/repo/a.txt", "y x\n")]);
     assert!(found.unfollowed.is_empty(), "{:?}", found.unfollowed);

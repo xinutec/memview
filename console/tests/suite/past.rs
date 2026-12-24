@@ -8,8 +8,8 @@
 use std::path::Path;
 
 use console::past::{
-    Counted, Running, conversations, counted, in_use, named as named_of, touched as touched_of,
-    transcript_ids, transcript_of, words_of_claude_processes,
+    Counted, Running, conversations, counted, in_use, named as named_of, transcript_ids,
+    transcript_of, words_of_claude_processes,
 };
 use console::protocol::Effort;
 
@@ -83,6 +83,16 @@ fn scratch(name: &str) -> std::path::PathBuf {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("scratch");
     dir
+}
+
+/// When a session last did anything, from its transcript.
+fn touched_of(root: &Path, id: &str) -> Option<u64> {
+    Some(console::past::about(root, id)?.touched)
+}
+
+/// Every landmark of a transcript, read from its start.
+fn landmarks(path: &Path) -> Vec<console::past::Landmark> {
+    console::past::landmarks_from(path, 0).found
 }
 
 #[test]
@@ -856,7 +866,7 @@ fn only_the_places_worth_returning_to_are_landmarks() {
     let root = scratch("signposts");
     let path = signposted(&root, "marked");
 
-    let found = console::past::landmarks(&path);
+    let found = landmarks(&path);
     let kinds: Vec<_> = found.iter().map(|mark| mark.kind).collect();
     assert_eq!(
         kinds,
@@ -896,7 +906,7 @@ fn resuming_a_walk_gives_the_same_answer_as_walking_it_whole() {
     // If that fails, resuming is not an optimisation, it is a different answer.
     let root = scratch("resume");
     let path = signposted(&root, "marked");
-    let whole = console::past::landmarks(&path);
+    let whole = landmarks(&path);
 
     // Every line boundary in the file is a legitimate place to have stopped, so
     // check them all rather than one convenient one.
@@ -923,7 +933,7 @@ fn a_walk_stops_before_a_line_that_is_still_being_written() {
     // lost, silently, whenever the sheet is opened mid-write.
     let root = scratch("partial");
     let path = signposted(&root, "marked");
-    let whole = console::past::landmarks(&path);
+    let whole = landmarks(&path);
 
     let mut text = std::fs::read_to_string(&path).expect("read");
     let complete = text.len() as u64;
@@ -971,7 +981,7 @@ fn the_second_ask_does_not_walk_the_file_again() {
     // zero" — the property that matters — and not which of the two prevented it.
     let root = scratch("cached");
     let path = signposted(&root, "marked");
-    let marks = console::marks::Marks::new();
+    let marks = console::marks::Marks::default();
     let first = marks.of("marked", &path);
     assert!(!first.is_empty(), "the fixture has landmarks to keep");
 
@@ -1003,7 +1013,7 @@ fn extending_a_walk_gives_the_same_list_as_walking_it_whole() {
     // above is the one that says work was avoided.
     let root = scratch("extended");
     let path = signposted(&root, "marked");
-    let marks = console::marks::Marks::new();
+    let marks = console::marks::Marks::default();
     let first = marks.of("marked", &path);
 
     let mut text = std::fs::read_to_string(&path).expect("read");
@@ -1016,7 +1026,7 @@ fn extending_a_walk_gives_the_same_list_as_walking_it_whole() {
     let after = marks.of("marked", &path);
     assert_eq!(
         after,
-        console::past::landmarks(&path),
+        landmarks(&path),
         "extending and walking whole must agree"
     );
     assert_eq!(after.len(), first.len() + 1);
@@ -1036,7 +1046,7 @@ fn wordless_pictures_are_found_by_how_many() {
     let path = folder.join("pair.jsonl");
     std::fs::write(&path, format!("{line}\n")).expect("transcript");
 
-    let found = console::past::landmarks(&path);
+    let found = landmarks(&path);
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].kind, console::past::Mark::Shown);
     assert_eq!(found[0].text, "2 pictures");
@@ -1053,7 +1063,7 @@ fn a_landmark_lands_on_the_page_that_holds_it() {
     let root = scratch("landing");
     let path = signposted(&root, "jumped");
 
-    for mark in console::past::landmarks(&path) {
+    for mark in landmarks(&path) {
         let page = console::past::page(&path, Some(mark.at));
         let last = page.events.last().expect("a page with something on it");
         let arrived = match (&mark.kind, &last.event) {

@@ -57,7 +57,8 @@ pub enum Unnamed {
 }
 
 impl Unnamed {
-    /// Every variant, so the invariant test cannot miss one added later.
+    /// Every variant.
+    // dev-lint: allow-test-only so that the invariant test misses none added later
     pub const ALL: [Unnamed; 6] = [
         Unnamed::Environment,
         Unnamed::ScriptBound,

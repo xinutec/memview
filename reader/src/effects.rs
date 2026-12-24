@@ -197,10 +197,6 @@ impl Log {
         }
     }
 
-    pub fn is_empty(&self) -> bool {
-        self.rows.is_empty()
-    }
-
     /// Freeze into the artefact, oldest first.
     pub fn finish(mut self, generated: &str) -> Effects {
         // A total order: a stable sort keeps read order within a minute, which

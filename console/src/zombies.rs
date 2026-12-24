@@ -59,10 +59,11 @@ impl Watch {
 }
 
 /// Ask the process table, once.
-fn table() -> Option<String> {
-    let out = std::process::Command::new("ps")
+async fn table() -> Option<String> {
+    let out = tokio::process::Command::new("ps")
         .args(["-ax", "-o", "pid=,ppid=,state=,lstart="])
         .output()
+        .await
         .ok()?;
     Some(String::from_utf8_lossy(&out.stdout).into_owned())
 }
@@ -72,7 +73,7 @@ pub async fn watch() {
     let parent = std::process::id();
     let mut watch = Watch::default();
     loop {
-        if let Some(table) = table() {
+        if let Some(table) = table().await {
             let (fresh, gone) = watch.sweep(&table, parent);
             for zombie in fresh {
                 // Pairs with the spawn sites' `asking pid N`.

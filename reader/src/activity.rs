@@ -67,15 +67,6 @@ pub enum Activity {
     Other { name: String },
 }
 
-/// Where the work happened, when it was not this machine.
-///
-/// A property of the activity rather than a kind of activity: deploying to isis
-/// and reading isis's logs are different work on the same host.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Where {
-    pub host: String,
-}
-
 /// Whether a redirect puts bytes somewhere that is a file.
 ///
 /// The refusal has to match [`shell_ops::resolve`]'s, or the activity a

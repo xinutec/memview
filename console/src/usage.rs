@@ -233,12 +233,12 @@ pub fn merged(
         let theirs = theirs.map(|it| {
             (
                 it,
-                dashboard.map_or_else(|| HERE.clone(), |d| d.host.clone()),
+                dashboard.map_or_else(|| here().to_owned(), |d| d.host.clone()),
             )
         });
         match (mine, theirs) {
             (Some(mine), Some(theirs)) if fresher(mine, &theirs.0) => Some(theirs),
-            (Some(mine), _) => Some((mine.clone(), HERE.clone())),
+            (Some(mine), _) => Some((mine.clone(), here().to_owned())),
             (None, theirs) => theirs,
         }
     };

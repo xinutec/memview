@@ -1516,6 +1516,7 @@ fn subjects(step: &Step, paths: &[String]) -> Vec<Subject> {
 /// spelling nothing reads back cannot round-trip. What keeps a lowered concept
 /// from being mistaken for a script is that its holes are unbound, so a shell
 /// given one fails rather than doing something else.
+// dev-lint: allow-test-only the inverse the laws of `lift` need: what it reads back is the same act
 pub fn lower(concept: &Concept) -> String {
     match concept {
         // `bound` is always `None` until a counted loop is read; the arm that

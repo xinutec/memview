@@ -83,7 +83,8 @@ fn a_session_name_survives_the_round_trip() {
 
 // --- the property that makes a resumed mine usable at all --------------------
 
-use memview::agents::{Needs, Resumed, Roots, scan, scan_resumed};
+use crate::whole::scan;
+use memview::agents::{Needs, Resumed, Roots, scan_resumed};
 
 /// A corpus with one session, written in two stretches.
 fn corpus_with(

@@ -880,16 +880,6 @@ fn last_titled(text: &[u8], needle: &[u8], owner: &str) -> Option<String> {
 /// The key holding the path, inside a tool call's `input` object.
 const PATH_KEY: &[u8] = b"\"file_path\":\"";
 
-/// The `Bash` commands on one transcript line and the directory they ran in, if
-/// recorded.
-pub fn bash_calls(line: &[u8]) -> Option<(Option<String>, Vec<String>)> {
-    let line = bash_calls_with_ids(line)?;
-    Some((
-        line.cwd,
-        line.calls.into_iter().map(|call| call.command).collect(),
-    ))
-}
-
 /// One `Bash` call: the command, the id its result will name, and what the
 /// author said it was for.
 #[derive(Debug, Clone)]
@@ -910,8 +900,8 @@ pub struct BashLine {
     pub calls: Vec<BashCall>,
 }
 
-/// As [`bash_calls`], keeping each call's id — the join to the result that
-/// arrives on a later line.
+/// The `Bash` calls on one transcript line, each with its id — the join to the result
+/// that arrives on a later line.
 pub fn bash_calls_with_ids(line: &[u8]) -> Option<BashLine> {
     find_at(line, b"\"name\":\"Bash\"", 0)?;
     let row: serde_json::Value = serde_json::from_slice(line).ok()?;
@@ -1110,20 +1100,12 @@ pub fn tool_result(line: &[u8]) -> Option<(String, reader::doing::Verdict)> {
 }
 
 /// The first time each commit hash was mentioned, and by whom — earliest by
-/// timestamp, so partial scans merge with [`keep_earliest`].
+/// timestamp, so a resumed scan goes on from the last one's ([`note_earliest`]).
 pub type FirstSeen = BTreeMap<String, (String, String)>;
-
-/// Fold one map of sightings into another, keeping the earlier of each. The
-/// merge IS the ordering rule, written once.
-pub fn keep_earliest(into: &mut FirstSeen, other: FirstSeen) {
-    for (sha, (stamp, who)) in other {
-        note_earliest(into, &sha, &stamp, &who);
-    }
-}
 
 /// Record one sighting, keeping whichever is earlier — the single copy of the
 /// comparison.
-fn note_earliest(first: &mut FirstSeen, sha: &str, stamp: &str, who: &str) {
+pub fn note_earliest(first: &mut FirstSeen, sha: &str, stamp: &str, who: &str) {
     match first.get(sha) {
         Some((seen, _)) if seen.as_str() <= stamp => {}
         _ => {
@@ -1554,31 +1536,6 @@ pub struct Resumed {
     pub doing: reader::doing::Doing,
     /// The evidence under the timeline, as last written.
     pub effects: reader::effects::Effects,
-}
-
-/// Read the whole corpus from scratch — what [`Plan::Full`](reader::watermark::Plan::Full)
-/// falls back to.
-pub fn scan(
-    projects_root: &Path,
-    sessions_dir: &Path,
-    code_root: &str,
-    memory_root: &str,
-    home: &str,
-    generated: &str,
-) -> Result<Agents> {
-    scan_resumed(
-        Roots {
-            projects: projects_root,
-            sessions: sessions_dir,
-            code_root,
-            memory_root,
-            home,
-        },
-        generated,
-        None,
-        Needs::EVERYTHING,
-    )
-    .map(|(agents, _)| agents)
 }
 
 /// Read only what changed since `from` and return the next run's state. One

@@ -49,10 +49,11 @@ pub fn names_session(ps_output: &str, id: &str) -> bool {
 
 /// Kill a stopped session's process once it is confirmed still that process: the
 /// pid may be reused. When in doubt, leave it alive.
-pub fn finish(pid: u32, id: &str) {
-    let Ok(output) = std::process::Command::new("ps")
+pub async fn finish(pid: u32, id: &str) {
+    let Ok(output) = tokio::process::Command::new("ps")
         .args(["-p", &pid.to_string(), "-o", "args="])
         .output()
+        .await
     else {
         tracing::warn!("could not ask ps about {pid}, so {id} was left alone");
         return;

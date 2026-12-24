@@ -6,8 +6,7 @@
 //! depends on is asked of a [`Sight`] when the command that needs it is reached.
 //! From history nothing is shown, and only what the text alone determines is
 //! predicted; before a live call the console answers from disk and keeps what
-//! it showed, so the prediction can be made again. [`needs`] lists what a run
-//! asked for and was not shown.
+//! it showed, so the prediction can be made again.
 //!
 //! **Straight-line shell, in order.** Top-level commands run one after another,
 //! and a write replaces or extends what the file held at that point. A `for`
@@ -228,16 +227,6 @@ pub struct Prediction {
     pub conditional: Vec<Conditional>,
     /// Files left one of several texts by an `if` this could not decide.
     pub alternatives: Vec<Alternatives>,
-}
-
-/// The files `predict` asked for and was shown nothing of, in the order it asked.
-/// Under the assumption, so files read after an unknown program are asked for.
-pub fn needs(script: &Script, cwd: &str, home: &str) -> Vec<String> {
-    let nothing = Files::new();
-    let mut run = Run::new(cwd, home, &nothing, true);
-    run.functions = defined_functions(&script.items);
-    run.items(&script.items);
-    run.asked
 }
 
 /// What `script`, run in `cwd`, will leave in the files it writes.

@@ -16,9 +16,8 @@ use background::{detaches, finished, is_notification, unnamed};
 pub use background::{Called, Ended, Named, Running, called, labelled, running};
 pub use control::{
     Annotation, Annotations, Answer, Answers, COMMANDS, Commands, ModeReply, ModelChoice, Picture,
-    QUESTION_TOOL, Reply, SET_MODE, SlashCommand, UsageReply, WITHDRAW, commands_reply, decision,
-    get_usage, initialize, mode_reply, prompt, prompt_with_images, rename, set_mode, shown,
-    usage_reply, withdraw,
+    QUESTION_TOOL, Reply, SET_MODE, SlashCommand, UsageReply, WITHDRAW, decision, get_usage,
+    initialize, prompt, prompt_with_images, rename, set_mode, shown, withdraw,
 };
 pub use effect::{Acting, Effect};
 pub use scheduled::{GRACE_MS, Schedule, Scheduled, WAKEUP, next_match};
@@ -221,7 +220,7 @@ pub enum Event {
     /// The conversation was compacted. Only a transcript says so.
     Compacted,
     /// The session has stopped reading its stdin — the console's conclusion, once per
-    /// episode. See [`crate::session::Session::deaf`].
+    /// episode. See [`crate::session::Session::check_deaf`].
     Deaf {
         /// How many messages are waiting in the pipe.
         unread: usize,
@@ -648,13 +647,6 @@ pub enum Lifecycle {
     Dropped,
 }
 
-impl Lifecycle {
-    /// Whether the session has read the message.
-    pub fn read(self) -> bool {
-        matches!(self, Lifecycle::Started | Lifecycle::Completed)
-    }
-}
-
 /// A `command_lifecycle` line: the message's id and its step.
 fn lifecycle_of(value: &serde_json::Value) -> Option<(String, Lifecycle)> {
     let id = value.get("command_uuid")?.as_str()?.to_string();
@@ -695,19 +687,11 @@ pub fn output(line: &str) -> Output {
             return Output::Withdrawn(request, cancelled);
         }
     }
-    // A line of no shape the console reads is nothing to say, as in `read`.
+    // A line of no shape the console reads is nothing to say.
     let Ok(parsed) = serde_json::from_value::<Line>(value) else {
         return Output::Events(Vec::new());
     };
     Output::Events(events(parsed))
-}
-
-/// Read one output line into its events. Anything unknown yields nothing.
-pub fn read(line: &str) -> Vec<Event> {
-    let Ok(parsed) = serde_json::from_str::<Line>(line) else {
-        return Vec::new();
-    };
-    events(parsed)
 }
 
 /// The events of one parsed output line.

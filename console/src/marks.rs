@@ -23,10 +23,6 @@ pub struct Marks {
 }
 
 impl Marks {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
     /// Every landmark in this transcript, walking only what is new. Blocking — keep it
     /// off the executor. The lock is not held across the walk.
     pub fn of(&self, id: &str, path: &Path) -> Vec<Landmark> {

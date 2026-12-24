@@ -35,45 +35,6 @@ impl Where {
     }
 }
 
-/// The effects — who last touched which file, ever — current as of now, carried
-/// from `effects.json`. Writes nothing.
-pub fn effects(at: &Where) -> Result<reader::effects::Effects> {
-    // Refuse rather than answer "nobody" from minutes of history.
-    anyhow::ensure!(
-        reader::home::cache("effects.json").exists(),
-        "no effects.json on this machine — it is an export the nightly builds and \
-         deletes (memview#1240). Rebuild it with: cargo run --release --bin agents \
-         -- --exports <dir>"
-    );
-    let generated = crate::couse::stamp(
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .unwrap_or(0),
-    );
-    let carried = crate::mine::Carried::load(&reader::home::cache(crate::mine::FILE))?;
-    let from = carried.map(|carried| Resumed {
-        carried,
-        doing: reader::doing::Doing::default(),
-        // Absent is not empty: the nightly deletes this export.
-        effects: reader::effects::Effects::load(&reader::home::cache("effects.json"))
-            .unwrap_or_default(),
-    });
-    let (found, _) = crate::agents::scan_resumed(
-        crate::agents::Roots {
-            projects: &at.projects,
-            sessions: &at.sessions,
-            code_root: &at.code_root,
-            memory_root: &at.memory_dir,
-            home: &at.home,
-        },
-        &generated,
-        from,
-        Needs::MEMORIES,
-    )?;
-    Ok(found.effects)
-}
-
 /// The mined view a reader needs, current as of now, in memory: only what grew,
 /// unless an append cannot be proved. Writes nothing.
 pub fn mined(at: &Where, needs: Needs) -> Result<Agents> {
@@ -108,7 +69,7 @@ pub fn mined(at: &Where, needs: Needs) -> Result<Agents> {
 }
 
 /// Who last wrote each path, current as of now, from [`crate::last_writer`].
-/// Refuses rather than answer from nothing, like [`effects`].
+/// Refuses rather than answer from nothing.
 pub fn last_writer(at: &Where) -> Result<(crate::last_writer::LastWriter, Agents)> {
     let file = reader::home::cache(crate::last_writer::FILE);
     let mut known = crate::last_writer::LastWriter::load(&file)?.ok_or_else(|| {

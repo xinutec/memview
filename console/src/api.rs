@@ -225,7 +225,7 @@ async fn start(
     Json(body): Json<Start>,
 ) -> Result<Json<Summary>, (StatusCode, String)> {
     let session = match body.resume.as_deref().filter(|id| !id.trim().is_empty()) {
-        Some(id) => roster.resume(&body.dir, id),
+        Some(id) => roster.resume(&body.dir, id).await,
         None => roster.start(&body.dir),
     }
     .map_err(|err| (StatusCode::BAD_REQUEST, err))?;
@@ -965,13 +965,22 @@ async fn events(
 }
 
 /// Conversations that could be picked up, within the configured directories.
-async fn past(State(roster): State<Arc<Roster>>) -> Json<Vec<crate::past::Conversation>> {
-    let root = crate::past::projects_root();
-    let allowed: Vec<crate::past::Conversation> = crate::past::conversations(&root)
-        .into_iter()
-        .filter(|conversation| roster.config().resolve(&conversation.dir).is_ok())
-        .collect();
-    Json(allowed)
+async fn past(
+    State(roster): State<Arc<Roster>>,
+) -> Result<Json<Vec<crate::past::Conversation>>, StatusCode> {
+    // Every transcript's head, and `ps`: off the executor.
+    tokio::task::spawn_blocking(move || {
+        crate::past::conversations(&crate::past::projects_root())
+            .into_iter()
+            .filter(|conversation| roster.config().resolve(&conversation.dir).is_ok())
+            .collect()
+    })
+    .await
+    .map(Json)
+    .map_err(|e| {
+        tracing::error!("listing the past conversations: {e}");
+        StatusCode::INTERNAL_SERVER_ERROR
+    })
 }
 
 /// One `Bash` command, read the way the index reads it. See [`crate::parse`].

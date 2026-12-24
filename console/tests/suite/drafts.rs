@@ -10,9 +10,8 @@
 //! losing side any more — see the note at the top of `console/src/drafts.rs` for
 //! the measurement that ended that design.
 
-use std::collections::BTreeSet;
-
-use console::drafts::{Drafts, PushEntry, document_of, from_base64};
+use console::drafts::{Drafts, PushEntry, TEXT, from_base64};
+use yrs::{ReadTxn as _, Text as _, Transact as _};
 
 /// A scratch directory of this test's own, named for the case, as `gist.rs`
 /// does it — the pid keeps two runs of the binary apart.
@@ -33,7 +32,11 @@ fn store(dir: &std::path::Path) -> Drafts {
 /// concurrent: neither knows anything about the other's edits, exactly as two
 /// phones that have not synced do not.
 fn typed(text: &str) -> Vec<u8> {
-    document_of(text)
+    let doc = yrs::Doc::new();
+    let shared = doc.get_or_insert_text(TEXT);
+    let mut txn = doc.transact_mut();
+    shared.insert(&mut txn, 0, text);
+    txn.encode_state_as_update_v1(&yrs::StateVector::default())
 }
 
 /// What the runner holds for `id`, as words.
@@ -165,24 +168,6 @@ fn a_draft_survives_the_console_restarting() {
     let held = words(&after, "s1");
     assert!(held.contains("written before the restart"), "{held:?}");
     assert!(held.contains("and after"), "{held:?}");
-}
-
-#[test]
-fn conversations_gone_from_disk_are_forgotten_but_an_empty_sweep_forgets_nothing() {
-    let dir = scratch("forget");
-    let drafts = store(&dir);
-    drafts.merge("alive", &typed("keep me"), 1000).unwrap();
-    drafts.merge("gone", &typed("drop me"), 1001).unwrap();
-
-    drafts.forget(&BTreeSet::new());
-    assert!(
-        drafts.get("gone").is_some(),
-        "an empty sweep found nothing; it is not evidence everything has gone"
-    );
-
-    drafts.forget(&BTreeSet::from(["alive".to_string()]));
-    assert!(drafts.get("alive").is_some());
-    assert_eq!(drafts.get("gone"), None);
 }
 
 #[test]
@@ -364,30 +349,5 @@ fn words_given_back_go_before_what_is_being_written() {
     assert!(
         drafts.pull(0).documents.iter().any(|d| d.ulid == "s2"),
         "devices are not told"
-    );
-}
-
-/// The cursor never goes back. Forgetting the conversation that held the newest
-/// revision must not hand that number out again: a client already past it would
-/// never pull the change made under it.
-#[test]
-fn a_change_after_the_newest_draft_is_forgotten_still_reaches_a_client() {
-    let dir = scratch("forgotten-newest");
-    let drafts = store(&dir);
-    drafts.merge("kept", &typed("still here"), 1000).unwrap();
-    drafts.merge("gone", &typed("about to go"), 1001).unwrap();
-    let caught_up = drafts.pull(0).checkpoint.rev;
-
-    drafts.forget(&BTreeSet::from(["kept".to_string()]));
-    drafts.merge("kept", &typed(" and more"), 2000).unwrap();
-
-    let page = drafts.pull(caught_up);
-    assert_eq!(
-        page.documents
-            .iter()
-            .map(|d| d.ulid.as_str())
-            .collect::<Vec<_>>(),
-        ["kept"],
-        "a change made after forgetting the newest draft was not pulled"
     );
 }

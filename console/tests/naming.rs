@@ -122,6 +122,7 @@ async fn a_resumed_conversation_is_spawned_under_the_name_it_already_has() {
     let roster = roster(&dir);
     roster
         .resume(&dir.display().to_string(), id)
+        .await
         .expect("resume");
 
     assert_eq!(
@@ -144,6 +145,7 @@ async fn a_conversation_nobody_has_named_is_left_for_the_cli_to_name() {
     let roster = roster(&dir);
     roster
         .resume(&dir.display().to_string(), id)
+        .await
         .expect("resume");
 
     assert_eq!(
@@ -167,6 +169,7 @@ async fn a_sessions_summary_carries_its_name_wherever_it_is_asked_for() {
     let roster = roster(&dir);
     let session = roster
         .resume(&dir.display().to_string(), id)
+        .await
         .expect("resume");
     called(&root, id).await;
 

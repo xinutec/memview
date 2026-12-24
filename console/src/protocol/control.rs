@@ -186,11 +186,6 @@ pub enum ModeReply {
 /// {"subtype":"success","request_id":"…","response":{"mode":"acceptEdits"}}
 /// {"subtype":"error","request_id":"…","error":"Cannot set permission mode to …"}
 /// ```
-pub fn mode_reply(line: &str) -> Option<ModeReply> {
-    mode_answer(&serde_json::from_str(line).ok()?)
-}
-
-/// [`mode_reply`], of a line already parsed.
 pub fn mode_answer(parsed: &serde_json::Value) -> Option<ModeReply> {
     if parsed.get("type")?.as_str()? != "control_response" {
         return None;
@@ -273,11 +268,6 @@ pub struct ModelChoice {
 
 /// The answer to our [`initialize`], if this line is one. Read field by field, so
 /// a moved shape yields less rather than something wrong.
-pub fn commands_reply(line: &str) -> Option<Commands> {
-    commands_answer(&serde_json::from_str(line).ok()?)
-}
-
-/// [`commands_reply`], of a line already parsed.
 pub fn commands_answer(parsed: &serde_json::Value) -> Option<Commands> {
     if parsed.get("type")?.as_str()? != "control_response" {
         return None;
@@ -351,11 +341,6 @@ pub fn get_usage(request_id: &str) -> String {
 
 /// The rate limits out of any `control_response` carrying them. Read field by
 /// field, so a moved shape yields nothing rather than something wrong.
-pub fn usage_reply(line: &str) -> Option<UsageReply> {
-    usage_answer(&serde_json::from_str(line).ok()?)
-}
-
-/// [`usage_reply`], of a line already parsed.
 pub fn usage_answer(parsed: &serde_json::Value) -> Option<UsageReply> {
     if parsed.get("type")?.as_str()? != "control_response" {
         return None;

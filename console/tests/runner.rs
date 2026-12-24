@@ -1999,6 +1999,7 @@ mod remembering_the_mode {
 
         let session = roster
             .resume(&dir.display().to_string(), "a-conversation-from-before")
+            .await
             .expect("resume");
         assert_eq!(
             session.summary().mode,
@@ -2187,8 +2188,8 @@ fn a_listing_that_merely_mentions_a_conversation_is_not_that_conversation() {
     );
 }
 
-#[test]
-fn a_pid_that_is_not_that_conversation_any_more_is_left_alone() {
+#[tokio::test]
+async fn a_pid_that_is_not_that_conversation_any_more_is_left_alone() {
     // The whole risk in finishing a stop late. The deadline is up to
     // thirty seconds old and a pid is not a handle: by the time it comes round,
     // the system may have started something else in that pid's place. The
@@ -2203,7 +2204,7 @@ fn a_pid_that_is_not_that_conversation_any_more_is_left_alone() {
         .expect("a process to not kill");
     let pid = other.id();
 
-    console::session::finish(pid, "b1b1b1b1-0000-4000-8000-000000000003");
+    console::session::finish(pid, "b1b1b1b1-0000-4000-8000-000000000003").await;
 
     assert!(
         other.try_wait().expect("wait").is_none(),
@@ -2293,15 +2294,15 @@ impl Drop for Disguised {
     }
 }
 
-#[test]
-fn the_kill_does_land_on_the_process_that_is_still_that_conversation() {
+#[tokio::test]
+async fn the_kill_does_land_on_the_process_that_is_still_that_conversation() {
     // The other half of the guard, and the half that matters: refusing every
     // kill would also pass the test above while leaving stopped sessions running.
     let id = "b1b1b1b1-0000-4000-8000-000000000001";
     let dir = std::env::temp_dir().join(format!("console-finish-{}", std::process::id()));
     let mut wearing = wearing_the_name(&dir, id);
 
-    console::session::finish(wearing.pid(), id);
+    console::session::finish(wearing.pid(), id).await;
 
     assert!(wearing.died(), "the process outlived the kill it was owed");
 }

@@ -38,4 +38,5 @@ mod stamped;
 mod static_serving;
 mod telemetry;
 mod tiers;
+mod whole;
 mod world;

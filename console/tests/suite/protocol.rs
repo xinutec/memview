@@ -4,9 +4,38 @@
 //! home paths scrubbed), not a hand-written approximation of one — the whole
 //! risk in this module is believing the protocol has a shape it does not.
 
-use console::protocol::{Event, read};
+use console::protocol::{Commands, Event, ModeReply, Output, UsageReply, output};
 
 const TURN: &str = include_str!("../fixtures/turn.jsonl");
+
+/// What the stream makes of a line that is events, and nothing for any other.
+fn read(line: &str) -> Vec<Event> {
+    match output(line) {
+        Output::Events(events) => events,
+        _ => Vec::new(),
+    }
+}
+
+fn usage_reply(line: &str) -> Option<UsageReply> {
+    match output(line) {
+        Output::Usage(usage) => Some(usage),
+        _ => None,
+    }
+}
+
+fn mode_reply(line: &str) -> Option<ModeReply> {
+    match output(line) {
+        Output::Mode(mode) => Some(mode),
+        _ => None,
+    }
+}
+
+fn commands_reply(line: &str) -> Option<Commands> {
+    match output(line) {
+        Output::Commands(commands) => Some(commands),
+        _ => None,
+    }
+}
 
 fn events() -> Vec<Event> {
     TURN.lines().flat_map(read).collect()
@@ -225,7 +254,7 @@ mod recorded {
             r#"{{"type":"user","isSynthetic":true,"message":{{"role":"user","content":[{{"type":"text","text":"{note}"}}]}}}}"#
         );
         assert!(read_recorded(&recorded).is_empty());
-        assert!(console::protocol::read(&streamed).is_empty());
+        assert!(super::read(&streamed).is_empty());
     }
 
     /// An id says that somebody sent it, which is where the work for them begins.
@@ -290,7 +319,9 @@ mod recorded {
 /// as a finished feature: a tool call showed a tick and no answer, and a
 /// conversation from June looked like it had happened this morning.
 mod detail {
-    use console::protocol::{Event, read, read_recorded, recorded_at};
+    use console::protocol::{Event, read_recorded, recorded_at};
+
+    use super::read;
 
     /// A recorded tool result whose content is a bare string — 98.4% of them.
     fn result(content: &str, error: bool) -> String {
@@ -693,9 +724,7 @@ const USAGE_REPLY: &str = r#"{"type":"control_response","response":{"request_id"
 
 #[test]
 fn the_usage_reply_gives_up_both_windows() {
-    let mut found = console::protocol::usage_reply(USAGE_REPLY)
-        .expect("rate limits")
-        .windows;
+    let mut found = usage_reply(USAGE_REPLY).expect("rate limits").windows;
     found.sort_by(|a, b| a.0.cmp(&b.0));
     // A percentage on the wire, a fraction here — one place multiplies, so
     // nothing downstream has to know which it was given.
@@ -723,9 +752,7 @@ fn a_models_own_allowance_is_read_out_of_the_array_it_lives_in() {
     // `model_scoped` is an ARRAY beside an object of windows, so the loop that
     // reads a `utilization` off each value steps over it in silence — which is
     // how the Fable window went unnoticed while sitting in every reply.
-    let mut found = console::protocol::usage_reply(SCOPED_REPLY)
-        .expect("rate limits")
-        .windows;
+    let mut found = usage_reply(SCOPED_REPLY).expect("rate limits").windows;
     found.sort_by(|a, b| a.0.cmp(&b.0));
     assert_eq!(found.len(), 3, "{found:?}");
     // Named by the model, prefixed so it cannot collide with a CLI window name.
@@ -745,9 +772,7 @@ fn a_model_scope_with_no_name_is_dropped_rather_than_guessed_at() {
     // after a guess is worse than one that is not drawn. The plan's own windows
     // in the same reply are unaffected.
     let nameless = r#"{"type":"control_response","response":{"response":{"rate_limits":{"five_hour":{"utilization":62,"resets_at":"2026-08-12T18:19:59Z"},"model_scoped":[{"utilization":6},{"display_name":"Fable","utilization":6}]}}}}"#;
-    let mut found = console::protocol::usage_reply(nameless)
-        .expect("rate limits")
-        .windows;
+    let mut found = usage_reply(nameless).expect("rate limits").windows;
     found.sort_by(|a, b| a.0.cmp(&b.0));
     assert_eq!(found.len(), 2, "{found:?}");
     assert_eq!(found[0].0, "five_hour");
@@ -755,15 +780,15 @@ fn a_model_scope_with_no_name_is_dropped_rather_than_guessed_at() {
     // And a scope list that is not a list at all yields no windows rather than a
     // misread one — the CLI calls this shape experimental.
     let moved = r#"{"type":"control_response","response":{"response":{"rate_limits":{"model_scoped":{"Fable":{"utilization":6}}}}}}"#;
-    assert!(console::protocol::usage_reply(moved).is_none());
+    assert!(usage_reply(moved).is_none());
 }
 
 #[test]
 fn an_ordinary_line_is_not_a_usage_reply() {
     // Every line of a conversation passes this on its way to being read, so it
     // has to say no to nearly all of them.
-    assert!(console::protocol::usage_reply(r#"{"type":"assistant","message":{}}"#).is_none());
-    assert!(console::protocol::usage_reply("not json at all").is_none());
+    assert!(usage_reply(r#"{"type":"assistant","message":{}}"#).is_none());
+    assert!(usage_reply("not json at all").is_none());
 }
 
 #[test]
@@ -772,10 +797,10 @@ fn a_response_whose_shape_has_moved_yields_nothing() {
     // When it does, the console must fall back to the dashboard rather than
     // report a window it has misread.
     let moved = r#"{"type":"control_response","response":{"response":{"rateLimits":{"five_hour":{"utilization":31.5}}}}}"#;
-    assert!(console::protocol::usage_reply(moved).is_none());
+    assert!(usage_reply(moved).is_none());
     // And a window with no figure in it is not a window at zero.
     let empty = r#"{"type":"control_response","response":{"response":{"rate_limits":{"five_hour":{"resets_at":"2026-08-04T23:00:00Z"}}}}}"#;
-    assert!(console::protocol::usage_reply(empty).is_none());
+    assert!(usage_reply(empty).is_none());
 }
 
 /// A fetched reply for an account with no five-hour window, as CLI 2.1.237 gave
@@ -784,7 +809,7 @@ const NO_FIVE_HOUR: &str = r#"{"type":"control_response","response":{"request_id
 
 #[test]
 fn a_plan_window_given_as_null_is_heard_as_absent() {
-    let reply = console::protocol::usage_reply(NO_FIVE_HOUR).expect("rate limits");
+    let reply = usage_reply(NO_FIVE_HOUR).expect("rate limits");
     let mut found = reply.windows;
     found.sort_by(|a, b| a.0.cmp(&b.0));
     // Heard, so it displaces the figure the account had before; the other nulls
@@ -802,9 +827,9 @@ fn a_plan_window_given_as_null_is_heard_as_absent() {
 fn a_reply_says_whether_it_lists_the_models() {
     // Only a listing can say a model's window is gone; a reply without one says
     // nothing about the models.
-    let listed = console::protocol::usage_reply(SCOPED_REPLY).expect("rate limits");
+    let listed = usage_reply(SCOPED_REPLY).expect("rate limits");
     assert!(listed.models_listed);
-    let unlisted = console::protocol::usage_reply(NO_FIVE_HOUR).expect("rate limits");
+    let unlisted = usage_reply(NO_FIVE_HOUR).expect("rate limits");
     assert!(!unlisted.models_listed);
 }
 
@@ -1020,7 +1045,9 @@ fn the_seed_boundary_forgets_what_the_transcript_replayed() {
 /// completed message — a rule that is right for generated text and wrong for the
 /// one case that has none.
 mod synthetic {
-    use console::protocol::{Event, read};
+    use console::protocol::Event;
+
+    use super::read;
 
     /// Taken from a real `/context` against CLI 2.1.221.
     // `r###`, because the answer is markdown: `"## Context Usage` contains
@@ -1096,12 +1123,12 @@ fn a_permission_request_says_which_call_it_is_about() {
     let line = r#"{"type":"control_request","request_id":"c8471a53","request":{"subtype":"can_use_tool","tool_name":"Write","tool_use_id":"toolu_01E9WgUY","input":{"file_path":"/tmp/x"},"description":"/tmp/x"}}"#;
     assert!(
         matches!(
-            console::protocol::read(line).as_slice(),
+            read(line).as_slice(),
             [console::protocol::Event::Ask { id, call, tool, .. }]
                 if id == "c8471a53" && call.as_deref() == Some("toolu_01E9WgUY") && tool == "Write"
         ),
         "got {:?}",
-        console::protocol::read(line)
+        read(line)
     );
 }
 
@@ -1114,11 +1141,11 @@ fn a_permission_request_without_a_call_is_still_a_question() {
     let line = r#"{"type":"control_request","request_id":"r1","request":{"subtype":"can_use_tool","tool_name":"WebFetch","input":{"host":"example.com"}}}"#;
     assert!(
         matches!(
-            console::protocol::read(line).as_slice(),
+            read(line).as_slice(),
             [console::protocol::Event::Ask { call, tool, .. }] if call.is_none() && tool == "WebFetch"
         ),
         "got {:?}",
-        console::protocol::read(line)
+        read(line)
     );
 }
 
@@ -1197,7 +1224,7 @@ fn a_settled_mode_is_the_one_the_reply_names() {
     // `subtype == success` as agreement about which mode would read a reply that
     // succeeded at something as the mode asked for.
     assert_eq!(
-        console::protocol::mode_reply(MODE_SET),
+        mode_reply(MODE_SET),
         Some(console::protocol::ModeReply::Now(
             console::modes::Mode::AcceptEdits
         ))
@@ -1208,9 +1235,7 @@ fn a_settled_mode_is_the_one_the_reply_names() {
 fn a_refusal_keeps_the_words_the_cli_used() {
     // They name the cause AND the remedy — the launch flag — which is more than
     // this console knows to say.
-    let Some(console::protocol::ModeReply::Refused(why)) =
-        console::protocol::mode_reply(MODE_REFUSED)
-    else {
+    let Some(console::protocol::ModeReply::Refused(why)) = mode_reply(MODE_REFUSED) else {
         panic!("a refused mode change did not read as a refusal");
     };
     assert!(
@@ -1221,9 +1246,7 @@ fn a_refusal_keeps_the_words_the_cli_used() {
 
 #[test]
 fn an_unknown_mode_is_refused_like_any_other() {
-    let Some(console::protocol::ModeReply::Refused(why)) =
-        console::protocol::mode_reply(MODE_UNKNOWN)
-    else {
+    let Some(console::protocol::ModeReply::Refused(why)) = mode_reply(MODE_UNKNOWN) else {
         panic!("an unknown mode did not read as a refusal");
     };
     assert!(why.contains("must be one of"), "unexpected words: {why}");
@@ -1234,20 +1257,20 @@ fn another_sessions_answer_is_not_this_ones() {
     // Matched on the request id, unlike the usage reply — this console now asks
     // for more than one thing on this channel, and a `get_usage` answer must not
     // read as a mode nobody asked for.
-    let usage = console::protocol::mode_reply(USAGE_REPLY);
+    let usage = mode_reply(USAGE_REPLY);
     assert_eq!(usage, None, "a usage answer was taken for a mode change");
     let approval = r#"{"type":"control_response","response":{"subtype":"success","request_id":"toolu_1","response":{"behavior":"allow"}}}"#;
-    assert_eq!(console::protocol::mode_reply(approval), None);
+    assert_eq!(mode_reply(approval), None);
 }
 
 #[test]
 fn what_is_not_a_control_response_is_not_a_mode() {
-    assert_eq!(console::protocol::mode_reply("{}"), None);
-    assert_eq!(console::protocol::mode_reply("not json at all"), None);
+    assert_eq!(mode_reply("{}"), None);
+    assert_eq!(mode_reply("not json at all"), None);
     // A control REQUEST going the other way carries the same id and must not be
     // read as its own answer.
     let asked = console::protocol::set_mode("set-mode-6f7c2f11", &console::modes::Mode::Plan);
-    assert_eq!(console::protocol::mode_reply(&asked), None);
+    assert_eq!(mode_reply(&asked), None);
 }
 
 /// A message sent to a BUSY session exists only as a `queued_command`
@@ -1257,7 +1280,7 @@ fn what_is_not_a_control_response_is_not_a_mode() {
 #[test]
 fn a_message_delivered_to_a_busy_session_is_a_prompt() {
     const LINE: &str = r#"{"type":"attachment","attachment":{"type":"queued_command","commandMode":"prompt","prompt":[{"type":"text","text":"When formatting that is"}]}}"#;
-    let spoken: Vec<String> = console::protocol::read(LINE)
+    let spoken: Vec<String> = read(LINE)
         .into_iter()
         .filter_map(|event| match event {
             Event::Prompt { text, .. } => Some(text),
@@ -1285,10 +1308,7 @@ fn other_attachments_are_not_things_a_person_said() {
         let line = format!(
             r#"{{"type":"attachment","attachment":{{"type":"{kind}","prompt":[{{"type":"text","text":"noise"}}]}}}}"#
         );
-        assert!(
-            console::protocol::read(&line).is_empty(),
-            "{kind} produced events"
-        );
+        assert!(read(&line).is_empty(), "{kind} produced events");
         assert!(
             console::protocol::read_recorded(&line).is_empty(),
             "{kind} produced events on replay"
@@ -1344,19 +1364,11 @@ const FETCHED_REPLY: &str = r#"{"type":"control_response","response":{"request_i
 /// fell had been refused as a stale cache.
 #[test]
 fn a_reply_the_cli_fetched_is_told_apart_from_an_echo() {
-    let fetched = console::protocol::usage_reply(FETCHED_REPLY).expect("rate limits");
+    let fetched = usage_reply(FETCHED_REPLY).expect("rate limits");
     assert!(fetched.fetched);
     assert_eq!(fetched.windows.len(), 3, "{:?}", fetched.windows);
-    assert!(
-        !console::protocol::usage_reply(SCOPED_REPLY)
-            .expect("rate limits")
-            .fetched
-    );
-    assert!(
-        !console::protocol::usage_reply(USAGE_REPLY)
-            .expect("rate limits")
-            .fetched
-    );
+    assert!(!usage_reply(SCOPED_REPLY).expect("rate limits").fetched);
+    assert!(!usage_reply(USAGE_REPLY).expect("rate limits").fetched);
 }
 
 /// Asked every minute of whichever session is idle: without `skip_behaviors`
@@ -1374,7 +1386,7 @@ fn the_usage_question_asks_for_the_limits_alone() {
 /// as the stream carries them (2.1.326, 2.1.289) and a transcript keeps them.
 #[test]
 fn prompts_set_for_later_are_kept_until_they_fire_or_are_dropped() {
-    use console::protocol::{Called, Event, GRACE_MS, Schedule, WAKEUP, read, read_recorded};
+    use console::protocol::{Called, Event, GRACE_MS, Schedule, WAKEUP, read_recorded};
     const DAY: i64 = 86_400_000;
     let at = local(2026, 12, 9, 22, 12);
     // A user line answering call `call` with `said`, carrying `output`.
@@ -1577,7 +1589,7 @@ fn local(year: i32, month: u32, day: u32, hour: u32, minute: u32) -> i64 {
 /// as having done it.
 #[test]
 fn a_call_asked_to_run_in_the_background_is_marked_so() {
-    use console::protocol::{Event, read};
+    use console::protocol::Event;
     let asked = |name: &str, input: &str| -> bool {
         let line = format!(
             r#"{{"type":"assistant","message":{{"role":"assistant","content":[{{"type":"tool_use","id":"t1","name":"{name}","input":{input}}}]}}}}"#
@@ -1651,7 +1663,9 @@ fn a_monitor_declares_its_deadline_unless_it_is_persistent() {
 /// `error` names it. Read off the field, not the words, which differ by cause —
 /// a bad token reads "Failed to authenticate", an expired login "Login expired".
 mod signed_out {
-    use console::protocol::{Event, read, read_recorded};
+    use console::protocol::{Event, read_recorded};
+
+    use super::read;
 
     /// Live, from `claude -p --output-format stream-json` with an invalid token.
     const LIVE: &str = r#"{"type":"assistant","message":{"model":"<synthetic>","role":"assistant","content":[{"type":"text","text":"Failed to authenticate. API Error: 401 OAuth access token is invalid."}],"usage":{"input_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":0}},"error":"authentication_failed","is_api_error_message":true}"#;
@@ -1701,7 +1715,7 @@ const INITIALIZE: &str = include_str!("../fixtures/initialize.json");
 
 #[test]
 fn the_initialize_answer_gives_the_commands_with_their_hints_and_aliases() {
-    let found = console::protocol::commands_reply(INITIALIZE).expect("commands");
+    let found = commands_reply(INITIALIZE).expect("commands");
     let effort = found
         .commands
         .iter()
@@ -1719,7 +1733,7 @@ fn the_initialize_answer_gives_the_commands_with_their_hints_and_aliases() {
 
 #[test]
 fn the_initialize_answer_gives_the_values_model_and_output_style_take() {
-    let found = console::protocol::commands_reply(INITIALIZE).expect("commands");
+    let found = commands_reply(INITIALIZE).expect("commands");
     let opus = found
         .models
         .iter()
@@ -1734,9 +1748,9 @@ fn the_initialize_answer_gives_the_values_model_and_output_style_take() {
 fn only_an_answer_to_our_own_ask_is_read_as_the_commands() {
     // Another request's answer, or a usage reply, is not this.
     let other = INITIALIZE.replace("commands-6f7c2f11", "usage-6f7c2f11");
-    assert!(console::protocol::commands_reply(&other).is_none());
-    assert!(console::protocol::commands_reply(r#"{"type":"assistant","message":{}}"#).is_none());
-    assert!(console::protocol::usage_reply(INITIALIZE).is_none());
+    assert!(commands_reply(&other).is_none());
+    assert!(commands_reply(r#"{"type":"assistant","message":{}}"#).is_none());
+    assert!(usage_reply(INITIALIZE).is_none());
 }
 
 #[test]
@@ -1760,7 +1774,9 @@ fn each_line_is_parsed_once_into_an_answer_or_its_events() {
 /// ignores a second (measured on 2.1.289, live and after `--resume`), which is
 /// what makes a retried send safe.
 mod identified {
-    use console::protocol::{Event, prompt, read, read_recorded};
+    use console::protocol::{Event, prompt, read_recorded};
+
+    use super::read;
 
     const ID: &str = "113278ac-cc76-4e4e-ad0b-17d85afa59ca";
 

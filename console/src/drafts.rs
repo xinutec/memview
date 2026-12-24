@@ -171,17 +171,6 @@ pub fn from_base64(text: &str) -> Option<Vec<u8>> {
     base64::engine::general_purpose::STANDARD.decode(text).ok()
 }
 
-/// A document holding `text`, encoded — for tests.
-pub fn document_of(text: &str) -> Vec<u8> {
-    let doc = yrs::Doc::new();
-    let shared = doc.get_or_insert_text(TEXT);
-    {
-        let mut txn = doc.transact_mut();
-        shared.insert(&mut txn, 0, text);
-    }
-    encoded(&doc)
-}
-
 impl Drafts {
     /// Read what the last run wrote; unreadable is empty, and logged.
     pub fn load(store: PathBuf) -> Self {
@@ -276,26 +265,6 @@ impl Drafts {
                 shared.insert(&mut txn, 0, &words);
             }
             keep(&mut held, &self.issued, id, &doc, at);
-            self.write(&held);
-        }
-    }
-
-    /// Drop the drafts of conversations no longer on disk; an empty `alive` drops nothing.
-    pub fn forget(&self, alive: &std::collections::BTreeSet<String>) {
-        if alive.is_empty() {
-            return;
-        }
-        {
-            let mut held = self.held.write();
-            let before = held.len();
-            held.retain(|id, _| alive.contains(id));
-            if held.len() == before {
-                return;
-            }
-            tracing::info!(
-                "drafts: {} conversation(s) gone from disk, forgetting their unsent words",
-                before - held.len()
-            );
             self.write(&held);
         }
     }

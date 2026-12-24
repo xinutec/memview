@@ -117,7 +117,15 @@ impl Gists {
     /// Write a sentence for each conversation that has moved, newest first, at most
     /// [`PER_SWEEP`], one at a time.
     pub async fn sweep(&self, binary: &str, root: &Path) {
-        let conversations = crate::past::conversations(root);
+        let from = root.to_path_buf();
+        let read = tokio::task::spawn_blocking(move || crate::past::conversations(&from)).await;
+        let conversations = match read {
+            Ok(conversations) => conversations,
+            Err(why) => {
+                tracing::warn!("gists: the conversations could not be read ({why})");
+                return;
+            }
+        };
         self.forget(&conversations.iter().map(|c| c.id.clone()).collect());
         let mut spent = 0;
         for conversation in conversations {
@@ -239,11 +247,6 @@ pub fn discard(root: &Path, id: &str) {
         // Debug: it would repeat every sweep.
         tracing::debug!("gists: {} would not go ({why})", path.display());
     }
-}
-
-/// The line of what came back that is the answer.
-pub fn sentence(said: &str) -> Option<String> {
-    tidy(said.lines().map(str::trim).find(|line| !line.is_empty())?)
 }
 
 /// The longest a suggested name may be — a little over what the prompt asks.
