@@ -96,7 +96,7 @@ console/android/
 │   │   ├── MainActivity.kt                              # the two certificate callbacks
 │   │   ├── Keys.kt                                      # the StrongBox key and enrolment
 │   │   └── Unlock.kt                                    # the prompt, when the window runs out
-│   └── res/                                             # launcher icon, theme, strings
+│   └── res/                                             # launcher icon, strings
 └── build.gradle.kts · settings.gradle.kts · gradle/     # project scaffolding
 ```
 

@@ -58,7 +58,7 @@ android/
 │   └── src/main/
 │       ├── AndroidManifest.xml                          # INTERNET; single launcher activity
 │       ├── kotlin/org/xinutec/memview/MainActivity.kt   # url + the login hop, and nothing else
-│       └── res/                                         # launcher icon (the web mark), theme, strings
+│       └── res/                                         # launcher icon (the web mark), strings
 ├── build.gradle.kts · settings.gradle.kts · gradle/      # project scaffolding
 └── gradlew                                              # borrows ~/Code/recall#android for the SDK
 ```

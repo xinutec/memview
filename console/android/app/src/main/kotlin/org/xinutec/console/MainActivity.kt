@@ -2,7 +2,7 @@ package org.xinutec.console
 
 import android.content.ActivityNotFoundException
 import android.content.Intent
-import android.graphics.Color
+import android.content.res.Configuration
 import android.net.Uri
 import android.net.http.SslError
 import android.os.Bundle
@@ -390,6 +390,13 @@ class MainActivity : WebShellActivity() {
         web.reload()
     }
 
+    /** The notice is drawn here, not by the page, so it does not follow the phone's
+     *  light or dark by itself. */
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        notice?.let { show(it.text.toString()) }
+    }
+
     /** Cover the page with something that says what is wrong; tapping retries. */
     private fun show(text: String) {
         failed = true
@@ -398,8 +405,7 @@ class MainActivity : WebShellActivity() {
             TextView(this).apply {
                 setText(text)
                 setPadding(PAD, PAD, PAD, PAD)
-                setBackgroundColor(BACKDROP)
-                setTextColor(Color.WHITE)
+                setBackgroundColor(getColor(org.xinutec.shell.R.color.shell_paper))
                 textSize = 16f
                 gravity = Gravity.CENTER
                 layoutParams =
@@ -432,6 +438,5 @@ class MainActivity : WebShellActivity() {
         const val UNCONFIGURED_URL = "https://console.invalid/"
 
         const val PAD = 48
-        const val BACKDROP = 0xFF12121AL.toInt()
     }
 }
