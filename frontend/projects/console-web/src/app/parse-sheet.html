@@ -29,9 +29,16 @@
   <app-diff [change]="edit.change" />
 }
 
-<!-- Raw first, entire, never truncated: the transcript row shows one ellipsised
-     line, so this is the only place on the phone that holds the whole command.
-     Wraps rather than scrolling sideways, which fights the sheet's own swipe. -->
+<!-- What happened, above how it was asked for. -->
+@if (printed().length) {
+  <app-printed [printed]="printed()" />
+} @else if (unprinted(); as why) {
+  <p class="note">What it printed could not be read. {{ why }}</p>
+}
+
+<!-- Entire, never truncated: the transcript row shows one ellipsised line, so this is
+     the only place on the phone that holds the whole command. Wraps rather than
+     scrolling sideways, which fights the sheet's own swipe. -->
 <pre class="raw">{{ about.command }}</pre>
 
 @if (parsed() === undefined) {

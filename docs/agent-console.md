@@ -1972,6 +1972,20 @@ The hook fires for sessions started in a terminal too, since it is in the
 machine's Claude Code settings. Their transcripts are readable here, so their
 predictions are worth keeping as well.
 
+## What a command printed
+
+A command's sheet draws the call as a terminal would have shown it: each command as it ran,
+a loop once for each pass, with the lines it printed under it. What an `echo` says is a
+heading, a command that prints nothing steps back, and a long output is folded. The reader
+tells whose each line is ([evaluator.md](evaluator.md#who-printed-what)): commands it cannot
+tell apart stand together over their lines, and lines it only takes to be a command's have a
+dashed rule.
+
+Nothing is kept for this. The runner finds the call and its result in the transcript when the
+sheet is opened, takes off what the tool adds around the output, and reads the files the
+command names as they are now — those that have not changed since the call was made. An output
+the tool kept in a file of its own is read there, and so is that of a call left running.
+
 ## Running a command as root
 
 A session cannot type a password, and must not see one. It runs

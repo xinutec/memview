@@ -19,6 +19,7 @@ import {
   test,
   type Call,
   type Overview,
+  type Printed,
   type Run,
   type Stretched,
   type Timed,
@@ -53,6 +54,71 @@ test('a shell command opens as written and as read @ phone width', async ({ page
   await expect(page.locator('.used.unsure')).toHaveCount(2);
 
   await expectCleanLayout(page, testInfo, { root: SHEET });
+});
+
+test('what a command printed stands under it @ phone width', async ({ page }, testInfo) => {
+  // Paths and output are the widest strings there are, and the sheet has a rule down
+  // their side: this is where they would push it sideways.
+  const path =
+    '/home/example/Code/health/lean/.lake/build/lib/Verified/Geo/WalkAnnotate.olean.private';
+  const printed: Printed[] = [
+    { by: [{ command: 'cd ~/Code/health', silent: true }], lines: [], more: 0, sure: true },
+    {
+      by: [{ command: 'echo "== the gate"', silent: false }],
+      lines: ['== the gate'],
+      more: 0,
+      sure: true,
+    },
+    {
+      by: [{ command: `ls -l ${path}`, silent: false, host: 'isis' }],
+      lines: [`-rw-r--r-- 1 example staff 183224 Dec 24 20:43 ${path}`],
+      more: 0,
+      sure: true,
+    },
+    {
+      by: [
+        { command: 'nix develop -c lake build', silent: false },
+        { command: 'cat /tmp/lean-gate.log', silent: false },
+      ],
+      lines: Array.from({ length: 40 }, (_, at) => `[${at}/40] Built Verified.Geo`),
+      more: 0,
+      sure: false,
+    },
+  ];
+  await mockRunner(page);
+  await mockParse(page);
+  const asked: string[] = [];
+  await page.route('**/api/sessions/*/printed/*', (r) => {
+    asked.push(new URL(r.request().url()).pathname);
+    return r.fulfill({ json: printed });
+  });
+  await page.goto(`/s/${RUNNING.id}`);
+  await openParse(page);
+
+  const sheet = page.locator(SHEET);
+  await expect(sheet.locator('app-printed .heading')).toHaveText('== the gate');
+  await expect(sheet.locator('app-printed .host')).toHaveText('isis');
+  await expect(sheet.locator('app-printed .likely .command')).toHaveCount(2);
+  expect(asked).toHaveLength(1);
+  expect(asked[0]).toMatch(new RegExp(`/api/sessions/${RUNNING.id}/printed/toolu_`));
+  await expectCleanLayout(page, testInfo, { root: SHEET });
+
+  const more = sheet.getByRole('button', { name: '28 more lines' });
+  expect((await more.boundingBox())?.height).toBeGreaterThanOrEqual(48);
+  await more.click();
+  await expect(sheet.locator('app-printed .lines').last()).toContainText('[39/40]');
+});
+
+test('a command whose output cannot be read says so @ phone width', async ({ page }) => {
+  await mockRunner(page);
+  await mockParse(page);
+  await page.route('**/api/sessions/*/printed/*', (r) =>
+    r.fulfill({ status: 404, body: 'no result of toolu_1 on disk' }),
+  );
+  await page.goto(`/s/${RUNNING.id}`);
+  await openParse(page);
+  await expect(page.locator(`${SHEET} .note`).first()).toContainText('could not be read');
+  await expect(page.locator('.raw')).toContainText('nix develop -c lake build');
 });
 
 test('both halves of a parsed command fit one screen @ phone width', async ({ page }) => {

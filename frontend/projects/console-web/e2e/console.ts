@@ -17,6 +17,7 @@ import type {
   Overview,
   Page as Earlier,
   Parsed,
+  Printed,
   Refusal,
   Returned,
   Accepted,
@@ -704,6 +705,9 @@ export async function mockRunner(page: Page): Promise<void> {
   await page.route('**/api/past', (r) => r.fulfill({ json: [] satisfies Conversation[] }));
   await page.route('**/api/sessions/*/tasks', (r) => r.fulfill({ json: [] satisfies Task[] }));
   await page.route('**/api/sessions/*/did?**', (r) => r.fulfill({ json: [] satisfies Done[] }));
+  await page.route('**/api/sessions/*/printed/*', (r) =>
+    r.fulfill({ json: [] satisfies Printed[] }),
+  );
   await page.route('**/api/state', (r) => r.fulfill({ json: STATE }));
   await page.route('**/api/reading', (r) => r.fulfill({ json: READING }));
   await routeStream(page, (r) =>
@@ -1615,6 +1619,7 @@ export type {
   Overview,
   Earlier,
   Parsed,
+  Printed,
   Refusal,
   Returned,
   Accepted,

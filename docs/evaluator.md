@@ -254,8 +254,8 @@ dotfile included, which the shell tables' path guard would take for no path;
 a `mv` not followed refuses its source with its destination, since the move
 may still have happened. `sed -i` rewrites what sight has shown where sed's
 regular expressions and Rust's agree, the match made the longest by
-construction (`reader/src/predict/sed.rs`): `s`, `d`, and `a\` and `i\` with
-their text on the next line — the form macOS's BSD sed, the one here, reads;
+construction (`reader/src/predict/sed.rs`): `s`, `d`, `p`, `q`, and `a\` and `i\`
+with their text on the next line — the form macOS's BSD sed, the one here, reads;
 its one-line `a text` fails the call, and appending after a last line without
 a newline, where BSD and GNU sed differ, is refused. Each is held to what
 `/usr/bin/sed -i ''` left in a file.
@@ -480,6 +480,36 @@ the outcomes, conditional apart, and for each program assumed harmless how
 often it was: one that often was not is what to model next. It also predicts
 each conditional divergence again under today's evaluator, as it does a
 finding, so a fix shows on the rows that called for it.
+
+## Who printed what
+
+A call returns one text for everything its script ran. The evaluator runs the script
+with the terminal as one more place it writes to (`predict::acts`), which gives the
+commands whose output reached it, in order: each with its words as they ran, its machine,
+and its text where everything it depends on is known. Where it is not, `screen/says.rs`
+says what the program can print: the kinds of line, how many at most, and how it words
+what went wrong. `screen::split` reads the output as those one after another.
+
+- **A boundary is sure, likely, or not told.** Sure is one that can be in one place only;
+  likely is one that is clearly better there than anywhere else, by what each line costs
+  as this command's or that one's: a line of a kind the program prints is cheap, so is a
+  complaint in its own name, any line of a program that prints anything is dear. Commands
+  told apart by neither stay together over their lines.
+- **A kind holds whatever the program meets.** One left out would hand its lines to a
+  neighbour. A program that is not in the table prints anything.
+- **An entry stays for what it tells apart.** Each was taken out in turn over a month of
+  calls, and what made no difference is not there: how each of forty programs words its
+  errors came to one rule, its name and a colon.
+- **What is computed can be out of date**, where a file has changed since. If the output
+  cannot be read by the texts, it is read by the kinds alone.
+- Something left running that prints makes the whole call one text: its lines come at any
+  time.
+
+Over December 2026 (18,000 calls), more than half of those with several commands that print
+come fully apart from their text alone. Held against the same calls with their files known,
+no line given for sure was wrong, and one in four hundred of the likely ones. That a `head`
+is full, whatever its size, would tell more of them apart and is right five times in six; so
+it is taken of small ones only, which nearly always are.
 
 ## The live oracle
 

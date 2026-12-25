@@ -7,15 +7,25 @@ import type { Sheets } from '@xinutec/ui-scaffold';
 
 import { ConsoleApi } from './console-api';
 import { DiffView } from './diff-view';
-import { type Assumed, type Change, type Line, type Parsed, type ToolCall } from './models';
+import {
+  type Assumed,
+  type Change,
+  type Line,
+  type Parsed,
+  type Printed,
+  type ToolCall,
+} from './models';
 import { reason } from './errors';
 import { gather, ranged, segments } from './loops';
+import { PrintedView } from './printed-view';
 
 /** What the sheet is opened with: the command as it was written, and how its
  *  call turned out. */
 export interface About {
   readonly session: string;
   readonly command: string;
+  /** Its id, where the session's own transcript has it. */
+  readonly call?: string;
   /** What the session said the command is for. */
   readonly purpose?: string;
   /** `undefined` while the call is still running — see [[ConsoleApi.parse]]. */
@@ -28,10 +38,10 @@ export interface About {
 
 /** Open the sheet of a `Bash` call. */
 export function openCommand(sheets: Sheets, session: string, call: ToolCall): void {
-  const { does, ok, hunks, diverged } = call;
+  const { does, ok, hunks, diverged, call: id } = call;
   if (does?.kind !== 'bash') return;
   const { command, description: purpose } = does;
-  const data: About = { session, command, purpose, ok, hunks, diverged };
+  const data: About = { session, command, call: id, purpose, ok, hunks, diverged };
   sheets.open(ParseSheet, { data, panelClass: 'session-sheet' });
 }
 
@@ -52,7 +62,7 @@ const DEEPEST_INDENT = 3;
   selector: 'app-parse-sheet',
   templateUrl: './parse-sheet.html',
   styleUrl: './parse-sheet.scss',
-  imports: [DiffView, MatIconModule, MatProgressBarModule, NgTemplateOutlet],
+  imports: [DiffView, MatIconModule, MatProgressBarModule, NgTemplateOutlet, PrintedView],
 })
 export class ParseSheet {
   private api = inject(ConsoleApi);
@@ -64,11 +74,22 @@ export class ParseSheet {
    * not read, which is [[Parsed.error]] and an answer.
    */
   protected readonly trouble = signal<string | undefined>(undefined);
+  /** What it printed. */
+  protected readonly printed = signal<readonly Printed[]>([]);
+  /** Why that could not be read. */
+  protected readonly unprinted = signal<string | undefined>(undefined);
 
   constructor() {
-    this.api.parse(this.about.session, this.about.command, this.about.ok).subscribe({
+    const { session, command, call, ok } = this.about;
+    this.api.parse(session, command, ok).subscribe({
       next: (parsed) => this.parsed.set(parsed),
       error: (wrong) => this.trouble.set(reason(wrong)),
+    });
+    // Nothing yet while it runs, and an agent's call is in a transcript of its own.
+    if (!call || ok === undefined) return;
+    this.api.printed(session, call).subscribe({
+      next: (printed) => this.printed.set(printed),
+      error: (wrong) => this.unprinted.set(reason(wrong)),
     });
   }
 

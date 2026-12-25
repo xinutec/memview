@@ -1,8 +1,8 @@
-//! `sed -i`, where sed's regular expressions and Rust's mean the same thing.
+//! `sed`, where its regular expressions and Rust's mean the same thing.
 //!
 //! The script is parsed as sed parses it — commands split on newlines and `;`
-//! outside a delimited pattern — and only `s` is followed, under a line-number,
-//! `$` or `/re/` address or a range of them. A basic regular expression is
+//! outside a delimited pattern — and `s`, `p`, `d`, `q`, `a\` and `i\` are followed,
+//! under a line-number, `$` or `/re/` address or a range of them. A basic regular expression is
 //! translated, not copied: `\(`, `\)`, `\{`, `\}`, `\+` and `\?` are the
 //! operators and the bare characters are literals, the reverse of Rust's, and
 //! `-E` turns that around; inside a bracket expression a backslash is a
@@ -19,8 +19,8 @@
 //!
 //! What has no counterpart — a backreference in the pattern, a word edge, an
 //! empty pattern reusing the last, a pattern matching the empty string under
-//! `g` (the two place such matches differently), a `w`, `e`, `p` or `M` flag,
-//! any command but `s` — is refused by name, never approximated. The
+//! `g` (the two place such matches differently), a `w`, `e` or `M` flag,
+//! any other command — is refused by name, never approximated. The
 //! replacement is expanded by sed's rules: `&`, `\1`…`\9`, `\n`, `\t`.
 //!
 //! Lines are kept as sed keeps them: a final line without a newline stays
@@ -137,6 +137,11 @@ fn suffix(word: Option<&String>) -> Result<Option<String>, Refused> {
 }
 
 impl Invocation {
+    /// What it prints for `text`.
+    pub(super) fn over(&self, text: &str) -> Result<String, Refused> {
+        apply(&self.scripts, self.extended, self.quiet, text)
+    }
+
     /// Why BSD sed exits non-zero before writing anything, when it does: in
     /// place with no file to rewrite, which is what `sed -i 's/a/b/' f` leaves,
     /// or a script whose first address is empty, which a `$( )` that printed
@@ -246,6 +251,10 @@ enum Step {
     Substitute(Substitute),
     /// `d`: the line is not printed, and the commands after it do not run.
     Delete(Range),
+    /// `p`: the line is printed here, beside what is printed at the end.
+    Print(Range),
+    /// `q`: this line is the last.
+    Quit(Range),
     /// `i\`: text printed before the line.
     Insert(Range, String),
     /// `a\`: text printed after the line, deleted or not.
@@ -260,6 +269,8 @@ struct Substitute {
     template: String,
     /// Every match, or only the nth.
     which: Which,
+    /// `p`: a line it changed is printed there and then.
+    prints: bool,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -269,8 +280,31 @@ enum Which {
     Nth(usize),
 }
 
-/// `scripts`, applied in order to each line of `text`, as `sed` leaves it.
-pub fn apply(scripts: &[&str], extended: bool, text: &str) -> Result<String, Refused> {
+/// How many lines `scripts` print at most under `-n`: those of their `p`s, where
+/// each is of lines by number.
+pub(crate) fn most(scripts: &[String], extended: bool) -> Option<usize> {
+    let mut most = 0;
+    for script in scripts {
+        for step in parse(script, extended).ok()? {
+            most += match step {
+                Step::Substitute(substitute) if !substitute.prints => 0,
+                Step::Delete(_) | Step::Quit(_) => 0,
+                Step::Substitute(Substitute { range, .. }) | Step::Print(range) => range.width()?,
+                Step::Insert(..) | Step::Append(..) => return None,
+            };
+        }
+    }
+    Some(most)
+}
+
+/// `scripts`, applied in order to each line of `text`, as `sed` prints it: with
+/// `quiet`, only what they print themselves.
+pub fn apply(
+    scripts: &[String],
+    extended: bool,
+    quiet: bool,
+    text: &str,
+) -> Result<String, Refused> {
     let mut commands: Vec<Step> = Vec::new();
     for script in scripts {
         commands.extend(parse(script, extended)?);
@@ -288,17 +322,41 @@ pub fn apply(scripts: &[&str], extended: bool, text: &str) -> Result<String, Ref
             return Err("long line".to_string());
         }
         let mut space = body.to_string();
-        let (mut appended, mut deleted) = (String::new(), false);
+        let (mut appended, mut deleted, mut quit) = (String::new(), quiet, false);
+        let print = |space: &str, out: &mut String| {
+            if !newline && !quiet {
+                return Err("p of a last line without a newline".to_string());
+            }
+            out.push_str(space);
+            out.push_str(if newline { "\n" } else { "" });
+            Ok(())
+        };
         for command in &mut commands {
             match command {
                 Step::Substitute(substitute) => {
-                    if substitute.range.selects(number, last, &space) {
-                        space = substitute.run(&space)?;
+                    if substitute.range.selects(number, last, &space)
+                        && let Some(changed) = substitute.run(&space)?
+                    {
+                        space = changed;
+                        if substitute.prints {
+                            print(&space, &mut out)?;
+                        }
                     }
                 }
                 Step::Delete(range) => {
                     if range.selects(number, last, &space) {
                         deleted = true;
+                        break;
+                    }
+                }
+                Step::Print(range) => {
+                    if range.selects(number, last, &space) {
+                        print(&space, &mut out)?;
+                    }
+                }
+                Step::Quit(range) => {
+                    if range.selects(number, last, &space) {
+                        quit = true;
                         break;
                     }
                 }
@@ -330,11 +388,25 @@ pub fn apply(scripts: &[&str], extended: bool, text: &str) -> Result<String, Ref
             }
             out.push_str(&appended);
         }
+        if quit {
+            break;
+        }
     }
     Ok(out)
 }
 
 impl Range {
+    /// How many lines it can hold, where that does not depend on them.
+    fn width(&self) -> Option<usize> {
+        match (&self.from, &self.to) {
+            (Some(Address::Line(_) | Address::Last), None) => Some(1),
+            (Some(Address::Line(from)), Some(Address::Line(to))) => {
+                Some(to.saturating_sub(*from) + 1)
+            }
+            _ => None,
+        }
+    }
+
     /// Whether this line is addressed, keeping the range state as sed does.
     fn selects(&mut self, line: usize, last: bool, text: &str) -> bool {
         match (&self.from, &self.to) {
@@ -363,7 +435,8 @@ impl Range {
 }
 
 impl Substitute {
-    fn run(&self, space: &str) -> Result<String, Refused> {
+    /// The line changed; `None` where nothing in it is.
+    fn run(&self, space: &str) -> Result<Option<String>, Refused> {
         let wanted = match self.which {
             Which::First => 1,
             Which::Nth(n) => n,
@@ -373,11 +446,12 @@ impl Substitute {
             return Err("empty match".to_string());
         }
         let mut out = String::with_capacity(space.len());
-        let (mut from, mut seen) = (0usize, 0usize);
+        let (mut from, mut seen, mut changed) = (0usize, 0usize, false);
         while let Some((start, end)) = self.matcher.find(space, from) {
             seen += 1;
             out.push_str(&space[from..start]);
             if matches!(self.which, Which::All) || seen == wanted {
+                changed = true;
                 self.matcher
                     .expand(space, start, end, &self.template, &mut out);
             } else {
@@ -389,12 +463,12 @@ impl Substitute {
             }
         }
         out.push_str(&space[from..]);
-        Ok(out)
+        Ok(changed.then_some(out))
     }
 }
 
-/// A script's commands, in order: `s`, `d`, and `a\` and `i\` with their
-/// text on the next line, the form BSD and GNU sed both read.
+/// A script's commands, in order: `s`, `d`, `p`, `q`, and `a\` and `i\` with
+/// their text on the next line, the form BSD and GNU sed both read.
 fn parse(script: &str, extended: bool) -> Result<Vec<Step>, Refused> {
     let chars: Vec<char> = script.chars().collect();
     let mut at = 0;
@@ -435,9 +509,13 @@ fn parse(script: &str, extended: bool) -> Result<Vec<Step>, Refused> {
                     &chars, &mut at, range, extended,
                 )?));
             }
-            Some('d') => {
+            Some(command @ ('d' | 'p' | 'q')) => {
                 at += 1;
-                out.push(Step::Delete(range));
+                out.push(match command {
+                    'd' => Step::Delete(range),
+                    'p' => Step::Print(range),
+                    _ => Step::Quit(range),
+                });
             }
             Some(command @ ('a' | 'i')) => {
                 let command = *command;
@@ -585,11 +663,12 @@ fn substitute(
     let pattern = delimited(chars, at, delim, Delimited::Pattern { extended })?;
     let replacement = delimited(chars, at, delim, Delimited::Replacement)?;
     let mut which = Which::First;
-    let mut ignore_case = false;
+    let (mut ignore_case, mut prints) = (false, false);
     loop {
         match chars.get(*at) {
             None | Some(';' | '\n') => break,
             Some('g') => which = Which::All,
+            Some('p') => prints = true,
             Some('i' | 'I') => ignore_case = true,
             Some(c) if c.is_ascii_digit() => {
                 let start = *at;
@@ -623,6 +702,7 @@ fn substitute(
         matcher,
         template,
         which,
+        prints,
     })
 }
 
@@ -639,7 +719,7 @@ pub(super) enum Dialect {
 /// Whether a pattern matches a line anywhere. Which of its alternatives did is no
 /// matter to a `grep` that prints whole lines, so `a|b` is followed here where
 /// [`compile`], which must find the same span, refuses it.
-pub(super) fn selector(pattern: &str, extended: bool, ignore_case: bool) -> Result<Regex, Refused> {
+pub(crate) fn selector(pattern: &str, extended: bool, ignore_case: bool) -> Result<Regex, Refused> {
     let mut parts = Vec::new();
     for alternative in alternatives(pattern, extended) {
         let (core, at_start, at_end) = translate(&alternative, extended, Dialect::Select)?;

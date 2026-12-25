@@ -42,7 +42,10 @@ pub mod perl;
 mod python;
 mod python_re;
 pub mod sed;
+mod shown;
 mod text;
+
+pub use shown::acts;
 
 use crate::shell::Reached;
 use crate::shell_files::files_of;
@@ -400,6 +403,8 @@ struct Run<'a> {
     /// An `exit` or `return` in a region not followed, which may have ended
     /// the shell there with success: what follows runs only sometimes.
     maybe_stopped: bool,
+    /// What has reached the terminal, when that is asked for: [`acts`].
+    screen: Option<shown::Screen>,
 }
 
 impl<'a> Run<'a> {
@@ -432,6 +437,7 @@ impl<'a> Run<'a> {
             assumed: Vec::new(),
             listings_unknown: false,
             maybe_stopped: false,
+            screen: None,
         }
     }
 
@@ -650,16 +656,20 @@ impl<'a> Run<'a> {
     }
 
     fn items(&mut self, items: &[Item]) {
-        for item in items {
+        let last = items.iter().rposition(|item| matches!(item, Item::List(_)));
+        for (at, item) in items.iter().enumerate() {
             if self.stopped {
                 break;
             }
             if let Item::List(list) = item {
-                if self.maybe_stopped {
-                    self.forget_list(list, Why::Sometimes);
-                } else {
-                    self.list(list);
-                }
+                // Only the last one's status is the whole's.
+                self.given(Reached::Always, Some(at) == last, |run| {
+                    if run.maybe_stopped {
+                        run.forget_list(list, Why::Sometimes);
+                    } else {
+                        run.list(list);
+                    }
+                });
             }
         }
     }
@@ -672,11 +682,14 @@ impl<'a> Run<'a> {
         // A background job is a child: its `cd` stays with it.
         if list.background {
             let cwd = self.cwd.clone();
+            let before = self.seen();
             self.forget_list(list, Why::Background);
+            self.left_running(before);
             self.cwd = cwd;
             return Status::Unknown;
         }
         let mut status = self.pipeline(&list.first);
+        let mut given = Reached::Always;
         for link in &list.rest {
             let runs = match (link.connector, status) {
                 (Connector::And, Status::Known(true) | Status::Assumed) => Some(true),
@@ -687,8 +700,13 @@ impl<'a> Run<'a> {
                 (Connector::Or, Status::Assumed) | (_, Status::Unknown) => None,
             };
             let runs = if self.maybe_stopped { None } else { runs };
+            if status == Status::Assumed {
+                given = Reached::OnSuccess;
+            }
             match runs {
-                Some(true) => status = self.pipeline(&link.pipeline),
+                Some(true) => {
+                    status = self.given(given, true, |run| run.pipeline(&link.pipeline));
+                }
                 // Skipped: the status stands.
                 Some(false) => {}
                 None => {
@@ -783,7 +801,8 @@ impl<'a> Run<'a> {
 
     /// Joins the run `other` took into this one, both from `before`; a file
     /// neither arm's text can be named for is refused for `why`.
-    fn join(&mut self, other: Run<'a>, before: &Run<'a>, why: &Why) {
+    fn join(&mut self, mut other: Run<'a>, before: &Run<'a>, why: &Why) {
+        self.either(other.screen.take(), before.seen());
         if self.cwd != other.cwd {
             self.cwd = None;
         }
@@ -860,7 +879,7 @@ impl<'a> Run<'a> {
                 break;
             }
             if let Item::List(list) = item {
-                status = self.list(list);
+                status = self.given(Reached::Always, false, |run| run.list(list));
             }
         }
         status
@@ -1070,9 +1089,11 @@ impl<'a> Run<'a> {
     fn members(&mut self, pipeline: &Pipeline) -> Status {
         let members = pipeline.commands.as_slice();
         if let [only] = members {
-            self.command(only);
+            self.alone(pipeline, only);
             return self.status(only);
         }
+        // Only the last one's output reaches the terminal.
+        let screen = self.screen.take();
         let (cwd, vars, outer, capture, stopped) = (
             self.cwd.clone(),
             self.vars.clone(),
@@ -1113,7 +1134,7 @@ impl<'a> Run<'a> {
                 capture
             } else {
                 matches!(member.kind, CommandKind::Simple(_))
-            };
+            } || screen.is_some();
             self.printed = None;
             self.command(member);
             if last {
@@ -1142,6 +1163,11 @@ impl<'a> Run<'a> {
         self.buffer = buffer;
         self.now = merged;
         self.trees = merged_trees;
+        if screen.is_some() {
+            self.screen = screen;
+            let printed = self.printed.take();
+            self.piped(pipeline, printed);
+        }
         for (path, members) in changed_by {
             if members > 1 {
                 self.now.insert(path.clone(), Held::Unknown);
@@ -1215,9 +1241,10 @@ impl<'a> Run<'a> {
                     it.words.iter().map(|w| self.literal(w)).collect();
                 match values {
                     Some(values) if !controls_flow(&it.body) => {
-                        for value in values {
+                        let last = values.len();
+                        for (at, value) in values.into_iter().enumerate() {
                             self.vars.insert(it.name.clone(), value);
-                            self.items(&it.body);
+                            self.given(Reached::Always, at + 1 == last, |run| run.items(&it.body));
                         }
                     }
                     _ => {
@@ -1312,13 +1339,13 @@ impl<'a> Run<'a> {
             for segment in &word.segments {
                 match &segment.kind {
                     SegmentKind::Substitution(substitution) => {
-                        let printed = match why {
-                            None => self.captured(&substitution.items),
+                        let printed = self.off_screen(|run| match why {
+                            None => run.captured(&substitution.items),
                             Some(why) => {
-                                self.subshell(&substitution.items, Some(why));
+                                run.subshell(&substitution.items, Some(why));
                                 Err(why.clone())
                             }
-                        };
+                        });
                         self.substituted.insert(node(substitution), printed);
                     }
                     SegmentKind::ProcessSubstitution(_) => {
@@ -1374,9 +1401,11 @@ impl<'a> Run<'a> {
         let sink = self.sink.take();
         // The walk reaches every command, inner ones too: each is forgotten
         // once, without its bodies.
-        for command in inside {
-            self.forget_command_with(command, why.clone(), false);
-        }
+        self.off_screen(|run| {
+            for command in inside {
+                run.forget_command_with(command, why.clone(), false);
+            }
+        });
         self.cwd = cwd;
         self.vars = vars;
         self.sink = sink;
@@ -1597,6 +1626,18 @@ impl<'a> Run<'a> {
             Some("mktemp") => Ok(self.mktemp(&args)),
             Some("cat") => self.cat(&args, redirects),
             Some("tee") => self.stdin(redirects),
+            Some("sed") => {
+                let words: Vec<String> = argv.iter().flatten().cloned().collect();
+                let invocation = sed::invocation(&words).map_err(Why::Sed)?;
+                let files: Vec<&String> = invocation.operands.iter().collect();
+                let inputs = match invocation.in_place {
+                    true => Vec::new(),
+                    // One line after another, whichever file each is of.
+                    false => self.inputs(&files, redirects)?,
+                };
+                let text: String = inputs.into_iter().map(|input| input.text).collect();
+                invocation.over(&text).map_err(Why::Sed)
+            }
             Some(
                 tool @ ("grep" | "head" | "tail" | "cut" | "tr" | "uniq" | "sort" | "basename"
                 | "dirname"),
@@ -2097,14 +2138,7 @@ impl<'a> Run<'a> {
     /// the backup suffix when one was given. What the script or the flags say
     /// that [`sed`] does not follow is refused by name, once per file.
     fn sed(&mut self, argv: &[String], paths: &[String]) {
-        // `-n` changes what is written, and is not followed.
-        let invocation = sed::invocation(argv).and_then(|it| {
-            if it.quiet {
-                Err("-n".to_string())
-            } else {
-                Ok(it)
-            }
-        });
+        let invocation = sed::invocation(argv);
         // It exits before reading a file, so every one keeps what it held.
         if invocation.as_ref().is_ok_and(|it| it.fails().is_some()) {
             return;
@@ -2124,10 +2158,7 @@ impl<'a> Run<'a> {
                 (Err(refused), _) => (Err(Why::Sed(refused.clone())), None),
                 (Ok(_), Err(why)) => (Err(why), None),
                 (Ok(invocation), Ok(before)) => {
-                    let scripts: Vec<&str> =
-                        invocation.scripts.iter().map(String::as_str).collect();
-                    let after =
-                        sed::apply(&scripts, invocation.extended, &before).map_err(Why::Sed);
+                    let after = invocation.over(&before).map_err(Why::Sed);
                     let backup = invocation
                         .suffix
                         .as_ref()
@@ -2263,13 +2294,15 @@ impl<'a> Run<'a> {
     /// reaches no other.
     fn forget_pipeline(&mut self, pipeline: &Pipeline, why: Why) {
         let alone = pipeline.commands.len() == 1;
-        for command in &pipeline.commands {
-            let cwd = self.cwd.clone();
-            self.forget_command(command, why.clone());
-            if !alone {
-                self.cwd = cwd;
+        self.unsure(pipeline, |run| {
+            for command in &pipeline.commands {
+                let cwd = run.cwd.clone();
+                run.forget_command(command, why.clone());
+                if !alone {
+                    run.cwd = cwd;
+                }
             }
-        }
+        });
     }
 
     /// The files a command writes by running rather than through a redirect —
@@ -2673,16 +2706,16 @@ impl<'a> Run<'a> {
         // A child sees only what was exported, which this does not track, and
         // its `exit` ends only itself.
         let (vars, stopped) = (std::mem::take(&mut self.vars), self.stopped);
-        match why {
-            None => self.items(&tree.items),
+        self.inside(script, |run| match why {
+            None => run.items(&tree.items),
             Some(why) => {
                 for item in &tree.items {
                     if let Item::List(list) = item {
-                        self.forget_list(list, why.clone());
+                        run.forget_list(list, why.clone());
                     }
                 }
             }
-        }
+        });
         self.cwd = parent;
         self.vars = vars;
         self.stopped = stopped;
@@ -2712,7 +2745,9 @@ impl<'a> Run<'a> {
     }
 
     fn forget_command(&mut self, command: &Command, why: Why) {
+        let before = self.seen();
         self.forget_command_with(command, why, true);
+        self.folded(before, command);
     }
 
     /// `forget_command`, and with `deep` its bodies too; without, for a command

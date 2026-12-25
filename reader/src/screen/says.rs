@@ -1,0 +1,378 @@
+//! What a program can print, from its arguments and what comes in on its pipe.
+//!
+//! Only what holds whatever the program meets: a kind of line left out would hand
+//! those lines to a neighbour. Each entry is here for the calls it tells apart — a
+//! month of them, with it and without.
+
+use regex::Regex;
+
+use super::{Errors, Kind, Lines};
+use crate::predict::sed;
+use crate::shell_ops::{basename, innermost};
+
+/// One word of a command: its value, where the text gives it, and otherwise what
+/// it must look like — `None` when it may run over several lines.
+#[derive(Debug, Clone)]
+pub(crate) struct Word {
+    pub value: Option<String>,
+    pub like: Option<String>,
+}
+
+/// What stands for a word that is not known: no flag, file or pattern has it.
+const UNKNOWN: char = '\0';
+
+/// What a command prints of what comes in on its pipe, `fed`, or of nothing.
+pub(crate) fn says(words: &[Word], fed: Option<&Lines>) -> Lines {
+    let value = |word: &Word| word.value.clone().unwrap_or_else(|| UNKNOWN.to_string());
+    let values: Vec<String> = words.iter().map(value).collect();
+    let argv = innermost(&values);
+    let Some((program, args)) = argv.split_first() else {
+        return Lines::none();
+    };
+    let (around, own) = words.split_at(words.len() - argv.len());
+    // `xargs` gives the program operands nobody can see here.
+    let hidden = around
+        .iter()
+        .any(|word| word.value.as_deref() == Some("xargs"));
+    let said = match hidden || args.iter().any(|arg| arg == "--help") {
+        true => None,
+        false => known(basename(program), argv, &own[1..], fed),
+    };
+    let own = match basename(program) {
+        "git" => Errors::of("fatal|error|warning|hint"),
+        program => Errors::of(&regex::escape(program)),
+    };
+    match said {
+        Some(lines) => lines.beside(own),
+        None => Lines::any().beside(own.or_any()),
+    }
+}
+
+/// A program's arguments, as `getopt` reads them.
+struct Given<'a> {
+    /// Each letter given, with its value where it takes one.
+    flags: Vec<(char, &'a str)>,
+    long: Vec<&'a str>,
+    operands: Vec<&'a str>,
+}
+
+impl<'a> Given<'a> {
+    /// `valued` are the letters that take a value.
+    fn read(args: &'a [String], valued: &str) -> Self {
+        let (mut flags, mut long, mut operands) = (Vec::new(), Vec::new(), Vec::new());
+        let mut args = args.iter().map(String::as_str);
+        while let Some(arg) = args.next() {
+            match arg.strip_prefix('-') {
+                None | Some("") => operands.push(arg),
+                Some("-") => operands.extend(args.by_ref()),
+                Some(flag) if flag.starts_with('-') => long.push(arg),
+                Some(letters) => {
+                    for (at, letter) in letters.char_indices() {
+                        if !valued.contains(letter) {
+                            flags.push((letter, ""));
+                            continue;
+                        }
+                        let joined = &letters[at + letter.len_utf8()..];
+                        let value = match joined {
+                            "" => args.next().unwrap_or_default(),
+                            joined => joined,
+                        };
+                        flags.push((letter, value));
+                        break;
+                    }
+                }
+            }
+        }
+        Self {
+            flags,
+            long,
+            operands,
+        }
+    }
+
+    /// Whether any of these letters is given.
+    fn has(&self, letters: &str) -> bool {
+        self.flags.iter().any(|(flag, _)| letters.contains(*flag))
+    }
+
+    fn value(&self, letter: char) -> Option<&'a str> {
+        let of = |(flag, value): &(char, &'a str)| (*flag == letter).then_some(*value);
+        self.flags.iter().find_map(of)
+    }
+
+    /// How many lines are asked for: `-n 5`, `-n5` or `-5`. Not `tail -n +5`.
+    fn count(&self) -> Option<usize> {
+        let digits = self.flags.iter().map(|(flag, _)| *flag);
+        let digits: String = digits.filter(char::is_ascii_digit).collect();
+        let count = self.value('n').unwrap_or(&digits);
+        count.parse().ok().filter(|_| !count.starts_with('+'))
+    }
+
+    /// Whether what it reads is what comes in, or one file. A word the text does not
+    /// give may be several.
+    fn reads_one(files: &[&str]) -> bool {
+        match files {
+            [] => true,
+            [file] => !file.contains(['*', '?', '[', UNKNOWN]),
+            _ => false,
+        }
+    }
+}
+
+/// `None` for a program this does not know.
+fn known(program: &str, argv: &[String], words: &[Word], fed: Option<&Lines>) -> Option<Lines> {
+    let args = &argv[1..];
+    let through = |files: &[&str]| match (files, fed) {
+        ([], Some(fed)) => fed.clone(),
+        _ => Lines::any(),
+    };
+    Some(match program {
+        "echo" => echoed(args, words),
+        "true" | "false" | ":" | "test" | "[" | "[[" | "sleep" | "wait" | "kill" | "read"
+        | "unset" | "shift" | "exit" | "return" | "break" | "continue" => Lines::none(),
+        "cd" if args != ["-"] => Lines::none(),
+        // Without operands these list what they hold.
+        "export" | "set" | "local" | "declare" | "trap" | "shopt" if !args.is_empty() => {
+            Lines::none()
+        }
+        "mkdir" | "rmdir" | "cp" | "mv" | "rm" | "ln" | "touch" | "chmod" | "chown"
+            if !Given::read(args, "").has("v") =>
+        {
+            Lines::none()
+        }
+        // These say little, and what they do say may be anything.
+        "source" | "." | "scp" => Lines::almost_none(),
+        "perl" if Given::read(args, "").has("i") => Lines::almost_none(),
+        "cargo" if args == ["fmt"] => Lines::almost_none(),
+        "date" | "pwd" | "whoami" | "hostname" | "uname" | "uptime" | "nproc" | "mktemp" => {
+            Lines::one(".*")
+        }
+        "head" | "tail" => {
+            let given = Given::read(args, "nc");
+            let count = given.count().or(given.flags.is_empty().then_some(10));
+            match count.filter(|_| Given::reads_one(&given.operands)) {
+                Some(count) => through(&given.operands).at_most(count),
+                None => Lines::any(),
+            }
+        }
+        "sed" => match sed::invocation(argv).ok()? {
+            sed if sed.in_place => Lines::none(),
+            sed if sed.quiet => {
+                let files: Vec<&str> = sed.operands.iter().map(String::as_str).collect();
+                let most = sed::most(&sed.scripts, sed.extended);
+                match most.filter(|_| Given::reads_one(&files)) {
+                    Some(most) => through(&files).at_most(most),
+                    None => through(&files),
+                }
+            }
+            _ => Lines::any(),
+        },
+        "wc" => match Given::read(args, "").operands.as_slice() {
+            [] => Lines::one(r"\s*\d+(?:\s+\d+)*"),
+            files => {
+                let lines = Lines::of(Kind::begins(r"^\s*\d+(?:\s+\d+)*\s+\S"));
+                match files.iter().all(|file| Given::reads_one(&[file])) {
+                    true => lines.at_most(files.len() + usize::from(files.len() > 1)),
+                    false => lines,
+                }
+            }
+        },
+        "cut" => cut(&Given::read(args, "cdf"), through),
+        "grep" | "egrep" | "fgrep" => selected(program, &Given::read(args, "efmABC"), through),
+        "git" => git(&Given::read(args, "Ccn")),
+        "ls" => match Given::read(args, "") {
+            given if given.has("l") && !given.has("@") => {
+                Lines::of(Kind::begins(r"^(?:total \d|[-dlbcps][-rwxsStT]{9}|.*:$|$)"))
+            }
+            _ => Lines::any(),
+        },
+        "cat" | "find" | "awk" | "sort" | "uniq" | "tr" | "tee" | "basename" | "dirname"
+        | "seq" => Lines::any(),
+        _ => return None,
+    })
+}
+
+/// `echo`: one line, its words with a space between them.
+fn echoed(args: &[String], words: &[Word]) -> Lines {
+    let is_flag = |arg: &&String| matches!(arg.as_str(), "-n" | "-e" | "-E" | "-ne" | "-en");
+    let flags = args.iter().take_while(is_flag).count();
+    let given = args[..flags].concat();
+    let like = words[flags..].iter().map(|word| word.like.as_deref());
+    let like = like
+        .collect::<Option<Vec<&str>>>()
+        .map(|like| like.join(" "));
+    match like {
+        // A blank line after one that was left open only ends it.
+        Some(like) if like.is_empty() && !given.contains('n') => {
+            Lines::of(Kind::begins(r"^\s*$")).at_most(1)
+        }
+        Some(like) if !given.contains(['n', 'e']) && !like.contains('\n') => Lines::one(&like),
+        _ => Lines::any(),
+    }
+}
+
+/// `cut`: a line for each that comes in. How it begins stays while enough of it is
+/// left.
+fn cut(given: &Given, through: impl Fn(&[&str]) -> Lines) -> Lines {
+    let width = given.value('c').and_then(|list| list.strip_prefix("1-"));
+    let wide = width
+        .and_then(|width| width.parse::<usize>().ok())
+        .is_some_and(|width| width >= 40);
+    let fed = through(&given.operands);
+    let ends_there = |head: &Regex| head.as_str().ends_with('$');
+    let beginning = |kind: &Kind| {
+        Some(Kind {
+            head: Some(kind.head.clone().filter(|head| wide && !ends_there(head))?),
+            rest: None,
+        })
+    };
+    Lines {
+        kinds: fed
+            .kinds
+            .as_ref()
+            .and_then(|kinds| kinds.iter().map(beginning).collect()),
+        ..fed
+    }
+}
+
+/// `grep`: the lines its pattern selects, with what `-n` puts in front. A `ugrep`
+/// may be running under the name, so only what both print is said.
+fn selected(program: &str, given: &Given, through: impl Fn(&[&str]) -> Lines) -> Lines {
+    let mut operands = given.operands.iter().copied();
+    let pattern = given
+        .value('e')
+        .or_else(|| operands.next())
+        .unwrap_or_default();
+    let files: Vec<&str> = operands.collect();
+    let about_files = |flag: &&str| flag.starts_with("--include") || flag.starts_with("--exclude");
+    if given.has("q") {
+        return Lines::none();
+    }
+    if given.has("lLzZHf") || !given.long.iter().all(about_files) {
+        return Lines::any();
+    }
+    let one = !given.has("rR") && Given::reads_one(&files);
+    if given.has("c") {
+        return match one {
+            true => Lines::one(r"\d+"),
+            false => Lines::of(Kind::begins(r"^.+:\d+$")),
+        };
+    }
+    let around = given.has("ABC0123456789");
+    // Its path is in front where there are several, unless it is told not to.
+    let bare = one || given.has("h");
+    let head = match (given.has("n"), around) {
+        (false, _) => None,
+        (true, false) if bare => Some(r"^(?<n>\d+):"),
+        (true, false) => Some(r"^(?<path>.+?):(?<n>\d+):"),
+        (true, true) if bare => Some(r"^(?:(?<n>\d+)[:-]|--$)"),
+        (true, true) => Some(r"^(?:.+?[:-]\d+[:-]|--$)"),
+    };
+    // Without a number the path is not told from the line.
+    let readable =
+        (bare || head.is_some()) && !around && !given.has("voP") && !pattern.contains(UNKNOWN);
+    let rest = match given.has("F") || program == "fgrep" {
+        _ if !readable => None,
+        true => {
+            let case = if given.has("i") { "(?i)" } else { "" };
+            Regex::new(&format!("{case}{}", regex::escape(pattern))).ok()
+        }
+        false => {
+            let extended = given.has("E") || program == "egrep";
+            sed::selector(pattern, extended, given.has("i")).ok()
+        }
+    };
+    let fed = through(&files);
+    let lines = match (head, rest) {
+        // What it lets through keeps its kind.
+        (None, _) if fed.kinds.is_some() && !given.has("o") => Lines {
+            least: 0,
+            ..fed.clone()
+        },
+        (None, None) => Lines::any(),
+        (head, rest) => Lines::of(Kind {
+            head: head.map(super::regex),
+            rest,
+        }),
+    };
+    let lines = Lines {
+        counting: head.is_some() && (one || !bare),
+        most: fed.most.filter(|_| !around && !given.has("o")),
+        ..lines
+    };
+    match given.value('m').and_then(|most| most.parse().ok()) {
+        Some(most) if one && !around => lines.at_most(most),
+        _ => lines,
+    }
+}
+
+/// The `git` commands that print lines of a kind of their own.
+fn git(given: &Given) -> Lines {
+    let long = |flags: &[&str]| given.long.iter().any(|flag| flags.contains(flag));
+    match given.operands.first().copied() {
+        Some("status") if given.has("s") || long(&["--short", "--porcelain"]) => {
+            Lines::of(Kind::begins(r"^(?:##|[MADRCUT?!][ MADRCUT?!]| [MADRCUT]) "))
+        }
+        Some("add") if !given.has("vip") && given.long.is_empty() => Lines::almost_none(),
+        Some("log") if long(&["--oneline"]) => {
+            let kept = |flag: &&str| {
+                let flag = flag.split('=').next().unwrap_or(flag);
+                matches!(
+                    flag,
+                    "--oneline"
+                        | "--no-merges"
+                        | "--reverse"
+                        | "--all"
+                        | "--no-decorate"
+                        | "--decorate"
+                        | "--first-parent"
+                        | "--since"
+                        | "--until"
+                        | "--author"
+                        | "--grep"
+                )
+            };
+            let plain = given.long.iter().all(kept) && !given.has("pLGc");
+            let lines = Lines::of(Kind::begins(r"^[0-9a-f]{7,40} "));
+            match given.count() {
+                _ if !plain => Lines::any(),
+                Some(count) => lines.at_most(count),
+                None => lines,
+            }
+        }
+        _ => Lines::any(),
+    }
+}
+
+/// Whether nothing a Python program names prints. What it imports may, and so may
+/// Python when it breaks off.
+pub(crate) fn python_is_silent(source: &str) -> bool {
+    const SPEAKERS: &[&str] = &[
+        "print",
+        "pprint",
+        "stdout",
+        "stderr",
+        "input",
+        "help",
+        "exec",
+        "eval",
+        "exit",
+        "quit",
+        "SystemExit",
+        "system",
+        "subprocess",
+        "main",
+        "logging",
+    ];
+    use crate::syntax::python::lex::{Tok, lex};
+    lex(source).is_ok_and(|tokens| {
+        tokens.iter().all(|token| match &token.tok {
+            Tok::Name(name) => !SPEAKERS.contains(&name.as_str()),
+            // A call written inside an f-string.
+            Tok::Str(text) if text.formatted => {
+                !SPEAKERS.iter().any(|name| text.body.contains(name))
+            }
+            _ => true,
+        })
+    })
+}

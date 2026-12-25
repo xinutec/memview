@@ -1,9 +1,13 @@
 //! `sed -i`, followed where sed's regular expressions and Rust's agree.
 
-use reader::predict::sed::{Invocation, apply, invocation};
+use reader::predict::sed::{self, Invocation, invocation};
 
 fn argv(words: &[&str]) -> Vec<String> {
     words.iter().map(|w| w.to_string()).collect()
+}
+
+fn apply(scripts: &[&str], extended: bool, text: &str) -> Result<String, String> {
+    sed::apply(&argv(scripts), extended, false, text)
 }
 
 fn one(script: &str, text: &str) -> Result<String, String> {
@@ -183,7 +187,6 @@ fn what_is_not_followed_is_refused_by_name() {
     assert_eq!(one("2y/a/b/", "a\n"), Err("y".to_string()));
     assert_eq!(one("1a text", "a\n"), Err("a text on its line".to_string()));
     assert_eq!(one("s/a/b/w out", "a\n"), Err("s flag w".to_string()));
-    assert_eq!(one("s/a/b/p", "a\n"), Err("s flag p".to_string()));
     assert_eq!(one("s//b/", "a\n"), Err("empty pattern".to_string()));
     assert_eq!(one("s/a*/b/g", "a\n"), Err("empty match".to_string()));
     assert_eq!(one("s/a*/b/", "a\n"), Ok("b\n".to_string()));
@@ -250,4 +253,29 @@ fn a_gnu_class_escape_is_refused() {
     for script in ["s/\\s/X/", "s/^\\(\\s*\\)x/y/", "s/\\w\\+/z/", "s/\\W/z/"] {
         assert!(one(script, "a s_ b\n").is_err(), "{script}");
     }
+}
+
+/// `-n` prints only what `p` says; without it a line `p` picks is there twice. `q` ends
+/// with the line it picks.
+#[test]
+fn lines_are_printed_by_number_and_by_pattern() {
+    let printed =
+        |quiet, script: &str| sed::apply(&argv(&[script]), false, quiet, "one\ntwo\nthree\nfour\n");
+    for (quiet, script, out) in [
+        (true, "2,3p", "two\nthree\n"),
+        (true, "$p", "four\n"),
+        (true, "/o/p", "one\ntwo\nfour\n"),
+        (true, "/two/,/four/p", "two\nthree\nfour\n"),
+        (true, "1p;3p", "one\nthree\n"),
+        (true, "s/o/0/;1,2p", "0ne\ntw0\n"),
+        (true, "s/o/0/p", "0ne\ntw0\nf0ur\n"),
+        (false, "1s/o/0/p", "0ne\n0ne\ntwo\nthree\nfour\n"),
+        (true, "2,9p;3q", "two\nthree\n"),
+        (false, "2p", "one\ntwo\ntwo\nthree\nfour\n"),
+        (false, "2q", "one\ntwo\n"),
+        (false, "2d", "one\nthree\nfour\n"),
+    ] {
+        assert_eq!(printed(quiet, script), Ok(out.to_string()), "{script}");
+    }
+    assert!(sed::apply(&argv(&["p"]), false, false, "no newline").is_err());
 }

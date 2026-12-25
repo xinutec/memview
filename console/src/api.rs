@@ -54,6 +54,7 @@ pub fn router(roster: Arc<Roster>) -> Router {
         .route("/api/sessions/{id}/landmarks", get(landmarks))
         .route("/api/sessions/{id}/commands", get(commands))
         .route("/api/sessions/{id}/parse", post(parse))
+        .route("/api/sessions/{id}/printed/{call}", get(printed))
         .route("/api/sessions/{id}/did", get(did))
         .route("/api/sessions/{id}/did/{at}", get(did_one))
         .route("/api/sessions/{id}/did/{at}/{part}", get(did_row))
@@ -1041,6 +1042,23 @@ async fn commands(
 struct Between {
     from: u64,
     to: Option<u64>,
+}
+
+/// GET /api/sessions/{id}/printed/{call} — what one `Bash` call printed, command by
+/// command.
+async fn printed(
+    Path((id, call)): Path<(String, String)>,
+) -> Result<Json<Vec<crate::printed::Printed>>, (StatusCode, String)> {
+    let missing = (
+        StatusCode::NOT_FOUND,
+        format!("no result of {call} on disk"),
+    );
+    let read = move || {
+        let transcript = crate::past::transcript_of(&crate::past::projects_root(), &id)?;
+        let home = std::env::var("HOME").unwrap_or_default();
+        crate::printed::printed(&transcript, &call, &home)
+    };
+    off_executor(read).await?.map(Json).ok_or(missing)
 }
 
 /// GET /api/sessions/{id}/did — what was done for each message of a stretch of

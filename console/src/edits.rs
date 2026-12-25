@@ -778,7 +778,7 @@ impl Sight for Seen {
 /// A directory with the symlinks on the way to it followed. One that is not
 /// there yet is its nearest ancestor that is, followed, and the rest as spelled;
 /// `None` for a file, or where this may not look.
-fn real_dir(dir: &Path) -> Option<String> {
+pub(crate) fn real_dir(dir: &Path) -> Option<String> {
     match std::fs::metadata(dir) {
         Ok(meta) if meta.is_dir() => dir.canonicalize().ok()?.to_str().map(str::to_string),
         Ok(_) => None,
@@ -865,7 +865,7 @@ fn raised(response: &serde_json::Value) -> bool {
 }
 
 /// A file's text: `Some(None)` when absent, `None` when unreadable here.
-fn read(path: &Path) -> Option<Option<String>> {
+pub(crate) fn read(path: &Path) -> Option<Option<String>> {
     match std::fs::metadata(path) {
         Err(why) if why.kind() == std::io::ErrorKind::NotFound => Some(None),
         // Not allowed to look is not the same as nothing there.

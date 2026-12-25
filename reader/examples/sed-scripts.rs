@@ -46,7 +46,7 @@ fn main() -> anyhow::Result<()> {
             continue;
         };
         total += 1;
-        match reader::predict::sed::apply(&[script], extended, "") {
+        match reader::predict::sed::apply(&[script.to_string()], extended, false, "") {
             Ok(_) => followed += 1,
             Err(name) => {
                 if let Some((wanted, n)) = &show

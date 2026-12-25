@@ -888,8 +888,9 @@ fn sed_in_place_rewrites_the_file_sight_has_shown() {
         }]
     );
 
+    // `-n` keeps only the lines that were changed.
     let quiet = run("sed -n -i '' 's/x/z/p' a.txt", &shown);
-    assert_eq!(quiet.unfollowed[0].why, Why::Sed("-n".to_string()));
+    assert_eq!(quiet.written, vec![written("/repo/a.txt", "z y\nz\n")]);
 }
 
 /// Found live: a heredoc edit whose output went to `grep` was refused whole.
@@ -4478,6 +4479,26 @@ fn a_file_left_one_of_too_many_texts_is_refused() {
         "{:?}",
         many.unfollowed
     );
+}
+
+/// What `sed` prints is known where the file is, one or several in a row.
+#[test]
+fn a_file_written_from_what_sed_prints_is_predicted() {
+    let files = known(&[("/repo/a", Some("1\n2\n3\n")), ("/repo/b", Some("4\n"))]);
+    for (command, text) in [
+        ("sed -n '2,3p' a > o", "2\n3\n"),
+        ("sed 's/2/two/' a > o", "1\ntwo\n3\n"),
+        ("sed -n '3,4p' a b > o", "3\n4\n"),
+        ("cat a | sed -n '$p' > o", "3\n"),
+    ] {
+        assert_eq!(
+            run(command, &files).written,
+            vec![written("/repo/o", text)],
+            "{command}"
+        );
+    }
+    let in_place = run("sed -n -i '' '2p' a", &files);
+    assert_eq!(in_place.written, vec![written("/repo/a", "2\n")]);
 }
 
 /// A command waits for its prediction. Once that has taken long enough, the

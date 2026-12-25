@@ -21,6 +21,7 @@ import {
   type Overview,
   type Page,
   type Parsed,
+  type Printed,
   type Renaming,
   type Run,
   type Shown,
@@ -138,6 +139,11 @@ export class ConsoleApi {
 
   parse(id: string, command: string, ok?: boolean): Observable<Parsed> {
     return this.http.post<Parsed>(`${session(id)}/parse`, { command, ok });
+  }
+
+  /** What one `Bash` call printed, command by command. Missing while it runs. */
+  printed(id: string, call: string): Observable<Printed[]> {
+    return this.http.get<Printed[]>(`${session(id)}/printed/${encodeURIComponent(call)}`);
   }
 
   start(dir: string, prompt: string, resume?: string): Observable<Summary> {

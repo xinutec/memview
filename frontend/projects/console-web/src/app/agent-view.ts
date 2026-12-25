@@ -156,6 +156,7 @@ export class AgentView {
   }
 
   protected parse(entry: ToolCall): void {
-    openCommand(this.sheets, this.id(), entry);
+    // Not in the session's own transcript, where its output would be looked for.
+    openCommand(this.sheets, this.id(), { ...entry, call: undefined });
   }
 }

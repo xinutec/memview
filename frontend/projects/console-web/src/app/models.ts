@@ -54,6 +54,7 @@ export type { ModeChange } from './generated/ModeChange';
 export type { Overview } from './generated/Overview';
 export type { Page } from './generated/Page';
 export type { Parsed } from './generated/Parsed';
+export type { Printed } from './generated/Printed';
 export type { Phase } from './generated/Phase';
 export type { Assumed } from './generated/Assumed';
 export type { Ranked } from './generated/Ranked';

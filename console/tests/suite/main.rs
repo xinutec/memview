@@ -27,6 +27,7 @@ mod paging;
 mod parse;
 mod past;
 mod peers;
+mod printed;
 mod protocol;
 mod reach;
 mod resume;

@@ -24,6 +24,7 @@ pub mod named;
 pub mod parse;
 pub mod past;
 pub mod peers;
+pub mod printed;
 pub mod protocol;
 pub mod reach;
 pub mod roster;

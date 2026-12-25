@@ -1,0 +1,30 @@
+@for (part of parts(); track $index) {
+  <section [class.likely]="part.likely">
+    @if (part.heading) {
+      <p class="heading">{{ part.text }}</p>
+    } @else {
+      @for (prompt of part.by; track $index) {
+        <p class="prompt" [class.silent]="prompt.silent">
+          <span class="sign">
+            @if (prompt.host) {
+              <span class="host">{{ prompt.host }}</span>
+            }
+            $
+          </span>
+          <span class="command">{{ prompt.command }}</span>
+        </p>
+      }
+      @if (part.text) {
+        <pre class="lines" [innerHTML]="part.text | coloured"></pre>
+      }
+      @if (part.rest) {
+        <button mat-button class="more" (click)="unfold($index)">{{ part.rest }}</button>
+      } @else if (part.more) {
+        <p class="note">… and {{ part.more }} more lines.</p>
+      }
+    }
+  </section>
+}
+@if (likely()) {
+  <p class="note">Behind a dashed line: likely printed by the command above, not surely.</p>
+}
