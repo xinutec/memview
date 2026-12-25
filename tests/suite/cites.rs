@@ -90,7 +90,7 @@ fn a_subject_that_merely_states_a_finding_is_left_alone() {
 
 // --- dead-path: which repo files a task's body claims exist -------------------
 
-use memview::cites::cited_paths;
+use memview::cites::{Root, cited_paths, named, still_there};
 
 #[test]
 fn a_backticked_repo_path_is_a_citation() {
@@ -115,9 +115,49 @@ fn urls_and_absolute_paths_are_not_repo_relative() {
     assert!(got.is_empty(), "{got:?}");
 }
 
+/// The text already says these are gone, and where to or when.
+#[test]
+fn a_path_called_gone_is_not_claimed() {
+    let got = cited_paths(
+        "`docs/pipeline.md` → `docs/architecture.md`, `lib/a.rs` (now `lib/b.rs`), \
+         `scripts/c.sh` (deleted 2026-08-29, a860e43), run `./switch.sh`",
+    );
+    let got: Vec<&str> = got.iter().map(String::as_str).collect();
+    assert_eq!(got, ["docs/architecture.md", "lib/b.rs"]);
+}
+
 /// Unfenced text is not a claim about a file — it is a sentence.
 #[test]
 fn only_fenced_tokens_count() {
     let got = cited_paths("the fix is in src/geo/stays.ts, near the top");
     assert!(got.is_empty(), "{got:?}");
+}
+
+/// A task writes `routes/api.rs` for `src/routes/api.rs`, and names a file in
+/// another repository by that repository. Neither file is gone.
+#[test]
+fn a_shortened_path_and_one_in_a_named_repository_are_there() {
+    let dir = std::env::temp_dir().join(format!("cites-roots-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("recall/docs")).unwrap();
+    std::fs::write(dir.join("recall/docs/plan.md"), "").unwrap();
+    let tasks = Root {
+        dir: dir.join("tasks"),
+        tracked: vec!["src/routes/api.rs".into()],
+    };
+    let all = Root::bare(dir.clone());
+    let there = |path: &str| still_there(path, &[&tasks, &all]);
+    assert!(there("routes/api.rs"));
+    assert!(there("./src/routes/api.rs"));
+    assert!(there("recall/docs/plan.md"));
+    assert!(!there("outes/api.rs"), "the end of a name is not a path");
+    assert!(!there("routes/gone.rs"));
+    assert!(!there("docs/plan.md"), "in no repository that was named");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_repository_is_named_by_its_whole_name() {
+    let repos = ["home", "home-manager", "scanner"];
+    let got = named("home-manager runs `scanner/eval`", repos.into_iter());
+    assert_eq!(got, ["home-manager", "scanner"]);
 }

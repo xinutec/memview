@@ -12,7 +12,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{Context, Result};
 use clap::Parser;
-use memview::cites::{TaskNumber, citations, cited_paths, is_ours, repo_of, still_asks};
+use memview::cites::{
+    Root, TaskNumber, citations, cited_paths, is_ours, named, repo_of, still_asks, still_there,
+};
 use memview::store::Corpus;
 
 /// Two text claims about tickets, checked against the service that holds them.
@@ -66,10 +68,28 @@ fn main() -> Result<()> {
         }
     }
 
-    // dead-path: what an OPEN task claims still exists in its own repository. Open
-    // only — a closed task's files are supposed to be gone.
+    // dead-path: what an OPEN task claims still exists, in its own repository or
+    // in one it names. Open only — a closed task's files are supposed to be gone.
     let code_root = std::path::PathBuf::from(
         std::env::var("CODE_ROOT").unwrap_or_else(|_| format!("{home}/Code")),
+    );
+    let mut repos: BTreeMap<String, Root> = std::fs::read_dir(&code_root)
+        .with_context(|| format!("reading {}", code_root.display()))?
+        .filter_map(|e| {
+            let dir = e.ok()?.path();
+            let name = dir.file_name()?.to_str()?.to_string();
+            dir.join(".git").exists().then(|| (name, Root::read(dir)))
+        })
+        .collect();
+    // A path may name its repository itself, or start in the `code/` directory
+    // that holds the kubes tree.
+    let mut by_name = vec![Root::bare(code_root.clone())];
+    by_name.extend(
+        repos
+            .values()
+            .map(|r| r.dir.join("code"))
+            .filter(|dir| dir.join("kubes").is_dir())
+            .map(Root::bare),
     );
     let mut dead: Vec<(u64, String, String)> = Vec::new();
     let mut paths_checked = 0usize;
@@ -78,7 +98,7 @@ fn main() -> Result<()> {
     for t in &tasks {
         if t["status"]
             .as_str()
-            .is_some_and(|s| s == "done" || s == "closed")
+            .is_some_and(|s| matches!(s, "done" | "closed" | "dropped"))
         {
             continue;
         }
@@ -103,9 +123,18 @@ fn main() -> Result<()> {
                 continue;
             }
         };
+        if !repos.contains_key(who) {
+            repos.insert(who.to_string(), Root::read(repo));
+        }
+        let text = format!("{who} {} {body}", t["subject"].as_str().unwrap_or_default());
+        let mut roots: Vec<&Root> = named(&text, repos.keys().map(String::as_str))
+            .into_iter()
+            .filter_map(|n| repos.get(n))
+            .collect();
+        roots.extend(&by_name);
         for path in cited_paths(&body) {
             paths_checked += 1;
-            if !repo.join(&path).exists() {
+            if !still_there(&path, &roots) {
                 dead.push((id, who.to_string(), path));
             }
         }

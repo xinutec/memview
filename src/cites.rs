@@ -106,7 +106,8 @@ pub fn still_asks(subject: &str) -> bool {
 
 /// A repo-relative path a task's body cites in backticks. Backticks and an
 /// extension both required, or prose is accused: over 140 open tasks, 98
-/// citations of which 55 were absent.
+/// citations of which 55 were absent. A path the text itself calls gone is no
+/// claim that it is there.
 pub fn cited_paths(body: &str) -> std::collections::BTreeSet<String> {
     let mut out = std::collections::BTreeSet::new();
     let chars: Vec<char> = body.chars().collect();
@@ -127,14 +128,24 @@ pub fn cited_paths(body: &str) -> std::collections::BTreeSet<String> {
         }
         let tok: String = chars[start..j].iter().collect();
         i = j + 1;
-        if path_shaped(&tok) {
+        let after: String = chars[i..].iter().take(12).collect();
+        if path_shaped(&tok) && !called_gone(&after) {
             out.insert(tok);
         }
     }
     out
 }
 
-/// A URL is not a path and a leading `/` is not repo-relative.
+/// Whether what follows a path says it is gone: `(now …)`, `(deleted …)`, or an
+/// arrow to its new name.
+fn called_gone(after: &str) -> bool {
+    [" (now ", " (deleted ", " → "]
+        .iter()
+        .any(|mark| after.starts_with(mark))
+}
+
+/// A URL is not a path, a leading `/` is not repo-relative, and a script after
+/// `./` is a command run somewhere.
 fn path_shaped(tok: &str) -> bool {
     if tok.starts_with('/') || tok.contains("://") || tok.contains(' ') {
         return false;
@@ -142,7 +153,7 @@ fn path_shaped(tok: &str) -> bool {
     let Some((dir, file)) = tok.rsplit_once('/') else {
         return false;
     };
-    if dir.is_empty() {
+    if dir.is_empty() || dir == "." {
         return false;
     }
     let Some((stem, ext)) = file.rsplit_once('.') else {
@@ -167,4 +178,65 @@ pub fn repo_of(session: &str, code_root: &std::path::Path) -> Option<std::path::
     ]
     .into_iter()
     .find(|candidate| candidate.is_dir())
+}
+
+/// A place a cited path may be read from: a directory, and the tracked files
+/// under it, which a shortened path is the end of.
+pub struct Root {
+    pub dir: std::path::PathBuf,
+    pub tracked: Vec<String>,
+}
+
+impl Root {
+    /// The repository at `dir`; one git cannot list has no shortened paths, so
+    /// more is reported, never less.
+    pub fn read(dir: std::path::PathBuf) -> Self {
+        let mut cmd = std::process::Command::new("git");
+        cmd.arg("-C").arg(&dir).arg("ls-files");
+        // Strip every `GIT_*` variable: a hook's `GIT_DIR` beats `-C`.
+        for (key, _) in std::env::vars() {
+            if key.starts_with("GIT_") {
+                cmd.env_remove(key);
+            }
+        }
+        let tracked = match cmd.output() {
+            Ok(out) if out.status.success() => String::from_utf8_lossy(&out.stdout)
+                .lines()
+                .map(str::to_string)
+                .collect(),
+            _ => Vec::new(),
+        };
+        Root { dir, tracked }
+    }
+
+    /// A directory read by whole paths only.
+    pub fn bare(dir: std::path::PathBuf) -> Self {
+        Root {
+            dir,
+            tracked: Vec::new(),
+        }
+    }
+}
+
+/// Whether a cited path is in any of `roots`: a file there, tracked or not, or
+/// the end of a tracked one. Tasks write `routes/api.rs` for
+/// `src/routes/api.rs`; read as "gone", that was a sixth of what was reported.
+pub fn still_there(path: &str, roots: &[&Root]) -> bool {
+    let path = path.strip_prefix("./").unwrap_or(path);
+    roots.iter().any(|r| {
+        r.dir.join(path).exists()
+            || r.tracked.iter().any(|f| {
+                f.strip_suffix(path)
+                    .is_some_and(|before| before.is_empty() || before.ends_with('/'))
+            })
+    })
+}
+
+/// Which of `names` a text names as a word: a task of one session about a file
+/// in another's repository says whose.
+pub fn named<'a>(text: &str, names: impl Iterator<Item = &'a str>) -> Vec<&'a str> {
+    let words: std::collections::BTreeSet<&str> = text
+        .split(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'))
+        .collect();
+    names.filter(|n| words.contains(n)).collect()
 }
