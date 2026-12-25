@@ -1126,11 +1126,13 @@ async fn asked_of<T: Send + 'static>(
         format!("no transcript on disk for {id}"),
     ))?;
     let dids = roster.dids();
+    let repos = roster.config().repos();
     let read = move || {
         let of = crate::did::Of {
             session: &id,
             transcript: &transcript,
             edits: &crate::edits::edits_root(),
+            repos: &repos,
         };
         ask(&dids, &of)
     };

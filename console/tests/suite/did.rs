@@ -14,6 +14,8 @@ struct Session {
     dir: PathBuf,
     /// Seconds since the first line, which each line moves on by one.
     clock: u64,
+    /// The repositories the console knows of.
+    repos: Vec<String>,
 }
 
 impl Session {
@@ -24,7 +26,11 @@ impl Session {
         std::fs::create_dir_all(dir.join("edits")).expect("a directory");
         // A repository's top, as far as naming a file by its repository goes.
         std::fs::create_dir_all(dir.join(".git")).expect("a directory");
-        Self { dir, clock: 0 }
+        Self {
+            dir,
+            clock: 0,
+            repos: Vec::new(),
+        }
     }
 
     fn path(&self, name: &str) -> String {
@@ -124,16 +130,18 @@ impl Session {
         dids.one(&self.of(&transcript, &edits), at, row.as_ref())
     }
 
-    fn of<'a>(&self, transcript: &'a Path, edits: &'a Path) -> Of<'a> {
+    fn of<'a>(&'a self, transcript: &'a Path, edits: &'a Path) -> Of<'a> {
         Of {
             session: SESSION,
             transcript,
             edits,
+            repos: &self.repos,
         }
     }
 
     /// A repository of its own in `name`, with one commit, made long ago.
-    fn repo(&self, name: &str) {
+    fn repo(&mut self, name: &str) {
+        self.repos.push(self.path(name));
         self.git(name, &["init", "-q", "-b", "main"]);
         self.git(name, &["commit", "-q", "--allow-empty", "-m", "first"]);
     }
@@ -611,6 +619,38 @@ fn a_file_changed_in_two_checkouts_is_one() {
     let file = &all[0].changed[0];
     assert_eq!(file.within.as_deref(), Some("src/a.rs"));
     assert_eq!(all[0].checked[0].repo.as_deref(), Some("r"));
+}
+
+/// A worktree goes when its work is done. What was committed there is in the repository
+/// it was of, and its files are of that repository still.
+#[test]
+fn a_commit_made_in_a_worktree_since_removed_is_found() {
+    let mut s = Session::new("removed");
+    s.repo("other");
+    s.repo("r");
+    s.git("r", &["worktree", "add", "-q", "--detach", "../w"]);
+    s.says("m1", "Go");
+    for (call, name) in [("c1", "w/src/a.rs"), ("c2", "w/b.rs")] {
+        s.runs(call, "cd w && ./edit.sh");
+        s.predicts(call, name, "", "one\n", "agreed");
+        s.returns(call, true, "", json!({}));
+    }
+    std::fs::create_dir_all(s.dir.join("w/src")).expect("a directory");
+    std::fs::write(s.dir.join("w/src/a.rs"), "one\n").expect("writes");
+    s.runs("c3", "cd w && git add src/a.rs && git commit -m 'a file'");
+    s.git("w", &["add", "src/a.rs"]);
+    let said = s.git("w", &["commit", "-m", "a file"]);
+    s.returns("c3", true, &said, json!({}));
+    let page = "Go: 3 calls, 0 failed\n\
+         r a.rs +1 -0 [\"c1\"]\n\
+         r b.rs +1 -0 [\"c2\"]\n\
+         r: a file (1 files) by c3\n";
+    assert_eq!(drawn(&s.since(&Dids::default(), 0, None)[0]), page);
+
+    s.git("r", &["worktree", "remove", "--force", "../w"]);
+    let all = s.since(&Dids::default(), 0, None);
+    assert_eq!(drawn(&all[0]), page, "the same once it is gone");
+    assert_eq!(all[0].changed[0].within.as_deref(), Some("src/a.rs"));
 }
 
 /// A commit a script made is known by git's own words, where it printed them.

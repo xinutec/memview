@@ -1316,7 +1316,8 @@ The console folds it (`console/src/did.rs`) and the client draws it.
   well as the ones that were. A file is a call's only when the console saw it end as
   the evaluator predicted, or an edit tool said so. One no call explains is listed as
   _changed by a step it could not follow_: how many of those there are is how far the
-  reader still has to go.
+  reader still has to go. A commit made in a worktree that is gone by now is found by its
+  id, in the repository it was a worktree of.
 - **A check says what its output says, or nothing.** `reader/src/checks.rs` names
   the checks a call runs and reads their answers off the lines each tool prints,
   the exit status where it is the check's own, and silence where the evaluator says

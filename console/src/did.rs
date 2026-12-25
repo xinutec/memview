@@ -186,6 +186,9 @@ pub struct Of<'a> {
     pub transcript: &'a Path,
     /// [`crate::edits::edits_root`].
     pub edits: &'a Path,
+    /// The repositories known here: a commit made in a worktree since removed is in one
+    /// of them.
+    pub repos: &'a [String],
 }
 
 /// Every session's fold, by its id.
@@ -394,6 +397,9 @@ struct Fold {
     /// Git's answers, by directory and id: a commit does not change.
     shown: HashMap<(String, String), Option<Arc<Shown>>>,
     checkouts: HashMap<PathBuf, Option<Checkout>>,
+    repos: Vec<String>,
+    /// Worktrees since removed, each by where it was: known by a commit made there.
+    removed: HashMap<PathBuf, Checkout>,
 }
 
 /// A checkout of a repository: its own, or a worktree.
@@ -457,6 +463,8 @@ impl Fold {
             agreed: HashMap::new(),
             shown: HashMap::new(),
             checkouts: HashMap::new(),
+            repos: of.repos.to_vec(),
+            removed: HashMap::new(),
         }
     }
 
@@ -918,6 +926,9 @@ impl Fold {
     }
 
     fn checkout(&mut self, dir: &Path) -> Option<Checkout> {
+        if let Some(removed) = dir.ancestors().find_map(|dir| self.removed.get(dir)) {
+            return Some(removed.clone());
+        }
         let known = self.checkouts.entry(dir.to_path_buf());
         known.or_insert_with(|| checkout(dir)).clone()
     }
@@ -944,19 +955,41 @@ impl Fold {
         }
         let mut found = Vec::new();
         for (dir, sha, subject) in asked {
-            let shown = self
-                .shown
-                .entry((dir.clone(), sha.clone()))
-                .or_insert_with(|| shown(&dir, &sha).map(Arc::new));
+            let shown = self.shown(dir, sha);
             // Its words where the command has them; and an older one the call only
             // printed, as `git log` does, was not made by it.
             if let Some(shown) = shown
                 && subject.is_none_or(|subject| subject == shown.subject)
                 && shown.at >= began / 1000
             {
-                found.push(Arc::clone(shown));
+                found.push(shown);
             }
         }
+        found
+    }
+
+    /// Git's account of a commit made in `dir`. Where that is no more, it was a
+    /// worktree of the repository that has the commit.
+    fn shown(&mut self, dir: String, sha: String) -> Option<Arc<Shown>> {
+        let asked = (dir, sha);
+        if let Some(known) = self.shown.get(&asked) {
+            return known.clone();
+        }
+        let (dir, sha) = (&asked.0, &asked.1);
+        let found = if Path::new(dir).exists() {
+            shown(dir, None, sha)
+        } else {
+            let mut repos = self.repos.iter();
+            repos.find_map(|repo| {
+                let found = shown(repo, Some(dir), sha)?;
+                let repo = checkout(Path::new(repo))?.repo;
+                let root = PathBuf::from(dir);
+                self.removed.insert(root.clone(), Checkout { repo, root });
+                Some(found)
+            })
+        };
+        let found = found.map(Arc::new);
+        self.shown.insert(asked, found.clone());
         found
     }
 
@@ -1173,8 +1206,9 @@ fn checkout(dir: &Path) -> Option<Checkout> {
     })
 }
 
-/// One commit, by git's own account. Reads only.
-fn shown(dir: &str, sha: &str) -> Option<Shown> {
+/// One commit, by git's own account of the repository `dir` is in; its files under
+/// `root`, where they were another checkout's. Reads only.
+fn shown(dir: &str, root: Option<&str>, sha: &str) -> Option<Shown> {
     let git = |args: &[&str]| -> Option<String> {
         let mut git = std::process::Command::new("git");
         // Of a hook this may run under: its `GIT_DIR` beats `-C`.
@@ -1192,7 +1226,10 @@ fn shown(dir: &str, sha: &str) -> Option<Shown> {
             .success()
             .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
     };
-    let root = git(&["rev-parse", "--show-toplevel"])?.trim().to_string();
+    let root = match root {
+        Some(root) => root.to_string(),
+        None => git(&["rev-parse", "--show-toplevel"])?.trim().to_string(),
+    };
     let said = git(&[
         "show",
         "--numstat",
