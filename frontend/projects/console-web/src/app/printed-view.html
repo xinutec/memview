@@ -14,6 +14,11 @@
           <span class="command">{{ prompt.command }}</span>
         </p>
       }
+      @if (part.others) {
+        <button mat-button class="more" (click)="unfold($index)">
+          {{ part.others }} more commands
+        </button>
+      }
       @if (part.text) {
         <pre class="lines" [innerHTML]="part.text | coloured"></pre>
       }
@@ -24,6 +29,9 @@
       }
     }
   </section>
+}
+@if (printed().running) {
+  <p class="note">Still running: this is what it has printed so far.</p>
 }
 @if (likely()) {
   <p class="note">Behind a dashed line: likely printed by the command above, not surely.</p>

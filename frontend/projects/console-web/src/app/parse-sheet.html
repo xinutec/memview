@@ -30,7 +30,7 @@
 }
 
 <!-- What happened, above how it was asked for. -->
-@if (printed().length) {
+@if (printed().parts.length) {
   <app-printed [printed]="printed()" />
 } @else if (unprinted(); as why) {
   <p class="note">What it printed could not be read. {{ why }}</p>

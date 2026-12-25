@@ -93,12 +93,61 @@ fn a_calls_output_is_told_without_what_the_tool_adds() {
             "{told}"
         );
     }
+    for told in [
+        "(Bash completed with no output)".to_string(),
+        format!("(Bash completed with no output)\n{reset}"),
+    ] {
+        let path = transcript(
+            &dir,
+            both,
+            Made::Before,
+            result(&told, false, json!({"stdout": ""})),
+        );
+        let told = drawn(&path).expect("told");
+        assert_eq!(told, ["$ echo a", "$ head -2 f"]);
+    }
     let failed = result("Exit code 1\na", true, json!("Error: Exit code 1\na"));
     let path = transcript(&dir, both, Made::Before, failed);
     assert_eq!(
         drawn(&path).expect("told")[..2],
         ["$ echo a", "≈ a"],
         "it may have stopped anywhere"
+    );
+}
+
+/// The CLI keeps copies of what it sent, some written after the result.
+#[test]
+fn a_copy_of_the_call_after_its_result_is_not_a_new_call() {
+    let dir = scratch("copy");
+    let path = transcript(&dir, "echo a", Made::Before, result("a", false, json!({})));
+    let rows = std::fs::read_to_string(&path).expect("transcript");
+    let call = rows.lines().nth(1).expect("the call");
+    let copy = call.replacen("\"assistant\"", "\"api-request-blob\"", 1);
+    assert_ne!(copy, call);
+    std::fs::write(&path, format!("{rows}{copy}\n")).expect("transcript");
+    assert_eq!(drawn(&path).expect("told"), ["$ echo a", "a"]);
+}
+
+/// What stands by for a failure is told where it printed something.
+#[test]
+fn a_command_to_fall_back_on_is_told_where_it_printed() {
+    let dir = scratch("fallback");
+    let told = |command, printed| {
+        let result = result(printed, false, json!({}));
+        drawn(&transcript(&dir, command, Made::Before, result)).expect("told")
+    };
+    assert_eq!(
+        told("cd /repo || exit 1; date", "Friday"),
+        ["$ cd /repo", "$ date", "Friday"]
+    );
+    let either = "pgrep x > a || { echo off; exit 1; }; date";
+    assert_eq!(
+        told(either, "Friday"),
+        ["$ pgrep x > a", "$ date", "Friday"]
+    );
+    assert_eq!(
+        told("pgrep x > a || echo off; date", "off\nFriday"),
+        ["$ pgrep x > a", "$ echo off", "≈ off", "$ date", "Friday"]
     );
 }
 
@@ -156,6 +205,14 @@ fn an_output_kept_in_a_file_is_read_there() {
         drawn(&path).expect("told"),
         ["$ echo a", "a", "$ head -1 f", "b"]
     );
+    for stopped in ["killed", "exited with code 143"] {
+        std::fs::write(&kept, format!("a\n\n[{stopped}]\n")).expect("write");
+        assert_eq!(
+            drawn(&path).expect("told"),
+            ["$ echo a", "≈ a", "$ head -1 f"],
+            "{stopped}"
+        );
+    }
 }
 
 #[test]

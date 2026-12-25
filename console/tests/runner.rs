@@ -164,7 +164,7 @@ async fn work_left_running_is_counted_until_the_harness_says_it_is_done() {
     );
 
     session.send("do it in the background").await.expect("send");
-    until(&session, |seen| {
+    let seen = until(&session, |seen| {
         seen.iter().any(|e| matches!(e, Event::ToolResult { .. }))
     })
     .await;
@@ -173,6 +173,12 @@ async fn work_left_running_is_counted_until_the_harness_says_it_is_done() {
         1,
         "started and not reported finished"
     );
+    let call = seen.iter().find_map(|event| match event {
+        Event::ToolResult { id, .. } => Some(id.clone()),
+        _ => None,
+    });
+    let call = call.expect("the call that started it");
+    assert!(session.runs(&call) && !session.runs("another"));
 
     session
         .send("tell me when that finished")
@@ -187,6 +193,7 @@ async fn work_left_running_is_counted_until_the_harness_says_it_is_done() {
         0,
         "the notification names the call that started it, and closes it"
     );
+    assert!(!session.runs(&call));
 }
 
 #[tokio::test]

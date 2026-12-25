@@ -54,6 +54,12 @@ impl Session {
         self.pid
     }
 
+    /// Whether `call` was left running in the background, and still is.
+    pub fn runs(&self, call: &str) -> bool {
+        let state = self.state.lock();
+        state.alive && state.background.contains_key(call)
+    }
+
     /// When this session's process last said anything. See [`Self::heard`].
     pub fn last_heard(&self) -> i64 {
         self.state.lock().heard

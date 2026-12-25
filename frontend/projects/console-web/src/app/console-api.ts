@@ -141,9 +141,9 @@ export class ConsoleApi {
     return this.http.post<Parsed>(`${session(id)}/parse`, { command, ok });
   }
 
-  /** What one `Bash` call printed, command by command. Missing while it runs. */
-  printed(id: string, call: string): Observable<Printed[]> {
-    return this.http.get<Printed[]>(`${session(id)}/printed/${encodeURIComponent(call)}`);
+  /** What one `Bash` call printed, command by command. Missing before it has a result. */
+  printed(id: string, call: string): Observable<Printed> {
+    return this.http.get<Printed>(`${session(id)}/printed/${encodeURIComponent(call)}`);
   }
 
   start(dir: string, prompt: string, resume?: string): Observable<Summary> {

@@ -500,12 +500,17 @@ what went wrong. `screen::split` reads the output as those one after another.
 - **An entry stays for what it tells apart.** Each was taken out in turn over a month of
   calls, and what made no difference is not there: how each of forty programs words its
   errors came to one rule, its name and a colon.
+- **A label is enough.** An `echo` that ends in something not known is known by the words in
+  front of it. The value could run on over more lines, so this is likely and not sure.
 - **What is computed can be out of date**, where a file has changed since. If the output
   cannot be read by the texts, it is read by the kinds alone.
 - Something left running that prints makes the whole call one text: its lines come at any
   time.
+- **An output nothing can read shows a wrong belief** about a program in it, which hands a
+  line to a neighbour elsewhere. About one call in 600 is left, most of them cut short or
+  with a line that two commands wrote.
 
-Over December 2026 (18,000 calls), more than half of those with several commands that print
+Over December 2026 (18,000 calls), three in five of those with several commands that print
 come fully apart from their text alone. Held against the same calls with their files known,
 no line given for sure was wrong, and one in four hundred of the likely ones. That a `head`
 is full, whatever its size, would tell more of them apart and is right five times in six; so

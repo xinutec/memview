@@ -1047,18 +1047,21 @@ struct Between {
 /// GET /api/sessions/{id}/printed/{call} — what one `Bash` call printed, command by
 /// command.
 async fn printed(
+    State(roster): State<Arc<Roster>>,
     Path((id, call)): Path<(String, String)>,
-) -> Result<Json<Vec<crate::printed::Printed>>, (StatusCode, String)> {
+) -> Result<Json<crate::printed::Printed>, (StatusCode, String)> {
     let missing = (
         StatusCode::NOT_FOUND,
         format!("no result of {call} on disk"),
     );
+    let running = roster.get(&id).is_some_and(|session| session.runs(&call));
     let read = move || {
         let transcript = crate::past::transcript_of(&crate::past::projects_root(), &id)?;
         let home = std::env::var("HOME").unwrap_or_default();
         crate::printed::printed(&transcript, &call, &home)
     };
-    off_executor(read).await?.map(Json).ok_or(missing)
+    let parts = off_executor(read).await?.ok_or(missing)?;
+    Ok(Json(crate::printed::Printed { parts, running }))
 }
 
 /// GET /api/sessions/{id}/did — what was done for each message of a stretch of

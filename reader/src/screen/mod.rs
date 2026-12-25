@@ -12,7 +12,7 @@
 
 mod says;
 
-pub(crate) use says::{Word, python_is_silent, says};
+pub(crate) use says::{ANYTHING, Word, is_nix, python_is_silent, says};
 
 use std::collections::VecDeque;
 use std::ops::Range;
@@ -34,6 +34,8 @@ pub struct Act {
     /// What it can have printed, whatever it read.
     pub lines: Lines,
     pub reached: Reached,
+    /// It stands after an `||`, for when the command before that fails.
+    pub fallback: bool,
 }
 
 impl Act {
@@ -76,11 +78,20 @@ impl Errors {
     /// What programs of these names, a pattern, say, and a shell of any it cannot
     /// run.
     pub(crate) fn of(programs: &str) -> Self {
-        let own = format!(r"^(?:\S*/)?(?:{programs}|(?:ba|z)?sh): ");
+        let own = format!(r"^(?:\S*/)?(?:{programs}|(?:ba|z)?sh(?::\d+)?): ");
         Self {
             named: vec![regex(&own)],
             python: programs.starts_with("python"),
             any: false,
+        }
+    }
+
+    /// What Nix says about its own work, before it runs what it was asked to.
+    pub(crate) fn nix() -> Self {
+        let own = r#"^(?:warning: Git tree '|path ".+" does not contain a 'flake\.nix'|(?:building|copying path|unpacking) '|th(?:is|ese) .*(?:derivation|path)s? will be |  /nix/store/\S+$)"#;
+        Self {
+            named: vec![regex(own)],
+            ..Self::default()
         }
     }
 
@@ -101,11 +112,13 @@ impl Errors {
     }
 }
 
-/// One kind of line: how it begins, and what is somewhere in the rest.
+/// One kind of line: how it begins, what is somewhere in the rest, and what it costs
+/// that a line is one.
 #[derive(Debug, Clone)]
 struct Kind {
     head: Option<Regex>,
     rest: Option<Regex>,
+    cost: Cost,
 }
 
 impl Kind {
@@ -114,7 +127,13 @@ impl Kind {
         Self {
             head: Some(regex(pattern)),
             rest: None,
+            cost: OF_A_KIND,
         }
+    }
+
+    /// One the command prints too, but seldom.
+    fn seldom(self) -> Self {
+        Self { cost: ANY, ..self }
     }
 
     fn is(&self, line: &str) -> bool {
@@ -195,9 +214,11 @@ impl Lines {
         let kind = |head| Kind {
             head: Some(head),
             rest: None,
+            cost: OF_A_KIND,
         };
         let errors = std::mem::take(&mut self.errors);
         match errors.named.as_slice() {
+            _ if errors.any && self.is_silent() => Self::almost_none(),
             _ if errors.any => Self::any(),
             [] => self,
             _ => self.or(Self {
@@ -223,10 +244,13 @@ impl Lines {
         either.beside(other.errors)
     }
 
-    /// What `time` prints after what it timed.
+    /// What `time` prints after what it timed: a blank line first, unless as POSIX has it.
     pub(crate) fn timed(posix: bool) -> Self {
         let lines = Self::of(Kind::begins(r"^(?:$|(?:real|user|sys)\s)"));
-        lines.exactly(if posix { 3 } else { 4 })
+        Self {
+            most: Some(if posix { 3 } else { 4 }),
+            ..lines.exactly(3)
+        }
     }
 
     pub(crate) fn is_silent(&self) -> bool {
@@ -268,10 +292,12 @@ impl Lines {
         match &self.kinds {
             _ if self.is_silent() => {}
             None => return Some((true, ANY)),
-            Some(kinds) if kinds.iter().any(|kind| kind.is(line)) => {
-                return Some((true, OF_A_KIND));
+            Some(kinds) => {
+                let kinds = kinds.iter().filter(|kind| kind.is(line));
+                if let Some(cost) = kinds.map(|kind| kind.cost).min() {
+                    return Some((true, cost));
+                }
             }
-            Some(_) => {}
         }
         self.errors.any.then_some((false, WRONG))
     }
@@ -308,10 +334,16 @@ const CLEAR: Cost = 3;
 /// Which of `acts` printed which of `lines`, in as many blocks as can be told
 /// apart: in one, where nothing can. `ok` is how the call turned out.
 pub fn split(acts: &[Act], lines: &[&str], ok: Option<bool>) -> Vec<Block> {
+    // One that says a line break may only have ended a line left open.
+    let told = |text: &&str| text.is_empty() || !text.trim().is_empty();
     let read = |by_text: bool| -> Vec<Reading> {
         acts.iter()
             .map(|act| Reading {
-                text: act.text.as_deref().filter(|_| by_text).map(in_lines),
+                text: act
+                    .text
+                    .as_deref()
+                    .filter(|text| by_text && told(text))
+                    .map(in_lines),
                 lines: &act.lines,
                 // A call that failed may have been stopped anywhere.
                 ran: ok == Some(true) && Verdict::Ok.admits(act.reached),
@@ -478,12 +510,12 @@ impl Reading<'_> {
             Some(most) if most > least && most <= FEW => SHORT,
             _ => 0,
         };
-        // Its own may be among the blank lines the tool takes off either end.
+        // Its one line may be among the blank ones the tool takes off either end.
         let blank = Line {
             text: "",
             traceback: false,
         };
-        let blank = least > 0 && self.lines.takes(&blank).is_some_and(|(own, _)| own);
+        let blank = least == 1 && self.lines.takes(&blank).is_some_and(|(own, _)| own);
         // Up to each line, how many count, and what they cost.
         let (mut counts, mut costs) = (vec![0usize; from.len()], vec![0; from.len()]);
         let value = |at: usize, costs: &[Cost]| from[at] - costs[at];

@@ -690,7 +690,7 @@ impl<'a> Run<'a> {
         }
         let mut status = self.pipeline(&list.first);
         let mut given = Reached::Always;
-        for link in &list.rest {
+        for (at, link) in list.rest.iter().enumerate() {
             let runs = match (link.connector, status) {
                 (Connector::And, Status::Known(true) | Status::Assumed) => Some(true),
                 (Connector::And, Status::Known(false)) | (Connector::Or, Status::Known(true)) => {
@@ -701,7 +701,12 @@ impl<'a> Run<'a> {
             };
             let runs = if self.maybe_stopped { None } else { runs };
             if status == Status::Assumed {
-                given = Reached::OnSuccess;
+                // With an `||` to come the list can succeed without this.
+                let mut later = list.rest[at + 1..].iter();
+                given = match later.any(|link| link.connector == Connector::Or) {
+                    true => Reached::Sometimes,
+                    false => Reached::OnSuccess,
+                };
             }
             match runs {
                 Some(true) => {
@@ -712,7 +717,11 @@ impl<'a> Run<'a> {
                 None => {
                     // A `cd` that only sometimes ran leaves the shell somewhere unknown.
                     let cwd = self.cwd.clone();
+                    let before = self.seen();
                     self.forget_pipeline(&link.pipeline, Why::Sometimes);
+                    if link.connector == Connector::Or {
+                        self.fell_back(before);
+                    }
                     if self.cwd != cwd {
                         self.cwd = None;
                     }
@@ -2685,7 +2694,10 @@ impl<'a> Run<'a> {
     /// not known, and what it writes is refused.
     fn nested(&mut self, script: &str, argv: &[String], literal: bool, why: Option<Why>) {
         let why = why.or_else(|| (!literal).then_some(Why::Expansion));
-        if !self.child(script, self.cwd.clone(), why.clone()) {
+        let before = self.seen();
+        if self.child(script, self.cwd.clone(), why.clone()) {
+            self.opened(argv, before);
+        } else {
             let program = innermost(argv).first().map_or("", |head| basename(head));
             self.unfollowed.push(Unfollowed {
                 path: None,

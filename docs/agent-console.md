@@ -1985,7 +1985,8 @@ dashed rule.
 Nothing is kept for this. The runner finds the call and its result in the transcript when the
 sheet is opened, takes off what the tool adds around the output, and reads the files the
 command names as they are now — those that have not changed since the call was made. An output
-the tool kept in a file of its own is read there, and so is that of a call left running.
+the tool kept in a file of its own is read there, and so is that of a call left running: while
+it runs, the sheet says that this is only what it has printed so far.
 
 ## Running a command as root
 

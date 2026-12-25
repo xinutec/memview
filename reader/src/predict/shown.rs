@@ -7,7 +7,7 @@ use crate::screen::{self, Act, Errors, Lines};
 use crate::shell::Reached;
 use crate::shell_ops::{Op, classify};
 use crate::syntax::ast::{
-    Command, CommandKind, Parameter, Pipeline, Redirect, RedirectOp, RedirectTarget, Script,
+    Command, CommandKind, Item, Parameter, Pipeline, Redirect, RedirectOp, RedirectTarget, Script,
     SegmentKind, Simple, Tilde, Timed, Word,
 };
 
@@ -139,12 +139,14 @@ impl<'a> Run<'a> {
             let text = text.filter(|_| out == To::Output && simple.is_some());
             self.list_act(command, text, lines);
         }
+        self.timed(pipeline);
+    }
+
+    /// Lists what `time` prints after a pipeline.
+    fn timed(&mut self, pipeline: &Pipeline) {
         if let Some(timed) = pipeline.time {
-            self.list_act(
-                "time".to_string(),
-                None,
-                Lines::timed(timed == Timed::Posix),
-            );
+            let lines = Lines::timed(timed == Timed::Posix);
+            self.list_act("time".to_string(), None, lines);
         }
     }
 
@@ -153,6 +155,7 @@ impl<'a> Run<'a> {
         if self.screen.is_some() {
             let (command, lines) = (self.spelled(pipeline), self.printed_by(pipeline));
             self.list_act(command, text.and_then(Result::ok), lines);
+            self.timed(pipeline);
         }
     }
 
@@ -167,8 +170,32 @@ impl<'a> Run<'a> {
         let (command, lines) = (self.spelled(pipeline), self.printed_by(pipeline));
         self.off_screen(forget);
         self.given(Reached::Sometimes, false, |run| {
-            run.list_act(command, None, lines)
+            run.list_act(command, None, lines);
+            run.timed(pipeline);
         });
+    }
+
+    /// Lists the `nix develop` that opened a shell for a script, in front of the
+    /// script's own commands, listed since `before`.
+    pub(super) fn opened(&mut self, argv: &[String], before: Option<usize>) {
+        let script = |word: &String| matches!(word.as_str(), "-c" | "--command" | "--run");
+        let opener = &argv[..argv.iter().position(script).unwrap_or_default()];
+        if !opener.iter().any(|word| screen::is_nix(word)) {
+            return;
+        }
+        let lines = Lines::none().beside(Errors::nix());
+        self.list_act(opener.join(" "), None, lines);
+        if let (Some(before), Some(screen)) = (before, &mut self.screen) {
+            screen.acts[before..].rotate_right(1);
+        }
+    }
+
+    /// What was listed since `before` was there for when something failed.
+    pub(super) fn fell_back(&mut self, before: Option<usize>) {
+        if let (Some(before), Some(screen)) = (before, &mut self.screen) {
+            let listed = screen.acts.iter_mut().skip(before);
+            listed.for_each(|act| act.fallback = true);
+        }
     }
 
     /// What a compound command not followed listed since `before`, as one: its
@@ -270,7 +297,7 @@ impl<'a> Run<'a> {
 
     fn list_act(&mut self, command: String, text: Option<String>, lines: Lines) {
         // One that prints nothing may still say what is wrong.
-        let text = text.filter(|_| !lines.is_silent());
+        let text = text.filter(|text| !lines.is_silent() && !made_up(text));
         if let Some(screen) = &mut self.screen {
             screen.acts.push(Act {
                 command,
@@ -278,6 +305,7 @@ impl<'a> Run<'a> {
                 text,
                 lines,
                 reached: screen.given,
+                fallback: false,
             });
         }
     }
@@ -300,6 +328,7 @@ impl<'a> Run<'a> {
             for segment in words.flat_map(|word| &word.segments) {
                 if let SegmentKind::Parameter(parameter) = &segment.kind
                     && let Some(value) = self.parameter(parameter)
+                    && !made_up(&value)
                 {
                     known.push((segment.span.start, segment.span.end, value));
                 }
@@ -369,44 +398,73 @@ impl<'a> Run<'a> {
             matches!(redirect.op, Read | Here | HereDash | HereString)
         });
         let anything = Lines::any();
-        screen::says(&words, if reads { Some(&anything) } else { fed })
+        let lines = screen::says(&words, if reads { Some(&anything) } else { fed });
+        let assigned = simple.assignments.iter().map(|it| &it.value);
+        let inside = assigned.chain(&simple.words).map(|word| self.said_in(word));
+        lines.beside(inside.fold(Errors::default(), Errors::and))
     }
 
-    /// A word's value, and what it must look like where that is not known.
-    fn word(&self, word: &Word) -> screen::Word {
-        screen::Word {
-            value: self.literal(word),
-            like: self.like(word),
-        }
-    }
-
-    fn like(&self, word: &Word) -> Option<String> {
-        const SOMETHING: &str = ".*";
-        let mut out = String::new();
+    /// What the commands a word runs say is wrong.
+    fn said_in(&self, word: &Word) -> Errors {
+        let mut out = Errors::default();
         for segment in &word.segments {
-            match &segment.kind {
-                SegmentKind::Literal(text) => out.push_str(&regex::escape(text)),
-                SegmentKind::Tilde(Tilde::Home) => out.push_str(&regex::escape(self.home)),
-                SegmentKind::Parameter(parameter) => match self.parameter(parameter) {
-                    Some(value) => out.push_str(&regex::escape(&value)),
-                    None if is_a_line(parameter) => out.push_str(SOMETHING),
-                    None => return None,
-                },
-                SegmentKind::Substitution(substitution) => {
-                    match self.substituted.get(&node(substitution)) {
-                        Some(Ok(text)) if !text.trim_end().contains('\n') => {
-                            out.push_str(&regex::escape(text.trim_end_matches('\n')));
-                        }
-                        // Unquoted, the shell puts spaces for its line breaks.
-                        _ if !substitution.quoted => out.push_str(SOMETHING),
-                        _ => return None,
-                    }
+            let SegmentKind::Substitution(substitution) = &segment.kind else {
+                continue;
+            };
+            for item in &substitution.items {
+                let Item::List(list) = item else { continue };
+                let rest = list.rest.iter().map(|link| &link.pipeline);
+                for pipeline in std::iter::once(&list.first).chain(rest) {
+                    out = out.and(self.printed_by(pipeline).errors);
                 }
-                _ => out.push_str(SOMETHING),
             }
         }
-        Some(out)
+        out
     }
+
+    /// A word's value, and what it looks like where that is not known.
+    fn word(&self, word: &Word) -> screen::Word {
+        let mut like = String::new();
+        let mut open = false;
+        for segment in &word.segments {
+            let known = match &segment.kind {
+                SegmentKind::Literal(text) => Some(text.clone()),
+                SegmentKind::Tilde(Tilde::Home) => Some(self.home.to_string()),
+                SegmentKind::Parameter(parameter) => {
+                    let value = self.parameter(parameter);
+                    open = value.is_none() && !is_a_line(parameter);
+                    value
+                }
+                SegmentKind::Substitution(substitution) => {
+                    let text = self.substituted.get(&node(substitution));
+                    let text = text.and_then(|text| text.as_ref().ok());
+                    let line = text.map(|text| text.trim_end_matches('\n'));
+                    let line = line.filter(|line| !line.contains('\n'));
+                    // Unquoted, the shell puts spaces for its line breaks.
+                    open = line.is_none() && substitution.quoted;
+                    line.map(str::to_string)
+                }
+                _ => None,
+            };
+            match known.filter(|known| !made_up(known)) {
+                Some(known) => like.push_str(&regex::escape(&known)),
+                None => like.push_str(screen::ANYTHING),
+            }
+            if open {
+                break;
+            }
+        }
+        screen::Word {
+            value: self.literal(word),
+            like,
+            open,
+        }
+    }
+}
+
+/// Whether a text has a path in it that only this run knows, as `mktemp`'s.
+fn made_up(text: &str) -> bool {
+    text.contains('\0')
 }
 
 /// Whether a name whose value is not known gives no more than a line: a status or a

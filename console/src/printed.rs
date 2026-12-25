@@ -9,9 +9,19 @@ use std::path::Path;
 use std::time::{Duration, Instant, SystemTime};
 
 use reader::predict::{Sight, acts};
-use reader::screen::split;
+use reader::screen::{Act, split};
 use serde::Serialize;
 use serde_json::Value;
+
+/// What a call printed.
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export))]
+pub struct Printed {
+    pub parts: Vec<Part>,
+    /// It was left running and still is, so this is what it has printed so far.
+    pub running: bool,
+}
 
 /// Some commands, one after another, and the lines they printed between them: more
 /// than one where nothing tells whose a line is, and none for a call that could not
@@ -19,7 +29,7 @@ use serde_json::Value;
 #[derive(Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[cfg_attr(feature = "ts", ts(export))]
-pub struct Printed {
+pub struct Part {
     pub by: Vec<Prompt>,
     pub lines: Vec<String>,
     /// How many lines came after those.
@@ -43,7 +53,7 @@ pub struct Prompt {
     pub silent: bool,
 }
 
-/// The most lines told of one [`Printed`].
+/// The most lines told of one [`Part`].
 const MOST: usize = 400;
 
 /// How long the reader may take over the script.
@@ -51,14 +61,14 @@ const PATIENCE: Duration = Duration::from_secs(1);
 
 /// What `call` printed. `None` where the transcript has no such call, or no result of
 /// it yet.
-pub fn printed(transcript: &Path, call: &str, home: &str) -> Option<Vec<Printed>> {
+pub fn printed(transcript: &Path, call: &str, home: &str) -> Option<Vec<Part>> {
     let made = Made::read(transcript, call)?;
     let lines: Vec<&str> = made.printed.lines().collect();
     let then = Then {
         made: made.at,
         until: Instant::now() + PATIENCE,
     };
-    let told = |by, lines: &[&str], sure| Printed {
+    let told = |by, lines: &[&str], sure| Part {
         by,
         lines: lines.iter().take(MOST).map(ToString::to_string).collect(),
         more: lines.len().saturating_sub(MOST),
@@ -72,13 +82,16 @@ pub fn printed(transcript: &Path, call: &str, home: &str) -> Option<Vec<Printed>
     };
     let blocks = split(&acts, &lines, made.ok);
     let told = blocks.into_iter().map(|block| {
-        let by = acts[block.acts].iter().map(|act| Prompt {
+        // One to fall back on that printed nothing is not known to have run.
+        let ran = |act: &&Act| !(act.fallback && (act.is_silent() || block.lines.is_empty()));
+        let by = acts[block.acts].iter().filter(ran).map(|act| Prompt {
             command: act.command.clone(),
             host: act.host.clone(),
             silent: act.is_silent(),
         });
-        told(by.collect(), &lines[block.lines], block.sure)
+        told(by.collect(), &lines[block.lines.clone()], block.sure)
     });
+    let told = told.filter(|part| !part.by.is_empty() || !part.lines.is_empty());
     Some(told.collect())
 }
 
@@ -156,14 +169,16 @@ fn row(path: &Path, end: u64, call: &str) -> Option<(u64, Value)> {
 }
 
 fn asked<'a>(row: &'a Value, call: &str) -> Option<&'a Value> {
-    block(row, "id", call)
+    block(row, "assistant", "id", call)
 }
 
 fn result<'a>(row: &'a Value, call: &str) -> Option<&'a Value> {
-    block(row, "tool_use_id", call)
+    block(row, "user", "tool_use_id", call)
 }
 
-fn block<'a>(row: &'a Value, key: &str, call: &str) -> Option<&'a Value> {
+/// Only in a row of the conversation itself: the CLI writes copies of it too.
+fn block<'a>(row: &'a Value, kind: &str, key: &str, call: &str) -> Option<&'a Value> {
+    row.get("type").filter(|it| *it == kind)?;
     let mut blocks = row.get("message")?.get("content")?.as_array()?.iter();
     blocks.find(|block| block.get(key).and_then(Value::as_str) == Some(call))
 }
@@ -194,10 +209,14 @@ fn output(row: &Value, call: &str) -> Option<(String, Option<bool>)> {
     if of("backgroundTaskId").is_some() {
         let (_, file) = told.split_once("Output is being written to: ")?;
         let file = file.split(". You will").next()?;
-        let text = crate::edits::read(Path::new(file)).flatten()?;
-        return Some(match text.trim_end().rsplit_once("[exited with code ") {
-            Some((text, code)) => (trimmed(text), Some(code == "0]")),
-            None => (trimmed(&text), None),
+        let text = trimmed(&crate::edits::read(Path::new(file)).flatten()?);
+        let (before, end) = text.rsplit_once('\n').unwrap_or(("", &text));
+        return Some(match end {
+            "[exited with code 0]" => (trimmed(before), Some(true)),
+            end if end == "[killed]" || end.starts_with("[exited with code ") => {
+                (trimmed(before), Some(false))
+            }
+            _ => (text, None),
         });
     }
     let whole = of("persistedOutputPath").map(|file| crate::edits::read(Path::new(file)));
@@ -209,13 +228,16 @@ fn output(row: &Value, call: &str) -> Option<(String, Option<bool>)> {
         return Some((trimmed(own?), None));
     }
     let text = own.unwrap_or(&told);
-    // The tool's own: how a call failed, and where the shell went after it.
+    // The tool's own: how a call failed, that it printed nothing, and where the shell
+    // went after it.
     let text = match text.strip_prefix("Exit code ") {
         Some(failed) if !ok => failed.split_once('\n').map_or("", |(_, text)| text),
         _ => text,
     };
     let own = |line: &str| {
-        line.starts_with("Shell cwd was reset to ") || line.starts_with("[This command modified ")
+        line == "(Bash completed with no output)"
+            || line.starts_with("Shell cwd was reset to ")
+            || line.starts_with("[This command modified ")
     };
     let mut text = trimmed(text);
     while text.lines().last().is_some_and(own) {

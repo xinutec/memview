@@ -6,20 +6,25 @@
 
 use regex::Regex;
 
-use super::{Errors, Kind, Lines};
+use super::{Errors, Kind, Lines, OF_A_KIND};
 use crate::predict::sed;
 use crate::shell_ops::{basename, innermost};
 
-/// One word of a command: its value, where the text gives it, and otherwise what
-/// it must look like — `None` when it may run over several lines.
+/// One word of a command: its value, where the text gives it, and a pattern of what
+/// it looks like.
 #[derive(Debug, Clone)]
 pub(crate) struct Word {
     pub value: Option<String>,
-    pub like: Option<String>,
+    pub like: String,
+    /// Its last part is not known and may run on over more lines.
+    pub open: bool,
 }
 
 /// What stands for a word that is not known: no flag, file or pattern has it.
 const UNKNOWN: char = '\0';
+
+/// The pattern of what is not known.
+pub(crate) const ANYTHING: &str = ".*";
 
 /// What a command prints of what comes in on its pipe, `fed`, or of nothing.
 pub(crate) fn says(words: &[Word], fed: Option<&Lines>) -> Lines {
@@ -40,12 +45,23 @@ pub(crate) fn says(words: &[Word], fed: Option<&Lines>) -> Lines {
     };
     let own = match basename(program) {
         "git" => Errors::of("fatal|error|warning|hint"),
+        "grep" | "egrep" | "fgrep" => Errors::of("u?grep"),
         program => Errors::of(&regex::escape(program)),
     };
-    match said {
+    let lines = match said {
         Some(lines) => lines.beside(own),
         None => Lines::any().beside(own.or_any()),
+    };
+    let mut around = around.iter().filter_map(|word| word.value.as_deref());
+    match around.any(is_nix) {
+        true => lines.beside(Errors::nix()),
+        false => lines,
     }
+}
+
+/// Whether a word names a program that opens a shell of Nix's.
+pub(crate) fn is_nix(word: &str) -> bool {
+    matches!(basename(word), "nix" | "nix-shell")
 }
 
 /// A program's arguments, as `getopt` reads them.
@@ -145,7 +161,7 @@ fn known(program: &str, argv: &[String], words: &[Word], fed: Option<&Lines>) ->
         "perl" if Given::read(args, "").has("i") => Lines::almost_none(),
         "cargo" if args == ["fmt"] => Lines::almost_none(),
         "date" | "pwd" | "whoami" | "hostname" | "uname" | "uptime" | "nproc" | "mktemp" => {
-            Lines::one(".*")
+            Lines::one(r".*\S.*")
         }
         "head" | "tail" => {
             let given = Given::read(args, "nc");
@@ -197,17 +213,26 @@ fn echoed(args: &[String], words: &[Word]) -> Lines {
     let is_flag = |arg: &&String| matches!(arg.as_str(), "-n" | "-e" | "-E" | "-ne" | "-en");
     let flags = args.iter().take_while(is_flag).count();
     let given = args[..flags].concat();
-    let like = words[flags..].iter().map(|word| word.like.as_deref());
-    let like = like
-        .collect::<Option<Vec<&str>>>()
-        .map(|like| like.join(" "));
-    match like {
+    let words = &words[flags..];
+    let open = words.iter().position(|word| word.open);
+    let first = &words[..open.map_or(words.len(), |at| at + 1)];
+    let like: Vec<&str> = first.iter().map(|word| word.like.as_str()).collect();
+    let like = like.join(" ");
+    // The space before a value goes where that is empty.
+    let like = match like.strip_suffix(&format!(" {ANYTHING}")) {
+        Some(label) => format!("{label}{ANYTHING}"),
+        None => like,
+    };
+    match open {
         // A blank line after one that was left open only ends it.
-        Some(like) if like.is_empty() && !given.contains('n') => {
+        _ if like.is_empty() && !given.contains('n') => {
             Lines::of(Kind::begins(r"^\s*$")).at_most(1)
         }
-        Some(like) if !given.contains(['n', 'e']) && !like.contains('\n') => Lines::one(&like),
-        _ => Lines::any(),
+        _ if given.contains(['n', 'e']) || like.contains('\n') => Lines::any(),
+        None => Lines::one(&like),
+        // What has a label is seldom longer than its line.
+        Some(_) if like != ANYTHING => Lines::one(&like).beside(Errors::default().or_any()),
+        Some(_) => Lines::any(),
     }
 }
 
@@ -224,6 +249,7 @@ fn cut(given: &Given, through: impl Fn(&[&str]) -> Lines) -> Lines {
         Some(Kind {
             head: Some(kind.head.clone().filter(|head| wide && !ends_there(head))?),
             rest: None,
+            cost: kind.cost,
         })
     };
     Lines {
@@ -255,17 +281,23 @@ fn selected(program: &str, given: &Given, through: impl Fn(&[&str]) -> Lines) ->
     if given.has("c") {
         return match one {
             true => Lines::one(r"\d+"),
-            false => Lines::of(Kind::begins(r"^.+:\d+$")),
+            false => {
+                let kind = Kind::begins(r"^.+:\d+$");
+                Lines::of(kind).or(Lines::of(Kind::begins(r"^\d+$").seldom()))
+            }
         };
     }
     let around = given.has("ABC0123456789");
     // Its path is in front where there are several, unless it is told not to.
     let bare = one || given.has("h");
+    let numbered = match around {
+        false => r"^(?<n>\d+):",
+        true => r"^(?:(?<n>\d+)[:-]|--$)",
+    };
     let head = match (given.has("n"), around) {
         (false, _) => None,
-        (true, false) if bare => Some(r"^(?<n>\d+):"),
+        (true, _) if bare => Some(numbered),
         (true, false) => Some(r"^(?<path>.+?):(?<n>\d+):"),
-        (true, true) if bare => Some(r"^(?:(?<n>\d+)[:-]|--$)"),
         (true, true) => Some(r"^(?:.+?[:-]\d+[:-]|--$)"),
     };
     // Without a number the path is not told from the line.
@@ -290,13 +322,24 @@ fn selected(program: &str, given: &Given, through: impl Fn(&[&str]) -> Lines) ->
             ..fed.clone()
         },
         (None, None) => Lines::any(),
-        (head, rest) => Lines::of(Kind {
-            head: head.map(super::regex),
-            rest,
-        }),
+        (head, rest) => {
+            let kind = |head: Option<&str>| Kind {
+                head: head.map(super::regex),
+                rest: rest.clone(),
+                cost: OF_A_KIND,
+            };
+            let lines = Lines::of(kind(head));
+            match head {
+                // Of several only one may be there.
+                Some(_) if !bare => lines.or(Lines::of(kind(Some(numbered)).seldom())),
+                _ => lines,
+            }
+        }
     };
+    // One given twice begins again.
+    let once = files.len() < 2 || files.iter().all(|file| Given::reads_one(&[file]));
     let lines = Lines {
-        counting: head.is_some() && (one || !bare),
+        counting: head.is_some() && (one || !bare) && once,
         most: fed.most.filter(|_| !around && !given.has("o")),
         ..lines
     };
@@ -314,12 +357,34 @@ fn git(given: &Given) -> Lines {
             Lines::of(Kind::begins(r"^(?:##|[MADRCUT?!][ MADRCUT?!]| [MADRCUT]) "))
         }
         Some("add") if !given.has("vip") && given.long.is_empty() => Lines::almost_none(),
-        Some("log") if long(&["--oneline"]) => {
+        // Not `commit`: its hooks speak.
+        Some("push" | "fetch" | "pull" | "checkout" | "switch")
+            if given.has("q") || long(&["--quiet"]) =>
+        {
+            Lines::almost_none()
+        }
+        Some("diff") if long(&["--stat"]) && !given.has("p") => Lines::of(Kind::begins(
+            r"^ (?:.*\| +(?:\d+|Bin)\b|\d+ files? changed)",
+        )),
+        Some("log") => {
+            let format = |flag: &&str| {
+                let format = flag.strip_prefix("--format=");
+                let format = format.or_else(|| flag.strip_prefix("--pretty="))?;
+                Some(commit_line(format))
+            };
+            let head = match given.long.iter().find_map(format) {
+                None if long(&["--oneline"]) => Some(r"^[0-9a-f]{7,40} ".to_string()),
+                None => None,
+                Some(head) => head,
+            };
             let kept = |flag: &&str| {
                 let flag = flag.split('=').next().unwrap_or(flag);
                 matches!(
                     flag,
                     "--oneline"
+                        | "--format"
+                        | "--pretty"
+                        | "--date"
                         | "--no-merges"
                         | "--reverse"
                         | "--all"
@@ -333,15 +398,43 @@ fn git(given: &Given) -> Lines {
                 )
             };
             let plain = given.long.iter().all(kept) && !given.has("pLGc");
-            let lines = Lines::of(Kind::begins(r"^[0-9a-f]{7,40} "));
+            let lines = match head.as_deref().filter(|_| plain) {
+                None => return Lines::any(),
+                Some("^") => Lines::any(),
+                Some(head) => Lines::of(Kind::begins(head)),
+            };
             match given.count() {
-                _ if !plain => Lines::any(),
                 Some(count) => lines.at_most(count),
                 None => lines,
             }
         }
         _ => Lines::any(),
     }
+}
+
+/// How a commit begins in a `--format` that gives each a line. `None` for one that may
+/// give it more.
+fn commit_line(format: &str) -> Option<String> {
+    let format = ["format:", "tformat:"]
+        .iter()
+        .find_map(|name| format.strip_prefix(name))
+        .unwrap_or(format);
+    let more = ["%b", "%B", "%n", "%N"];
+    if !format.contains('%')
+        || format.contains(UNKNOWN)
+        || more.iter().any(|it| format.contains(it))
+    {
+        return None;
+    }
+    let id = format
+        .strip_prefix("%h")
+        .or_else(|| format.strip_prefix("%H"));
+    let (head, rest) = match id {
+        Some(rest) => ("[0-9a-f]{7,40}", rest),
+        None => ("", format),
+    };
+    let literal = rest.split('%').next().unwrap_or_default();
+    Some(format!("^{head}{}", regex::escape(literal)))
 }
 
 /// Whether nothing a Python program names prints. What it imports may, and so may

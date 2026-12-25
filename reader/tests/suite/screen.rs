@@ -102,18 +102,29 @@ fn a_program_is_known_by_the_lines_it_prints() {
         ("wc -l < f", "      12", Some("12 f")),
         ("wc -l f g", "  1 f\n  2 g\n  3 total", Some("f")),
         ("grep -c x f", "3", Some("f:3")),
-        ("grep -c x f g", "f:3\ng:0", Some("3")),
+        ("grep -c x f g", "f:3\ng:0", Some("x")),
         ("grep -n x f", "1:x\n5:ax", Some("5:x\n1:x")),
         ("grep -n x f", "1:x", Some("1:y")),
         ("grep -in x f", "1:X", Some("1:y")),
-        ("grep -rn x d", "d/a:7:x\nd/b:1:x", Some("7:x")),
+        ("grep -rn x d", "d/a:7:x\nd/b:1:x", Some("7:y")),
         ("grep -rhn x d", "7:x\n1:x", Some("d/a:7:x")),
+        // One file is there of several that were asked for.
+        ("grep -n x *.c", "7:x", Some("7:y")),
+        // And one may be there twice.
+        ("grep -n x a.c *.c", "a.c:7:x\na.c:7:x", None),
+        ("grep -c x *.c", "7", Some("x")),
+        (
+            "grep -n x a b",
+            "ugrep: warning: b: No such file or directory\n7:x",
+            None,
+        ),
+        ("ssh h 'ls *.c'", "zsh:1: no matches found: *.c", None),
         ("grep -vn x f", "1:y", Some("y")),
         ("grep -m1 x f", "x", Some("x\nx")),
         ("grep -F 'a.b' f", "xa.b", Some("xaxb")),
         ("grep -n x f | cut -c1-80", "1:x", Some("x")),
         ("grep -n x f | cut -c1-5", "1:x", None),
-        ("grep -rn x d | grep -v z | head", "d/a:7:x", Some("7:x")),
+        ("grep -rn x d | grep -v z | head", "d/a:7:x", Some("x")),
         ("git status -s", " M a\n?? b", Some("    a")),
         (
             "git log --oneline -2",
@@ -121,6 +132,27 @@ fn a_program_is_known_by_the_lines_it_prints() {
             Some("commit abcdef1"),
         ),
         ("git log --oneline --stat -2", "abcdef1 a\n f | 2 +", None),
+        ("git log -1 --format='%h %s'", "abcdef1 a", Some("a")),
+        (
+            "git log -1 --format='%h %s'",
+            "abcdef1 a",
+            Some("abcdef1 a\nabcdef2 b"),
+        ),
+        (
+            "git log -2 --pretty=format:%h",
+            "abcdef1\nabcdef2",
+            Some("abc"),
+        ),
+        ("git log -1 --format='to %h'", "to abcdef1", Some("abcdef1")),
+        ("git log -1 --pretty=tformat:%h", "abcdef1", Some("abc")),
+        ("git log -1 --format='%h%n%b'", "abcdef1\na\nb", None),
+        ("git log -1 --format=%s", "a", Some("a\nb")),
+        ("git log -1 --format=\"$F\"", "a", None),
+        (
+            "git diff --stat",
+            " a.rs | 2 +-\n 1 file changed, 1 insertion(+)",
+            Some("a"),
+        ),
         ("ls -l", "total 8\n-rw-r--r--  1 me  a", Some("a")),
         ("date", "Thu Dec 24", Some("a\nb")),
         ("mkdir d", "mkdir: d: File exists", Some("a")),
@@ -150,6 +182,11 @@ fn a_place_that_is_only_likely_says_so() {
         drawn("cat a | head -2; cat b | tail -5", "one\ntwo\nthree\nfour"),
         "$ cat a | head -2\n≈ one\n≈ two\n$ cat b | tail -5\n≈ three\n≈ four"
     );
+    // Told to be quiet, `git` says something only when it must.
+    assert_eq!(
+        drawn("tail -1 a; git push -q 2>&1 | tail -1; ls", "one\ntwo"),
+        "$ tail -1 a\n≈ one\n$ git push -q 2>&1 | tail -1\n$ ls\n≈ two"
+    );
 }
 
 /// A function the script defines prints whatever it says, under a program's name too.
@@ -158,6 +195,145 @@ fn a_function_is_not_the_program_it_is_named_after() {
     assert_eq!(
         drawn("wc() { cat a; }; wc; echo done", "one\ntwo\ndone"),
         "$ wc\none\ntwo\n$ echo done\ndone"
+    );
+}
+
+/// The words in front of something that is not known are enough to know a line by.
+/// Its value may run on over more lines, so it is only likely.
+#[test]
+fn a_label_is_gone_by_whatever_comes_after_it() {
+    for (label, printed) in [
+        ("echo \"at $(git rev-parse HEAD)\"", "at f4b86"),
+        ("echo \"at $x\"", "at "),
+        ("echo at \"$x\" and on", "at 1 and on"),
+    ] {
+        assert_eq!(
+            drawn(
+                &format!("cat a; {label}; cat b"),
+                &format!("one\n{printed}\ntwo\nthree")
+            ),
+            format!("$ cat a\n≈ one\n$ {label}\n≈ {printed}\n$ cat b\n≈ two\n≈ three")
+        );
+    }
+    // The value alone may be anything.
+    assert_eq!(
+        drawn("echo \"$x\"; cat b", "one\ntwo"),
+        "$ echo \"$x\"\n$ cat b\none\ntwo"
+    );
+}
+
+/// Whatever became of the call, a line that begins as an `echo` does is its own.
+#[test]
+fn a_command_that_failed_does_not_take_the_label_before_it() {
+    let script = "p=$(cat a.pid); echo \"pid=$p\"; ps -p \"$p\" | tail -1";
+    let printed = "pid=\nps: Invalid (zero-length) process id";
+    assert_eq!(
+        drawn_with(&Files::new(), script, printed, Some(false)).expect("told"),
+        "$ p=$(cat a.pid)\n$ echo \"pid=$p\"\n≈ pid=\n$ ps -p \"$p\" | tail -1\n≈ ps: Invalid (zero-length) process id"
+    );
+}
+
+/// `echo` alone ends a line that was left open, and is a blank line only after one
+/// that was not.
+#[test]
+fn an_echo_of_nothing_may_only_end_a_line() {
+    assert_eq!(
+        drawn(
+            "for x in a b; do printf '%s ' $x; f $x; echo; done; date",
+            "a 1\nb 2\nFriday"
+        ),
+        "$ printf '%s ' a\n$ f a\n$ echo\n$ printf '%s ' b\n$ f b\na 1\nb 2\n$ echo\n$ date\nFriday"
+    );
+    assert_eq!(
+        drawn("cat a; echo; head -2 b", "one\n\ntwo\nthree"),
+        "$ cat a\n≈ one\n$ echo\n≈ \n$ head -2 b\n≈ two\n≈ three"
+    );
+}
+
+/// The tool cuts what is blank off the end, and with it the space a label left for a
+/// value that is empty.
+#[test]
+fn a_label_without_its_value_is_still_the_label() {
+    let script = "ls; echo \"on: $(pgrep x)\"; echo \"off: $(pgrep y)\"";
+    assert_eq!(
+        drawn(script, "a\non: \noff:"),
+        "$ ls\n≈ a\n$ echo \"on: $(pgrep x)\"\n≈ on: \n$ echo \"off: $(pgrep y)\"\noff:"
+    );
+}
+
+/// `a && b || c` succeeds without `b`.
+#[test]
+fn a_command_with_another_to_fall_back_on_may_not_have_run() {
+    assert_eq!(
+        drawn("ls; pgrep x > /dev/null && echo on || echo off", "a\noff"),
+        "$ ls\n≈ a\n$ pgrep x > /dev/null\n$ echo on\n$ echo off\n≈ off"
+    );
+}
+
+/// What `time` says comes after what it timed, a whole pipeline too.
+#[test]
+fn a_pipeline_that_is_timed_is_followed_by_its_times() {
+    let times = "\nreal\t0m1.0s\nuser\t0m0.5s\nsys\t0m0.1s";
+    for (timed, mark) in [("time make", "≈ "), ("time make | tail -1", "")] {
+        let marked = times.replace('\n', &format!("\n{mark}"));
+        assert_eq!(
+            drawn(&format!("{timed}; date"), &format!("done\n{times}\nFriday")),
+            format!("$ {timed}\n{mark}done\n$ time\n{mark}{marked}\n$ date\nFriday")
+        );
+    }
+}
+
+/// `nix develop` has its own to say before the commands it opens a shell for.
+#[test]
+fn what_nix_says_is_not_of_the_command_it_runs() {
+    let own = "warning: Git tree '/repo' is dirty\n\
+        building '/nix/store/a-nix-shell-env.drv'...";
+    let mark = |text: &str| text.replace('\n', "\n≈ ");
+    for opened in ["nix develop -c bash", "nix-shell -p jq --run"] {
+        let script = match opened.ends_with("bash") {
+            true => format!("{opened} -c 'make; date'"),
+            false => format!("{opened} 'make; date'"),
+        };
+        let nix = opened.replace(" -c bash", "").replace(" --run", "");
+        assert_eq!(
+            drawn(&script, &format!("{own}\none\nFriday")),
+            format!("$ {nix}\n≈ {}\n$ make\n≈ one\n$ date\nFriday", mark(own))
+        );
+    }
+    assert_eq!(
+        drawn("nix develop -c bash -c 'if then'; echo a", "x\na"),
+        "$ nix develop -c bash -c 'if then'\nx\n$ echo a\na"
+    );
+    assert_eq!(
+        drawn(
+            "echo a; nix develop -c wc -l < f",
+            &format!("a\n{own}\n      12")
+        ),
+        format!("$ echo a\na\n$ nix develop -c wc -l < f\n{own}\n      12")
+    );
+}
+
+/// What goes wrong inside `$( )` is said on the terminal, before what it is for.
+#[test]
+fn a_complaint_from_inside_a_word_is_of_the_command_it_is_a_word_of() {
+    assert_eq!(
+        drawn(
+            "date; echo n=$(cat f); n=$(sort g); ls",
+            "Friday\ncat: f: No such file\nn=\nsort: g: No such file\na"
+        ),
+        "$ date\nFriday\n$ echo n=$(cat f)\ncat: f: No such file\nn=\n$ n=$(sort g)\n≈ sort: g: No such file\n$ ls\n≈ a"
+    );
+}
+
+/// The name `mktemp` picks is not known, and none is made up for it.
+#[test]
+fn a_temporary_directory_is_named_as_written() {
+    let known = files(&[("/repo/a", "one\n"), ("/repo/b", "two\n")]);
+    let script = "T=$(mktemp -d); echo \"in $T\"; cat a; cat b; ls $T/*.c; rm -rf $T";
+    let printed = "in /tmp/tmp.x1\none\ntwo\na.c";
+    assert_eq!(
+        drawn_with(&known, script, printed, Some(true)).expect("told"),
+        "$ T=$(mktemp -d)\n$ echo \"in $T\"\nin /tmp/tmp.x1\n$ cat a\none\n$ cat b\ntwo\n$ ls $T/*.c\na.c\n$ rm -rf $T"
     );
 }
 

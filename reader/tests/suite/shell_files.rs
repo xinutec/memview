@@ -434,13 +434,24 @@ fn a_wrapper_is_not_the_command() {
         uses("sudo rm -f /etc/hosts.bak"),
         [("/etc/hosts.bak".to_string(), true)]
     );
-    assert_eq!(
-        uses("REV=abc nohup bash scripts/verify.sh"),
-        [(
-            "/home/example/Code/health/scripts/verify.sh".to_string(),
-            false
-        )]
-    );
+    for wrapped in [
+        "REV=abc nohup bash scripts/verify.sh",
+        "nice -n 10 timeout 60 bash scripts/verify.sh",
+        "ionice -c 2 -n 7 nice bash scripts/verify.sh",
+        "timeout -s KILL 60 bash scripts/verify.sh",
+        "/usr/bin/time -f '%e s' bash scripts/verify.sh",
+        "uv run --quiet --python 3.12 --with numpy bash scripts/verify.sh",
+        "uv run -- bash scripts/verify.sh",
+    ] {
+        assert_eq!(
+            uses(wrapped),
+            [(
+                "/home/example/Code/health/scripts/verify.sh".to_string(),
+                false
+            )],
+            "{wrapped}"
+        );
+    }
 }
 
 #[test]

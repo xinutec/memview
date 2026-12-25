@@ -75,7 +75,7 @@ export class ParseSheet {
    */
   protected readonly trouble = signal<string | undefined>(undefined);
   /** What it printed. */
-  protected readonly printed = signal<readonly Printed[]>([]);
+  protected readonly printed = signal<Printed>({ parts: [], running: false });
   /** Why that could not be read. */
   protected readonly unprinted = signal<string | undefined>(undefined);
 
@@ -202,7 +202,7 @@ export class ParseSheet {
 
 /** The condition a prediction holds on, as a sentence. */
 function assumption(assumed: Assumed): string {
-  const named = (programs: readonly string[]) => programs.join(', ');
+  const named = (programs: readonly string[]) => new Intl.ListFormat('en').format(programs);
   const before = assumed.before.length
     ? `${named(assumed.before)}, run before, did not change what it was made from`
     : undefined;

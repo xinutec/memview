@@ -549,12 +549,22 @@ fn has_flag(argv: &[String], flags: &[&str]) -> bool {
     })
 }
 
-/// The words after the first of `flags` to appear — the command a devshell
-/// wrapper was asked to run.
+/// The words after the first of `flags` to appear, and after the options that follow
+/// it — the command a devshell wrapper was asked to run.
 fn after_flag<'a>(argv: &'a [String], flags: &[&str]) -> Option<&'a [String]> {
-    argv.iter()
-        .position(|word| flags.contains(&word.as_str()))
-        .map(|at| &argv[at + 1..])
+    // Those of `uv run` that take a value.
+    const VALUED: &[&str] = &["--with", "--python"];
+    let at = argv
+        .iter()
+        .position(|word| flags.contains(&word.as_str()))?;
+    let mut rest = &argv[at + 1..];
+    while let [option, more @ ..] = rest
+        && option.starts_with('-')
+    {
+        let value = usize::from(VALUED.contains(&option.as_str()));
+        rest = more.get(value..).unwrap_or_default();
+    }
+    Some(rest)
 }
 
 /// A carrier's own subcommand, when it carries nothing: a package manager or
@@ -698,8 +708,11 @@ fn wrapper(name: &str) -> Option<&'static [&'static str]> {
     Some(match name {
         "sudo" => &["-u", "-g"],
         "env" => &["-C", "-u"],
-        "timeout" | "nice" | "ionice" => &[],
-        "nohup" | "setsid" | "time" | "command" | "exec" | "stdbuf" | "builtin" => &[],
+        "timeout" => &["-k", "-s"],
+        "nice" => &["-n"],
+        "ionice" => &["-c", "-n"],
+        "time" => &["-f", "-o"],
+        "nohup" | "setsid" | "command" | "exec" | "stdbuf" | "builtin" => &[],
         "xargs" => &["-I", "-n", "-P", "-d", "-a"],
         // These run the real tool, which is the one worth classifying:
         // `npx biome check --write x.ts` is a `biome`, and thousands of calls went unread
@@ -985,11 +998,9 @@ pub fn python_program(argv: &[String]) -> Option<PythonFrom> {
             Some(PythonFrom::Stdin)
         }
         Verb::Carries(flags) => {
-            let at = inner
-                .iter()
-                .position(|word| flags.contains(&word.as_str()))?
-                + 1;
-            python_program(&inner[at..]).map(|from| from.shifted(at + offset))
+            let carried = after_flag(inner, flags)?;
+            let before = argv.len() - carried.len();
+            python_program(carried).map(|from| from.shifted(before))
         }
         _ => None,
     }

@@ -7,6 +7,8 @@ import type { Printed } from './models';
 /** How many rows of a phone one command's lines get, and what fits on a row. */
 const ROWS = 12;
 const ACROSS = 46;
+/** How many commands stand over lines they share before the rest are folded away. */
+const PROMPTS = 6;
 
 /**
  * As much of the lines as fits, and how many are left out: none where the rest is only
@@ -34,21 +36,24 @@ function first(lines: readonly string[]): { text: string; left: number } | undef
   imports: [Coloured, MatButtonModule],
 })
 export class PrintedView {
-  readonly printed = input.required<readonly Printed[]>();
+  readonly printed = input.required<Printed>();
 
   /** The parts drawn whole, by their place. */
   private readonly whole = signal<ReadonlySet<number>>(new Set());
 
   protected readonly parts = computed(() =>
-    this.printed().map((part, at) => {
+    this.printed().parts.map((part, at) => {
       const { by, lines, more, sure } = part;
       const only = by.length === 1 ? by[0]?.command : undefined;
-      const folded = this.whole().has(at) ? undefined : first(lines);
+      const whole = this.whole().has(at);
+      const folded = whole ? undefined : first(lines);
+      const others = whole || by.length < PROMPTS + 3 ? 0 : by.length - PROMPTS;
       return {
-        by,
+        by: others ? by.slice(0, PROMPTS) : by,
+        others,
         more,
-        // An `echo` is there for its words: a heading over what comes next.
-        heading: lines.length === 1 && /^(echo|printf) /.test(only ?? ''),
+        // An `echo` is there for its words: a heading over what comes next, or a gap.
+        heading: only === 'echo' || (lines.length === 1 && /^(echo|printf) /.test(only ?? '')),
         text: folded?.text ?? lines.join('\n'),
         rest: folded && (folded.left ? `${folded.left + more} more lines` : 'The whole line'),
         likely: !sure && lines.length > 0,

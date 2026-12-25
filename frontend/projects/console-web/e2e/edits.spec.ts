@@ -19,6 +19,7 @@ import {
   test,
   type Call,
   type Overview,
+  type Part,
   type Printed,
   type Run,
   type Stretched,
@@ -61,7 +62,7 @@ test('what a command printed stands under it @ phone width', async ({ page }, te
   // their side: this is where they would push it sideways.
   const path =
     '/home/example/Code/health/lean/.lake/build/lib/Verified/Geo/WalkAnnotate.olean.private';
-  const printed: Printed[] = [
+  const parts: Part[] = [
     { by: [{ command: 'cd ~/Code/health', silent: true }], lines: [], more: 0, sure: true },
     {
       by: [{ command: 'echo "== the gate"', silent: false }],
@@ -90,7 +91,7 @@ test('what a command printed stands under it @ phone width', async ({ page }, te
   const asked: string[] = [];
   await page.route('**/api/sessions/*/printed/*', (r) => {
     asked.push(new URL(r.request().url()).pathname);
-    return r.fulfill({ json: printed });
+    return r.fulfill({ json: { parts, running: true } satisfies Printed });
   });
   await page.goto(`/s/${RUNNING.id}`);
   await openParse(page);
@@ -99,6 +100,7 @@ test('what a command printed stands under it @ phone width', async ({ page }, te
   await expect(sheet.locator('app-printed .heading')).toHaveText('== the gate');
   await expect(sheet.locator('app-printed .host')).toHaveText('isis');
   await expect(sheet.locator('app-printed .likely .command')).toHaveCount(2);
+  await expect(sheet.locator('app-printed .note').first()).toContainText('Still running');
   expect(asked).toHaveLength(1);
   expect(asked[0]).toMatch(new RegExp(`/api/sessions/${RUNNING.id}/printed/toolu_`));
   await expectCleanLayout(page, testInfo, { root: SHEET });
