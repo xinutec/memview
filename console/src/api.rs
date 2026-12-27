@@ -1256,8 +1256,8 @@ enum Hook {
     Other,
 }
 
-/// POST /api/hook — before a `Bash` call, predict its changes; after, report any
-/// divergence. The hook waits on this.
+/// POST /api/hook — before a `Bash` call, predict its changes; after, tell what they
+/// were where that is something else. The hook waits on this.
 async fn hook(State(roster): State<Arc<Roster>>, Json(hooked): Json<Hooked>) -> StatusCode {
     let crate::call::Call::Bash { command, .. } =
         crate::call::Call::read(&hooked.tool_name, &hooked.tool_input)
@@ -1269,26 +1269,23 @@ async fn hook(State(roster): State<Arc<Roster>>, Json(hooked): Json<Hooked>) -> 
     match hooked.hook_event_name {
         Hook::PreToolUse => {
             let (session, cwd) = (hooked.session_id.clone(), hooked.cwd.clone());
-            let predicted =
-                tokio::task::spawn_blocking(move || edits.before(&session, &call, &command, &cwd))
-                    .await
-                    .ok()
-                    .flatten();
-            if let (Some(edited), Some(held)) = (predicted, roster.get(&hooked.session_id)) {
-                held.edited(edited);
+            let before = move || edits.before(&session, &call, &command, &cwd)?.told();
+            let told = tokio::task::spawn_blocking(before).await.ok().flatten();
+            if let (Some(told), Some(held)) = (told, roster.get(&hooked.session_id)) {
+                held.predicted(told);
             }
         }
         Hook::PostToolUse => {
             let response = hooked.tool_response;
-            let checked = tokio::task::spawn_blocking(move || edits.finished(&call, &response))
-                .await
-                .ok()
-                .flatten();
-            if let Some((session, diverged)) = checked
-                && !diverged.paths.is_empty()
+            let finished = move || {
+                let came = edits.finished(&call, &response)?;
+                Some((came.session, came.edited?.told()?))
+            };
+            let checked = tokio::task::spawn_blocking(finished).await.ok().flatten();
+            if let Some((session, told)) = checked
                 && let Some(held) = roster.get(&session)
             {
-                held.diverged(diverged);
+                held.predicted(told);
             }
         }
         Hook::Other => {}

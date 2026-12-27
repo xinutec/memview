@@ -556,20 +556,10 @@ impl Session {
         }
     }
 
-    /// What a call will change in the files it writes. See [`crate::edits`].
-    pub fn edited(&self, edited: crate::edits::Edited) {
-        self.push(Event::Edited {
-            call: edited.call,
-            hunks: edited.hunks,
-        });
-    }
-
-    /// A call whose files did not end up as predicted. See [`crate::edits`].
-    pub fn diverged(&self, diverged: crate::edits::Diverged) {
-        self.push(Event::Diverged {
-            call: diverged.call,
-            paths: diverged.paths,
-        });
+    /// What a call will change in the files it writes, or that they did not end up so,
+    /// as [`crate::edits`] tells it.
+    pub fn predicted(&self, told: Event) {
+        self.push(told);
     }
 
     /// A command waiting for a root password. See [`crate::sudo`].

@@ -26,7 +26,7 @@
   @if (edit.outcome; as outcome) {
     <p class="assumed">{{ outcome }}</p>
   }
-  <app-diff [change]="edit.change" />
+  <app-diff [change]="edit.change" [brief]="true" />
 }
 
 <!-- What happened, above how it was asked for. -->

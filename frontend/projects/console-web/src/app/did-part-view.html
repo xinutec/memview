@@ -7,7 +7,7 @@
     <p class="about">{{ part.about }}</p>
   }
   @for (change of part.changes; track $index) {
-    <app-diff [change]="change" />
+    <app-diff [change]="change" [brief]="true" />
   }
   <ol class="calls">
     @for (one of calls(); track one.call.call) {

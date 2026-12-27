@@ -2,13 +2,14 @@
 
 use std::path::{Path, PathBuf};
 
-use console::edits::{Edits, Hunk, beside, hunks};
+use console::edits::{Came, Edits, Hunk, beside, hunks, throwaway};
 use console::protocol::{Ended, Event, Timed};
 
 fn scratch(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("console-edits-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).expect("scratch dir");
+    // A checkout: what is done to a file elsewhere in a temporary folder is not told.
+    std::fs::create_dir_all(dir.join(".git")).expect("scratch dir");
     // By its real path: the temporary directory is behind a symlink on macOS,
     // and a prediction names a file by where it really is.
     dir.canonicalize().expect("scratch dir is there")
@@ -133,9 +134,9 @@ fn a_page_of_the_past_has_each_prediction_behind_its_call() {
             .expect("predicted");
     }
     std::fs::write(dir.join("c2.txt"), "not b\n").expect("write");
-    edits
-        .finished("c2", &serde_json::json!({}))
-        .expect("checked");
+    let left_running = serde_json::json!({"backgroundTaskId": "b1"});
+    assert!(edits.finished("c2", &left_running).is_none());
+    edits.ended("c2", Some(&Ended::Completed)).expect("checked");
     assert_eq!(
         told(&store, "s1", &["c0", "c1", "c2"]),
         [
@@ -150,6 +151,36 @@ fn a_page_of_the_past_has_each_prediction_behind_its_call() {
     // Only of the calls on the page, and nothing for a session never predicted.
     assert_eq!(told(&store, "s1", &["c1"]).len(), 2);
     assert_eq!(told(&store, "s3", &["c1"]), ["c1"]);
+}
+
+/// A script that a call writes to make an edit with is how the edit was made.
+#[test]
+fn a_file_only_there_for_the_work_is_not_told() {
+    let dir = std::env::temp_dir().join(format!("console-work-{}", std::process::id()));
+    let dir = dir.join("scratch");
+    let (work, tree) = (dir.join("job"), dir.join("job/tree"));
+    std::fs::create_dir_all(tree.join(".git")).expect("a checkout");
+    std::fs::create_dir_all(tree.join("src")).expect("a folder in it");
+    let is = |path: &Path| throwaway(at(path));
+    assert!(is(&work.join("edit.py")));
+    assert!(!is(&tree.join("src/a.rs")));
+    assert!(is(Path::new("/tmp/edit.py")));
+    // Scratch that is gone may have been a checkout.
+    assert!(!throwaway("/gone/scratch/tree/src/a.rs"));
+    assert!(!throwaway("/etc/hosts"));
+
+    let edits = Edits::new(dir.join("edits"));
+    let write = "echo x > edit.py; echo y > tree/src/a.rs";
+    let edited = edits.before("s", "c1", write, at(&work.canonicalize().expect("there")));
+    let edited = edited.expect("predicted");
+    assert_eq!(edited.hunks.len(), 2, "both are kept");
+    let Some(Event::Edited { hunks, .. }) = edited.told() else {
+        panic!("one is told");
+    };
+    assert_eq!(hunks.len(), 1);
+    assert!(hunks[0].path.ends_with("tree/src/a.rs"));
+    let only = edits.before("s", "c2", "echo x > edit.py", at(&work));
+    assert_eq!(only.expect("predicted").told(), None);
 }
 
 #[test]
@@ -172,7 +203,9 @@ fn a_call_that_did_what_was_predicted_agrees() {
         .expect("predicted");
     // What the command does; nothing here runs it.
     std::fs::write(dir.join("a.txt"), "x\n").expect("write");
-    let (session, diverged) = edits
+    let Came {
+        session, diverged, ..
+    } = edits
         .finished("c1", &serde_json::json!({}))
         .expect("checked");
     assert_eq!(session, "s1");
@@ -188,7 +221,7 @@ fn a_call_that_left_something_else_is_a_finding() {
         .before("s1", "c1", "echo x > a.txt", at(&dir))
         .expect("predicted");
     std::fs::write(dir.join("a.txt"), "not x\n").expect("write");
-    let (_, diverged) = edits
+    let Came { diverged, .. } = edits
         .finished("c1", &serde_json::json!({}))
         .expect("checked");
     assert_eq!(
@@ -240,8 +273,55 @@ fn a_call_whose_interpreter_raised_is_not_judged() {
         "stdout": "",
         "stderr": "Traceback (most recent call last):\n  File \"<stdin>\", line 3, in <module>\nValueError: substring not found\n",
     });
-    assert!(edits.finished("c1", &response).is_none());
+    let came = edits.finished("c1", &response).expect("looked at");
+    assert!(came.diverged.paths.is_empty());
     assert!(!dir.join("store/findings.jsonl").exists());
+    // And what it did not write is not drawn any longer.
+    let seen = came.edited.expect("not as predicted");
+    assert_eq!(seen.hunks, vec![]);
+    assert!(matches!(seen.told(), Some(Event::Edited { hunks, .. }) if hunks.is_empty()));
+}
+
+/// What else a call runs may change what it wrote, or nobody can say what that will be.
+/// Once it has run, its files say.
+#[test]
+fn what_a_call_changed_is_told_once_it_has_run() {
+    let dir = scratch("seen");
+    let store = dir.join("store");
+    let edits = Edits::new(store.clone());
+    let done = serde_json::json!({});
+    for (call, command, told_before) in [
+        ("c1", "sed -i '' s/one/two/ a.txt; ./format.sh", true),
+        ("c2", "make > a.txt", false),
+    ] {
+        std::fs::write(dir.join("a.txt"), "one\n").expect("seed");
+        let before = edits.before("s1", call, command, at(&dir));
+        assert_eq!(before.is_some(), told_before, "{command}");
+        std::fs::write(dir.join("a.txt"), "two, in style\n").expect("the call ran");
+        let came = edits.finished(call, &done).expect("looked at");
+        let seen = came.edited.expect("not as predicted");
+        assert_eq!(seen.hunks.len(), 1, "{command}");
+        let hunk = &seen.hunks[0];
+        assert_eq!(
+            (hunk.before.as_str(), hunk.after.as_str()),
+            ("one\n", "two, in style\n")
+        );
+        assert_eq!(hunk.assumed, None);
+        // A page of the past has that instead of what was predicted, and nothing of the two
+        // having differed.
+        let past = told(&store, "s1", &[call]);
+        assert_eq!(
+            past,
+            [call, &format!("{call} writes {:?}", "two, in style\n")]
+        );
+    }
+
+    edits
+        .before("s1", "c3", "echo x > b.txt", at(&dir))
+        .expect("predicted");
+    std::fs::write(dir.join("b.txt"), "x\n").expect("the call ran");
+    let came = edits.finished("c3", &done).expect("looked at");
+    assert!(came.edited.is_none(), "it is as predicted");
 }
 
 #[test]
@@ -292,7 +372,10 @@ fn a_command_the_reader_cannot_follow_predicts_nothing() {
     let dir = scratch("unfollowed");
     let edits = Edits::new(dir.join("store"));
     assert!(edits.before("s1", "c1", "make > a.txt", at(&dir)).is_none());
-    assert!(edits.finished("c1", &serde_json::json!({})).is_none());
+    let came = edits
+        .finished("c1", &serde_json::json!({}))
+        .expect("looked at");
+    assert!(came.edited.is_none(), "it wrote nothing");
 }
 
 /// A call sent to the background has only started when its hook says it is done:
@@ -324,7 +407,7 @@ fn a_backgrounded_call_is_checked_when_its_task_ends() {
     edits
         .before("s1", "c2", command, at(&dir))
         .expect("predicted");
-    let (_, diverged) = edits
+    let Came { diverged, .. } = edits
         .finished("c2", &serde_json::json!({ "stdout": "" }))
         .expect("checked at once");
     assert_eq!(diverged.paths.len(), 1);
@@ -448,7 +531,7 @@ fn a_removed_file_is_checked_for_being_gone() {
         .before("s1", "c1", "rm a.txt", at(&dir))
         .expect("predicted");
     std::fs::remove_file(dir.join("a.txt")).expect("the call ran");
-    let (_, diverged) = edits
+    let Came { diverged, .. } = edits
         .finished("c1", &serde_json::json!({}))
         .expect("checked");
     assert!(diverged.paths.is_empty(), "{diverged:?}");
@@ -457,7 +540,7 @@ fn a_removed_file_is_checked_for_being_gone() {
     edits
         .before("s1", "c2", "rm a.txt", at(&dir))
         .expect("predicted");
-    let (_, diverged) = edits
+    let Came { diverged, .. } = edits
         .finished("c2", &serde_json::json!({}))
         .expect("checked");
     assert_eq!(diverged.paths.len(), 1, "a file still there is not removed");
@@ -510,7 +593,7 @@ fn a_call_that_raised_leaves_its_files_unchecked() {
         .before("s1", "c1", "echo x > a.txt", at(&dir))
         .expect("predicted");
     let response = serde_json::json!({"stderr": "Traceback (most recent call last):\n"});
-    assert!(edits.finished("c1", &response).is_none());
+    edits.finished("c1", &response).expect("looked at");
     let rows = outcomes(&dir);
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0]["outcome"], "unchecked");
@@ -551,7 +634,7 @@ fn a_conditional_prediction_that_diverged_is_kept_apart_from_findings() {
         .before("s1", "c1", "echo x > a.txt; ./build.sh", at(&dir))
         .expect("predicted");
     std::fs::write(dir.join("a.txt"), "built\n").expect("write");
-    let (_, diverged) = edits
+    let Came { diverged, .. } = edits
         .finished("c1", &serde_json::json!({}))
         .expect("checked");
     assert_eq!(diverged.paths.len(), 1, "the drawn change did not happen");
@@ -617,7 +700,7 @@ fn a_file_one_of_several_texts_is_drawn_per_text_and_agrees_on_any() {
     assert!(drawn.iter().all(|(_, of, _)| *of == 2));
 
     std::fs::write(dir.join("o"), "b\n").expect("write");
-    let (_, diverged) = edits
+    let Came { diverged, .. } = edits
         .finished("c1", &serde_json::json!({}))
         .expect("checked");
     assert!(diverged.paths.is_empty());
@@ -629,7 +712,7 @@ fn a_file_one_of_several_texts_is_drawn_per_text_and_agrees_on_any() {
         .before("s1", "c2", command, at(&dir))
         .expect("predicted");
     std::fs::write(dir.join("o"), "c\n").expect("write");
-    let (_, diverged) = edits
+    let Came { diverged, .. } = edits
         .finished("c2", &serde_json::json!({}))
         .expect("checked");
     assert_eq!(diverged.paths.len(), 1);
@@ -681,7 +764,7 @@ fn a_file_named_through_a_symlink_is_predicted_under_its_real_path() {
 
     // And checked there: what the command leaves agrees.
     std::fs::write(&real, "one\ntwo\nthree\n").expect("write");
-    let (_, diverged) = edits
+    let Came { diverged, .. } = edits
         .finished("c1", &serde_json::json!({}))
         .expect("checked");
     assert!(diverged.paths.is_empty(), "{:?}", diverged.paths);

@@ -280,6 +280,24 @@ fn a_prediction_nothing_confirmed_is_not_a_change() {
     );
 }
 
+/// What was seen in the files once a call had run stands for what was predicted.
+#[test]
+fn a_change_seen_after_its_call_is_one_whatever_was_predicted() {
+    let mut s = Session::new("seen");
+    s.says("m1", "Go");
+    s.runs("c1", "./edit.sh");
+    s.predicts("c1", "a.rs", "", "a\n", "diverged");
+    let hunk = json!({"path": s.path("a.rs"), "before": "", "after": "a\nb\n"});
+    let seen = json!({"call": "c1", "hunks": [hunk], "seen": true});
+    s.append(&format!("edits/{SESSION}.jsonl"), &seen);
+    s.returns("c1", true, "", json!({}));
+    let all = s.since(&Dids::default(), 0, None);
+    assert_eq!(
+        drawn(&all[0]),
+        "Go: 1 calls, 0 failed\ndid-seen a.rs +2 -0 [\"c1\"]\n"
+    );
+}
+
 #[test]
 fn a_file_is_its_change_over_every_call() {
     let mut s = Session::new("net");

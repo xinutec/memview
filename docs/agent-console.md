@@ -1953,21 +1953,27 @@ The call waits for this, so it is kept to about a second. A program still being
 followed then is refused with what it writes, and lines of two texts not matched
 up by then are drawn as removed and added.
 
-**After.** The console reads the same files again and compares them with what was
-predicted. Agreement is silent. A divergence is kept as a finding — the command,
-the prediction and what the file actually holds — and shown on the row as what it
-is: the evaluator was wrong about this call. A call sent to the background has
-only started when its hook fires, so its files are read when its task ends, and
-not at all if the task failed or was killed.
+**After.** The console reads the same files again, and what they came to stands instead
+of what was predicted: every file the command names as one it writes, also where what to
+could not be told, as after a formatter or a build it runs too. A divergence is kept as
+a finding: the command, the prediction and what the file actually holds. A call sent to
+the background has only started when its hook fires, so its files are read when its task
+ends, and not at all if the task failed or was killed. That one keeps its prediction,
+and its row says where that was wrong.
+
+**A script written to make an edit is not drawn.** A file in a temporary or a scratch
+folder, and in no checkout there, is how the work was done; `throwaway` in
+`console/src/edits.rs` leaves it out of the sheet, and out of the page of what was done.
+A new file is drawn by its first lines, with the rest behind a tap.
 
 **It fails closed.** A console that cannot be reached is a fault to see, so the
 hook exits 2, which blocks the call and hands the session the reason. It keeps
 trying for a few seconds first, because an upgrade re-executes the console and
 its port is closed for that long.
 
-**Only the reader's understanding is shown.** A call the evaluator refuses gets
-no diff and no marker; the refusal is counted on the reader's report instead, as
-the next shape to teach it.
+**Before a call has run, only the reader's understanding is shown.** One the evaluator
+refuses gets no diff and no marker until then; the refusal is counted on the reader's
+report, as the next shape to teach it.
 
 The hook fires for sessions started in a terminal too, since it is in the
 machine's Claude Code settings. Their transcripts are readable here, so their

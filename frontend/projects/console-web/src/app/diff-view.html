@@ -2,3 +2,6 @@
 <pre
   class="diff"
 ><code>@for (line of lines(); track $index) {<span class="line" [class]="line.kind">{{ mark[line.kind] }} {{ line.text }}</span>}</code></pre>
+@if (left(); as left) {
+  <button matButton class="more" (click)="whole.set(true)">{{ left }} more lines</button>
+}

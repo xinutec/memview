@@ -40,3 +40,7 @@
 .added {
   background: color-mix(in oklch, var(--mat-sys-primary) 16%, transparent);
 }
+
+.more {
+  min-height: 3rem;
+}

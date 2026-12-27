@@ -1,9 +1,9 @@
 //! What a `Bash` call will change in the files it writes, as the reader predicts
-//! it — and, once it has run, whether it did.
+//! it — and, once it has run, what it did change.
 //!
 //! The IO edges of [`reader::predict`]: [`Edits::before`] predicts from the
 //! `PreToolUse` hook, [`Edits::finished`] (or [`Edits::ended`] for background
-//! work) checks the files afterwards. A divergence is an evaluator defect, kept
+//! work) looks at the files afterwards. A divergence is an evaluator defect, kept
 //! whole to become a test — `docs/evaluator.md`, "The live oracle". Nothing here
 //! runs the command or writes a file it names.
 
@@ -68,12 +68,26 @@ impl From<&reader::predict::Assumed> for Assumed {
     }
 }
 
-/// What one call is predicted to change, as stored: a client is told it as an
-/// [`Event::Edited`].
+/// What one call is predicted to change, or did, as stored: a client is told it as an
+/// [`Event::Edited`], the later one instead of the first.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Edited {
     pub call: String,
     pub hunks: Vec<Hunk>,
+    /// Read off the files once the call had run.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub seen: bool,
+}
+
+impl Edited {
+    /// What a client is told of it: nothing of a file that is only [`throwaway`].
+    pub fn told(mut self) -> Option<Event> {
+        self.hunks.retain(|hunk| !throwaway(&hunk.path));
+        (self.seen || !self.hunks.is_empty()).then_some(Event::Edited {
+            call: self.call,
+            hunks: self.hunks,
+        })
+    }
 }
 
 /// A call whose files did not end up as predicted, likewise.
@@ -81,6 +95,37 @@ pub struct Edited {
 pub struct Diverged {
     pub call: String,
     pub paths: Vec<String>,
+}
+
+impl Diverged {
+    /// What a client is told of it, likewise.
+    pub fn told(mut self) -> Option<Event> {
+        self.paths.retain(|path| !throwaway(path));
+        (!self.paths.is_empty()).then_some(Event::Diverged {
+            call: self.call,
+            paths: self.paths,
+        })
+    }
+}
+
+/// Whether a file is only there for the work: in a temporary or a scratch folder, and in
+/// no checkout there. A script written to make an edit is how it was made, not what was
+/// changed. A scratch folder that is gone may have been a checkout, so its files are not.
+pub fn throwaway(path: &str) -> bool {
+    let file = Path::new(path);
+    let scratch = || file.components().any(|part| part.as_os_str() == "scratch");
+    let there = || file.parent().is_some_and(Path::exists);
+    (crate::past::disposable(path) || scratch() && there())
+        && !file.ancestors().any(|dir| dir.join(".git").exists())
+}
+
+/// What came of a call.
+#[derive(Debug)]
+pub struct Came {
+    pub session: String,
+    /// What its files came to, where that is not what was predicted.
+    pub edited: Option<Edited>,
+    pub diverged: Diverged,
 }
 
 /// A call whose files did not end up as predicted, with what the evaluator was
@@ -141,6 +186,9 @@ const LARGEST: u64 = 2 * 1024 * 1024;
 /// running then is refused with what it writes.
 const PATIENCE: std::time::Duration = std::time::Duration::from_secs(1);
 
+/// How many files of one call are looked at once it has run.
+const LOOKED_AT: usize = 100;
+
 /// How long two texts are compared: unlike ones of thousands of lines take
 /// seconds. What is not aligned by then is all removed and all added.
 const COMPARING: std::time::Duration = std::time::Duration::from_millis(200);
@@ -191,6 +239,9 @@ struct Pending {
     written: Vec<Written>,
     conditional: Vec<Conditional>,
     alternatives: Vec<Alternatives>,
+    /// Every file it names, predicted or not, as it was.
+    was: Vec<(String, Option<String>)>,
+    hunks: Vec<Hunk>,
     since: std::time::Instant,
     /// A backgrounded call's files when it was backgrounded.
     early: Option<Files>,
@@ -272,10 +323,16 @@ impl Edits {
             }
         }
         self.overtake(session, &prediction);
-        if prediction.written.is_empty()
-            && prediction.conditional.is_empty()
-            && prediction.alternatives.is_empty()
-        {
+        let mut was: Vec<(String, Option<String>)> = Vec::new();
+        for path in named(&prediction) {
+            if was.len() < LOOKED_AT
+                && !was.iter().any(|(known, _)| known == path)
+                && let Some(text) = read(Path::new(path))
+            {
+                was.push((path.to_string(), text));
+            }
+        }
+        if was.is_empty() {
             return None;
         }
         let sure = prediction.written.iter().map(|written| (written, None));
@@ -314,6 +371,7 @@ impl Edits {
         let edited = Edited {
             call: call.to_string(),
             hunks,
+            seen: false,
         };
         let mut pending = self.pending.lock();
         let expired: Vec<String> = pending
@@ -339,21 +397,30 @@ impl Edits {
                 written: prediction.written,
                 conditional: prediction.conditional,
                 alternatives: prediction.alternatives,
+                was,
+                hunks: edited.hunks.clone(),
                 since: std::time::Instant::now(),
                 early: None,
                 overtaken: Default::default(),
             },
         );
         drop(pending);
-        if let Err(why) = self.keep(&file(&self.root, session), &edited) {
-            tracing::warn!("could not keep the prediction of {call}: {why}");
+        if edited.hunks.is_empty() {
+            return None;
         }
+        self.keep_edited(session, &edited);
         Some(edited)
     }
 
-    /// The call's hook says it is done: checked now, or at [`Self::ended`] for a
+    fn keep_edited(&self, session: &str, edited: &Edited) {
+        if let Err(why) = self.keep(&file(&self.root, session), edited) {
+            tracing::warn!("could not keep what {} changes: {why}", edited.call);
+        }
+    }
+
+    /// The call's hook says it is done: looked at now, or at [`Self::ended`] for a
     /// backgrounded call.
-    pub fn finished(&self, call: &str, response: &serde_json::Value) -> Option<(String, Diverged)> {
+    pub fn finished(&self, call: &str, response: &serde_json::Value) -> Option<Came> {
         if response
             .get("backgroundTaskId")
             .is_some_and(serde_json::Value::is_string)
@@ -363,32 +430,49 @@ impl Edits {
             }
             return None;
         }
-        // A script that raised did not do what it says, whatever the exit code.
-        if raised(response) {
-            if let Some(pending) = self.pending.lock().remove(call) {
-                self.unchecked(call, &pending, "raised");
-            }
-            return None;
+        let pending = self.pending.lock().remove(call)?;
+        let edited = Self::seen(call, &pending);
+        if let Some(edited) = &edited {
+            self.keep_edited(&pending.session, edited);
         }
-        self.check(call)
+        // A script that raised did not do what it says, whatever the exit code.
+        let diverged = match raised(response) {
+            true => {
+                self.unchecked(call, &pending, "raised");
+                Diverged {
+                    call: call.to_string(),
+                    paths: Vec::new(),
+                }
+            }
+            false => self.check(call, &pending),
+        };
+        Some(Came {
+            session: pending.session,
+            edited,
+            diverged,
+        })
+    }
+
+    /// What the files a call names came to, whatever else it ran after writing them.
+    /// `None` where that is what was predicted.
+    fn seen(call: &str, pending: &Pending) -> Option<Edited> {
+        let changed = pending.was.iter().filter_map(|(path, was)| {
+            let now = read(Path::new(path))?;
+            let text = |side: &Option<String>| side.clone().unwrap_or_default();
+            Some(hunks(path, &text(was), &text(&now)))
+        });
+        let hunks: Vec<Hunk> = changed.flatten().collect();
+        (hunks != pending.hunks).then(|| Edited {
+            call: call.to_string(),
+            hunks,
+            seen: true,
+        })
     }
 
     /// Every file this prediction writes or refuses, marked on the session's
     /// backgrounded calls still waiting on it.
     fn overtake(&self, session: &str, prediction: &reader::predict::Prediction) {
-        let touched: Vec<&str> = prediction
-            .written
-            .iter()
-            .chain(prediction.conditional.iter().map(|file| &file.written))
-            .map(|written| written.path.as_str())
-            .chain(prediction.alternatives.iter().map(|set| set.path.as_str()))
-            .chain(
-                prediction
-                    .unfollowed
-                    .iter()
-                    .filter_map(|u| u.path.as_deref()),
-            )
-            .collect();
+        let touched: Vec<&str> = named(prediction).collect();
         for waiting in self.pending.lock().values_mut() {
             if waiting.session != session || waiting.early.is_none() {
                 continue;
@@ -407,21 +491,17 @@ impl Edits {
         call: &str,
         status: Option<&crate::protocol::Ended>,
     ) -> Option<(String, Diverged)> {
-        match status {
-            Some(crate::protocol::Ended::Completed) => self.check(call),
-            _ => {
-                if let Some(pending) = self.pending.lock().remove(call) {
-                    self.unchecked(call, &pending, "did not complete");
-                }
-                None
-            }
+        let pending = self.pending.lock().remove(call)?;
+        if !matches!(status, Some(crate::protocol::Ended::Completed)) {
+            self.unchecked(call, &pending, "did not complete");
+            return None;
         }
+        let diverged = self.check(call, &pending);
+        Some((pending.session, diverged))
     }
 
-    /// Whether the call left its files as predicted: the files that did not, each
-    /// kept as a finding. `None` when there was no prediction for the call.
-    fn check(&self, call: &str) -> Option<(String, Diverged)> {
-        let pending = self.pending.lock().remove(call)?;
+    /// The files the call did not leave as predicted, each kept as a finding.
+    fn check(&self, call: &str, pending: &Pending) -> Diverged {
         let all = pending.all();
         let seen = look(&pending.paths());
         let mut diverged = check(&all, &seen);
@@ -532,7 +612,7 @@ impl Edits {
         {
             tracing::warn!("could not keep the divergence of {call}: {why}");
         }
-        Some((pending.session, diverged))
+        diverged
     }
 
     /// An outcome row for each file a prediction named that was never checked.
@@ -585,25 +665,24 @@ impl Edits {
 /// it, and whether it did otherwise: the live stream says so there, and a transcript
 /// does not.
 pub fn beside(root: &Path, session: &str, events: Vec<Timed>) -> Vec<Timed> {
-    let mut behind: HashMap<String, Vec<Event>> = HashMap::new();
+    let mut behind: HashMap<String, (Option<Edited>, Option<Diverged>)> = HashMap::new();
     for timed in &events {
         if let Event::Tool { id, .. } = &timed.event {
-            behind.insert(id.clone(), Vec::new());
+            behind.insert(id.clone(), (None, None));
         }
     }
     // A session's file runs to tens of megabytes: only these calls' rows are read.
     for line in lines(&file(root, session)) {
-        if let Some(behind) = call_of(&line).and_then(|call| behind.get_mut(call))
-            && let Ok(Edited { call, hunks }) = serde_json::from_str(&line)
-        {
-            behind.push(Event::Edited { call, hunks });
+        if let Some((edited, _)) = call_of(&line).and_then(|call| behind.get_mut(call)) {
+            *edited = serde_json::from_str(&line).ok().or(edited.take());
         }
     }
     for line in lines(&diverged_file(root, session)) {
-        if let Some(behind) = call_of(&line).and_then(|call| behind.get_mut(call))
-            && let Ok(Diverged { call, paths }) = serde_json::from_str(&line)
+        if let Some((edited, diverged)) = call_of(&line).and_then(|call| behind.get_mut(call))
+            // Where what it did change is told, that this was not foreseen is no news.
+            && edited.as_ref().is_none_or(|edited| !edited.seen)
         {
-            behind.push(Event::Diverged { call, paths });
+            *diverged = serde_json::from_str(&line).ok();
         }
     }
     let mut told = Vec::with_capacity(events.len());
@@ -614,7 +693,10 @@ pub fn beside(root: &Path, session: &str, events: Vec<Timed>) -> Vec<Timed> {
         };
         let at = timed.at;
         told.push(timed);
-        let behind = behind.into_iter().flatten();
+        let (edited, diverged) = behind.unwrap_or_default();
+        let edited = edited.and_then(Edited::told);
+        let diverged = diverged.and_then(Diverged::told);
+        let behind = edited.into_iter().chain(diverged);
         told.extend(behind.map(|event| Timed { at, event }));
     }
     told
@@ -913,6 +995,19 @@ pub fn hunks(path: &str, was: &str, now: &str) -> Vec<Hunk> {
             }
         })
         .collect()
+}
+
+/// Every file a command names as one it writes, whether or not what to is known.
+fn named(prediction: &reader::predict::Prediction) -> impl Iterator<Item = &str> {
+    let written = prediction.written.iter().map(|it| &it.path);
+    let conditional = prediction.conditional.iter().map(|it| &it.written.path);
+    let alternatives = prediction.alternatives.iter().map(|it| &it.path);
+    let unfollowed = prediction
+        .unfollowed
+        .iter()
+        .filter_map(|it| it.path.as_ref());
+    let all = written.chain(conditional).chain(alternatives);
+    all.chain(unfollowed).map(String::as_str)
 }
 
 /// The files a prediction names, as they are now.

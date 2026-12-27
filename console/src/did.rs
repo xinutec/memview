@@ -483,8 +483,15 @@ impl Fold {
         self.predicted.each(|_, line| {
             let call = crate::edits::call_of(line);
             begun = begun || call.is_some_and(|call| calls.contains_key(call));
-            if begun && let Ok(Edited { call, hunks: new }) = serde_json::from_str(line) {
-                hunks.insert(call, new);
+            if begun && let Ok(edited) = serde_json::from_str::<Edited>(line) {
+                let seen = edited.seen;
+                if let Some(Event::Edited { call, hunks: new }) = edited.told() {
+                    if seen {
+                        let held = new.iter().map(|hunk| hunk.path.clone());
+                        agreed.entry(call.clone()).or_default().extend(held);
+                    }
+                    hunks.insert(call, new);
+                }
             }
             true
         });
@@ -732,7 +739,7 @@ impl Fold {
             };
             let predicted = self.hunks.get(&call.id).into_iter().flatten().filter(seen);
             for hunk in predicted.chain(&call.patch) {
-                if crate::past::disposable(&hunk.path) {
+                if crate::edits::throwaway(&hunk.path) {
                     continue;
                 }
                 let known = files.iter().position(|(path, _)| *path == hunk.path);
