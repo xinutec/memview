@@ -10,7 +10,7 @@ import { DiffView } from './diff-view';
 import { EntryRow } from './entry-row';
 import { Folding } from './folding';
 import type { Change, Done, Row, ToolCall } from './models';
-import { openCommand } from './parse-sheet';
+import { openCommand } from './command-sheet';
 import { change } from './session-store';
 
 /** What the bar says of each part; the page's own heading says which thing of it. */

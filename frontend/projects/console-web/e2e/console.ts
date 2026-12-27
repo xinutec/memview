@@ -1,7 +1,5 @@
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
 
-// The golden the Rust test writes — see the note on PARSED below.
-import PARSED_GOLDEN from './parsed.fixture.json';
 import type {
   Call,
   Commands,
@@ -16,7 +14,6 @@ import type {
   Message,
   Overview,
   Page as Earlier,
-  Parsed,
   Part,
   Phrase,
   Printed,
@@ -60,14 +57,6 @@ import {
  *  works, not a layout fault, and it is only on screen while a session is
  *  working. Allowed by selector rather than by turning the check off, so a real
  *  overflow on the same page still fails. */
-/**
- * The runner's own answer for a recorded command, as `console/tests/suite/parse.rs`
- * pins it against the Rust side. A JSON import widens every literal to `string`,
- * so it cannot satisfy `Parsed`'s unions; the cast is for that alone.
- */
-// dev-lint: allow-untyped-mock a JSON import widens every literal; console/tests/suite/parse.rs pins its shape
-export const GOLDEN: Parsed = PARSED_GOLDEN as Parsed;
-
 export const BUSY_BAR = ['mat-progress-bar'];
 
 /** The Material target size, and the size Material's own buttons are not. */
@@ -88,7 +77,7 @@ export const THUMB = 48;
  * This is not "wait for the overlay to be ready". Nothing running means it
  * returns at once, and an overlay whose contents are still on their way has
  * nothing running yet — so a check that measures those contents must wait for
- * them to EXIST first and use this only to stop them moving. See [[openParse]],
+ * them to EXIST first and use this only to stop them moving. See [[openShell]],
  * where using it alone read `.raw` as `null` on a page about to be correct.
  *
  * Finite animations only, and this is not a detail. A busy session keeps
@@ -1482,27 +1471,6 @@ export async function leadingGlyph(page: Page): Promise<number> {
 }
 
 /**
- * The runner's real answer for the transcript fixture's own failed command.
- *
- * Read from a golden the Rust test `the_shape_the_phone_is_drawn_from` writes,
- * never copied: a hand-written stub agrees with whatever it was last told.
- *
- * `console/tests/suite/parse.rs` now compares its own output against
- * `parsed.fixture.json` and fails with instructions; `BLESS=1` updates it, and
- * the change lands in the same commit as the reader change that caused it.
- *
- * The command is the transcript fixture's own, and it FAILED — which is why it
- * is worth drawing: everything after the `&&` parses, classifies and names a
- * real file, and none of it is certain.
- */
-export const PARSED: Parsed = GOLDEN;
-
-/** As [[mockRunner]], and answering the parse the sheet asks for. */
-export async function mockParse(page: Page, answer: Parsed = PARSED): Promise<void> {
-  await page.route('**/api/sessions/*/parse', (r) => r.fulfill({ json: answer }));
-}
-
-/**
  * The sheet, and the scope every layout check on it is given.
  *
  * An overlay legitimately covers the page it is over. Unscoped, the
@@ -1513,45 +1481,20 @@ export async function mockParse(page: Page, answer: Parsed = PARSED): Promise<vo
 export const SHEET = '.session-sheet';
 
 /**
- * Open the parse of the fixture's failed shell command, with the sheet settled.
+ * Open the sheet of the fixture's failed shell command where there are no steps to tell,
+ * and so with all of its shell code, settled.
  *
  * Waits for the animation, not for the element. A Material bottom sheet
  * slides up, so a locator is visible — and measurable, and wrong — while it is
- * still 300px below where it will come to rest. That is not flakiness to retry
- * around: it is a box that has not finished moving, and the fix is to wait for
- * the thing that is moving it.
+ * still 300px below where it will come to rest. The animation is on the ANCESTOR
+ * `mat-bottom-sheet-container`, which `document.getAnimations()` lists and the sheet's
+ * own does not. And first for the ANSWER, not for the sheet: it is attached with a
+ * progress bar in it, when nothing moves yet.
  */
-export async function openParse(page: Page): Promise<void> {
+export async function openShell(page: Page): Promise<void> {
   await openTools(page);
   await page.getByRole('button', { name: /verified_cli/ }).click();
-  const sheet = page.locator(SHEET);
-  await sheet.waitFor();
-  // Wait for the ANSWER, not for the sheet and not for `.raw`. The sheet
-  // is attached first and holds a progress bar until `/api/sessions/*/parse`
-  // replies; `.raw` is drawn from the command it was opened with and is there
-  // the whole time. So waiting on either leaves `settleTransforms` nothing to
-  // wait for — it finds nothing running and returns at once — and the check
-  // downstream read `.step` as `null` on a page that was about to be correct.
-  //
-  // Three shapes, because all three are answers: the summary, *this one does not
-  // parse* (0.4% of the corpus, and its own test here), and the fetch having
-  // failed. Waiting on `.step` instead hung that middle case for 30s — a parse
-  // with no steps is exactly what it is about.
-  await page.locator(`${SHEET} .summary, ${SHEET} .unread, ${SHEET} .trouble`).first().waitFor();
-  // `settleTransforms`, and the two earlier waits here were both wrong.
-  //
-  // The first asked `sheet.getAnimations()` and got nothing, and the note left
-  // behind said the slide was invisible to `getAnimations` — it is not. The
-  // animation is on the ANCESTOR `mat-bottom-sheet-container`, and an element
-  // does not report its ancestors' animations; `document.getAnimations()` lists
-  // it, `iterations: 1`, with `transform` in its keyframes, which is exactly
-  // what `settleTransforms` already selects.
-  //
-  // The second watched this element's `top` for two equal frames. That settled
-  // on the first pair, every time, because **this element's top never moves**:
-  // traced at 8× throttle it sat at 387 from frame 0 while `.step`'s bottom
-  // travelled 907 → 577 over eleven frames. So the box was measured 330px from
-  // where it comes to rest.
+  await page.locator(`${SHEET} .raw`).waitFor();
   await settleTransforms(page);
 }
 
@@ -1620,7 +1563,6 @@ export type {
   Message,
   Overview,
   Earlier,
-  Parsed,
   Part,
   Phrase,
   Printed,
@@ -1635,4 +1577,3 @@ export type {
   Timed,
   Told,
 };
-export { PARSED_GOLDEN };

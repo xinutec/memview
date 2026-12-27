@@ -20,7 +20,6 @@ import {
   type ModeChange,
   type Overview,
   type Page,
-  type Parsed,
   type Printed,
   type Renaming,
   type Run,
@@ -131,19 +130,13 @@ export class ConsoleApi {
     agent: string,
     at: { before: number } | { after: number } | Record<string, never> = {},
   ): Observable<Stretched> {
-    return this.http.get<Stretched>(
-      `${session(id)}/workflows/${encodeURIComponent(run)}/agents/${encodeURIComponent(agent)}`,
-      { params: at },
-    );
+    return this.http.get<Stretched>(agentOf(id, { run, agent }), { params: at });
   }
 
-  parse(id: string, command: string, ok?: boolean): Observable<Parsed> {
-    return this.http.post<Parsed>(`${session(id)}/parse`, { command, ok });
-  }
-
-  /** What one `Bash` call did and printed, command by command. */
-  printed(id: string, call: string): Observable<Printed> {
-    return this.http.get<Printed>(`${session(id)}/printed/${encodeURIComponent(call)}`);
+  /** What one `Bash` call did and printed, command by command: the session's, or an agent's. */
+  printed(id: string, call: string, by?: Agent): Observable<Printed> {
+    const of = by ? agentOf(id, by) : session(id);
+    return this.http.get<Printed>(`${of}/printed/${encodeURIComponent(call)}`);
   }
 
   start(dir: string, prompt: string, resume?: string): Observable<Summary> {
@@ -261,6 +254,16 @@ export class ConsoleApi {
 
 function session(id: string): string {
   return `/api/sessions/${encodeURIComponent(id)}`;
+}
+
+/** One agent of a workflow run. */
+export interface Agent {
+  readonly run: string;
+  readonly agent: string;
+}
+
+function agentOf(id: string, { run, agent }: Agent): string {
+  return `${session(id)}/workflows/${encodeURIComponent(run)}/agents/${encodeURIComponent(agent)}`;
 }
 
 /** Whether a `does` names a kind of call this client draws. */

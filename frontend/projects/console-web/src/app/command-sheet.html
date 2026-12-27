@@ -1,0 +1,54 @@
+<h2 class="who">{{ about.purpose ?? 'the command' }}</h2>
+
+<!-- Above the command: what the reader predicts it changes, read before it ran. -->
+@if (about.diverged) {
+  <p class="diverged">
+    <mat-icon>report</mat-icon>
+    <span>
+      The files did not end up as predicted.
+      @if (conditional()) {
+        Either the reader was wrong, or a program it assumed harmless changed them.
+      } @else {
+        The reader was wrong about this call.
+      }
+    </span>
+  </p>
+}
+@for (edit of edits(); track $index) {
+  @if (edit.named) {
+    <p class="file">
+      {{ edit.file }} <span class="folder">{{ edit.folder }}</span>
+    </p>
+    @if (edit.assumption; as condition) {
+      <p class="assumed">{{ condition }}</p>
+    }
+  }
+  @if (edit.outcome; as outcome) {
+    <p class="assumed">{{ outcome }}</p>
+  }
+  <app-diff [change]="edit.change" [brief]="true" />
+}
+
+@if (printed(); as printed) {
+  @if (told()) {
+    <app-steps [printed]="printed" />
+  }
+} @else if (unprinted(); as why) {
+  <p class="note">What it did could not be read. {{ why }}</p>
+} @else if (about.call) {
+  <mat-progress-bar mode="indeterminate" />
+}
+@if (shell()) {
+  @if (printed(); as printed) {
+    <app-printed [printed]="printed" />
+  }
+  <!-- Entire, never truncated: the transcript row shows one ellipsised line, so this is
+     the only place on the phone that holds the whole command. Wraps rather than
+     scrolling sideways, which fights the sheet's own swipe. -->
+  <pre class="raw">{{ about.command }}</pre>
+} @else if (printed()) {
+  <button mat-button class="whole" (click)="asked.set(true)">
+    <mat-icon>terminal</mat-icon>
+    Show the shell code
+  </button>
+}

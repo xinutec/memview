@@ -36,11 +36,6 @@
             ./reader
             ./console/tui
             ./src
-            # ⚠ One FILE, not the frontend. `console/tests/suite/parse.rs` compares the
-            # runner's output against this golden, and without it the read
-            # returns "" and the test reports a diff against nothing — which
-            # reads as a parser regression rather than a missing fixture.
-            ./frontend/projects/console-web/e2e/parsed.fixture.json
           ];
         };
       in {

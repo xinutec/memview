@@ -24,7 +24,6 @@ mod login;
 mod orphan;
 mod outbox;
 mod paging;
-mod parse;
 mod past;
 mod peers;
 mod printed;

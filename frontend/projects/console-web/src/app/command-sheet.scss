@@ -1,0 +1,69 @@
+:host {
+  display: block;
+  // No height cap and no scroller: `mat-bottom-sheet-container` already caps and
+  // scrolls, and a second scrolling region inside the first is how a swipe stops
+  // working (DL-ANGULAR-NESTED-SCROLLER).
+}
+
+.who {
+  font: var(--mat-sys-title-medium);
+  margin: 0 0 0.75rem;
+}
+
+// The command as written. `pre-wrap` with `break-word`, never `anywhere`, which
+// collapses any flex column this sits in. No scroller of its own: a nested
+// scroller fights the sheet's (DL-ANGULAR-NESTED-SCROLLER).
+.raw {
+  margin: 0 0 0.75rem;
+  padding: 0.5rem 0.625rem;
+  border-radius: 0.5rem;
+  background: var(--mat-sys-surface-container-high);
+  color: var(--mat-sys-on-surface);
+  // The scale first, then the family it does not carry: `font:` is a shorthand
+  // and resets `font-family` to the initial value if it comes after.
+  font: var(--mat-sys-body-small);
+  font-family: ui-monospace, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+
+.whole {
+  min-height: 3rem;
+}
+
+.diverged {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0 0 0.75rem;
+  font: var(--mat-sys-body-medium);
+  color: var(--mat-sys-error);
+}
+
+.file {
+  margin: 0 0 0.25rem;
+  font: var(--mat-sys-title-small);
+  overflow-wrap: anywhere;
+}
+
+.assumed {
+  margin: 0 0 0.25rem;
+  font: var(--mat-sys-body-small);
+  font-style: italic;
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.folder {
+  font: var(--mat-sys-body-small);
+  color: var(--mat-sys-on-surface-variant);
+}
+
+app-diff {
+  margin-bottom: 0.75rem;
+}
+
+.note {
+  margin: 0 0 0.5rem;
+  font: var(--mat-sys-body-small);
+  color: var(--mat-sys-on-surface-variant);
+}

@@ -45,7 +45,7 @@ import { summed } from './did';
 import { modeIcon, modeIsLoud, modeTitle } from './modes';
 import { Notice, NoticeBar, notice } from './notice';
 import { DiffSheet } from './diff-sheet';
-import { openCommand } from './parse-sheet';
+import { openCommand } from './command-sheet';
 import { PICTURE } from './rendered';
 import { MOST, type Picture, looking, pointedAt, shrink } from './picture';
 import { Outbox, type Standing, age, behindRefused, standing } from './outbox';

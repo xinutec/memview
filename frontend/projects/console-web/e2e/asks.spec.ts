@@ -461,7 +461,7 @@ test('the permission modes are one row that opens a sheet @ phone width', async 
   await expect(sheet.locator('.mode')).toHaveCount(6);
   // Waiting on the last row being IN the viewport is what says the sheet has
   // finished arriving. Not because the slide is invisible to `getAnimations` —
-  // it is not, see [[openParse]] — but because this row has to be reachable, not
+  // it is not, see [[openShell]] — but because this row has to be reachable, not
   // merely still: a sheet that has come to rest with its last mode below the
   // fold is the defect this line is here for.
   await expect(sheet.locator('.mode').last()).toBeInViewport();

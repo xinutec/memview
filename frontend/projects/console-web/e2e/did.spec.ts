@@ -8,7 +8,6 @@ import {
   expectNoClippedText,
   expectThumbTargets,
   expectUpInTheBar,
-  mockParse,
   mockRunner,
   routeStream,
   test,
@@ -180,7 +179,6 @@ const EARLIER = {
 /** A session at whose end the work for one message ends, and that [DID] tells of. */
 async function mockDid(page: Page): Promise<void> {
   await mockRunner(page);
-  await mockParse(page);
   await page.route('**/api/sessions/*/did?**', (r) =>
     r.fulfill({ json: [EARLIER, DID] satisfies Done[] }),
   );
@@ -287,7 +285,7 @@ test('a file and a check open on the calls behind them @ phone width', async ({
   await view.locator('.checked .row').nth(1).click();
   await expect(part.locator('.said')).toHaveText(['1 failed, 67 passed', '69 passed']);
   await expectThumbTargets(page);
-  const sheet = page.locator('app-parse-sheet');
+  const sheet = page.locator('app-command-sheet');
   await part.locator('.entry button.opens').last().click();
   await expect(sheet.locator('.raw')).toHaveText(AGAIN);
   await page.goBack();

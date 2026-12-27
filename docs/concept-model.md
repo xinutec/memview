@@ -39,7 +39,7 @@ small, as the paragraph above predicts — and the act's top verb became *write*
 
 ⚠ **`Poll` is the first lens read off the TREE, not a step (2026-10-10).** The
 reader unrolls a loop into steps, so by the time a step exists the loop is gone
-(a `for` run out leaves each step its `passes`; a `while` leaves nothing), and
+(a `for` run out leaves a step for each value; a `while` leaves nothing), and
 `concept::poll` reads the `while`/`until` node, and `concept-report` counts loops
 beside the step balance rather than inside it, since every step in the loop
 still lifts on its own. The probe is carried verbatim, as the printer prints it.
@@ -146,6 +146,12 @@ Four questions this design left open were answered before any of it was built:
   *spelling*, and every payload trap in the corpus is a spelling that hides the
   act. The card must also render the honest miss — "no concept, here is the
   L2 reading" — which forces the no-absorption rule from the first screen.
+  ⚠ **No product stands behind the lenses any more (2026-12-27).** What a person
+  reads of a command is each of its commands in words
+  ([evaluator.md](evaluator.md#in-words)): that says more of them, says nothing where an
+  option is not known, and has nothing to lower. The sentences written here went with
+  the list they stood on; `concept-report`, `concept-said` and `episode-report` still
+  read the lenses.
 - **Cross-language is the goal; the FIRST LENS is shell-only.**
   ⚠ **This said "cross-language from day one, because it is the cheaper
   option", and the measurement refuted the reason** (memview#1364, spiked
@@ -386,10 +392,9 @@ from the working directory.
 **The attach point is [`shell_files::Step`]**, the one place a command and its
 reading are both in hand: post-expansion `argv` beside `op`, `cwd`, `host`,
 `reached`, and the resolved / `bounded` / `located` subjects. That is not a
-debug path — `agents.rs` and `console/src/parse.rs` already call `trace`, so
-**the ask card computes a `Step` per command today** and a concept is a new
-field on the line it already builds. The separation survives intact: `Step` is
-still below recognition, and a concept is still a function of it.
+debug path: the index and the page of what was done are built from it. The
+separation survives intact: `Step` is still below recognition, and a concept is
+still a function of it.
 
 ## The corpus is self-labelling at this level too
 

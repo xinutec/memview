@@ -1,6 +1,5 @@
 import {
   BUSY_BAR,
-  GOLDEN,
   NEXT,
   RUNNING,
   SHEET,
@@ -9,11 +8,8 @@ import {
   expectCleanLayout,
   expectNoClippedText,
   expectUpInTheBar,
-  first,
-  mockParse,
   mockRunner,
-  nth,
-  openParse,
+  openShell,
   openTools,
   routeStream,
   settleTransforms,
@@ -29,35 +25,6 @@ import {
 } from './console';
 
 test.use({ serviceWorkers: 'block' });
-
-test('a shell command opens as written and as read @ phone width', async ({ page }, testInfo) => {
-  // The two halves have to be comparable without scrolling between them.
-  // That is the whole reason they are stacked rather than switched between, and
-  // it is a claim about a rendered page that no amount of reading the source can
-  // settle: the raw text is unbreakable path-shaped strings and the parse below
-  // it is a list of the same.
-  await mockRunner(page);
-  await mockParse(page);
-  await page.goto(`/s/${RUNNING.id}`);
-  await openParse(page);
-
-  // The command entire, which the row it was opened from could only ellipsise.
-  const raw = page.locator('.raw');
-  await expect(raw).toContainText('nix develop -c lake build');
-  await expect(raw).toContainText('tee /tmp/lean-gate.log');
-
-  // And the parse under it, in the shell's own order.
-  await expect(page.locator('.step')).toHaveCount(3);
-  await expect(page.locator('.step .kind').nth(2)).toHaveText('write');
-
-  // The claim the sheet is for. The call failed, so the write after the
-  // `&&` may never have happened — and the summary says how many such uses there
-  // are without hiding any of them.
-  await expect(page.locator('.summary')).toContainText('2 unproven');
-  await expect(page.locator('.used.unsure')).toHaveCount(2);
-
-  await expectCleanLayout(page, testInfo, { root: SHEET });
-});
 
 test('a command is told in steps, each opening on itself @ phone width', async ({
   page,
@@ -117,7 +84,6 @@ test('a command is told in steps, each opening on itself @ phone width', async (
     },
   ];
   await mockRunner(page);
-  await mockParse(page);
   const asked: string[] = [];
   await page.route('**/api/sessions/*/printed/*', (r) => {
     asked.push(new URL(r.request().url()).pathname);
@@ -163,126 +129,38 @@ test('a command is told in steps, each opening on itself @ phone width', async (
   await expect(sheet.locator('.raw')).toHaveCount(0);
   await sheet.getByRole('button', { name: 'Show the shell code' }).click();
   await expect(sheet.locator('.raw')).toContainText('nix develop -c lake build');
-  await expect(sheet.locator('.step').first()).toBeVisible();
+  await expect(sheet.locator('app-command-sheet > app-printed .prompt')).toHaveCount(4);
   await expectCleanLayout(page, testInfo, { root: SHEET });
+});
+
+test('a command that has no steps to tell is drawn as it is @ phone width', async ({ page }) => {
+  await mockRunner(page);
+  await page.route('**/api/sessions/*/printed/*', (r) =>
+    r.fulfill({
+      json: {
+        parts: [{ by: [], lines: ['zsh: parse error near `}`'], more: 0, sure: true }],
+        running: false,
+        gone: false,
+      } satisfies Printed,
+    }),
+  );
+  await page.goto(`/s/${RUNNING.id}`);
+  await openShell(page);
+  await expect(page.locator('app-command-sheet .lines')).toHaveText('zsh: parse error near `}`');
+  await expect(page.locator('.raw')).toContainText('nix develop -c lake build');
+  await expect(page.locator('app-steps')).toHaveCount(0);
+  await expect(page.locator('app-command-sheet button')).toHaveCount(0);
 });
 
 test('a command whose output cannot be read says so @ phone width', async ({ page }) => {
   await mockRunner(page);
-  await mockParse(page);
   await page.route('**/api/sessions/*/printed/*', (r) =>
     r.fulfill({ status: 404, body: 'no result of toolu_1 on disk' }),
   );
   await page.goto(`/s/${RUNNING.id}`);
-  await openParse(page);
+  await openShell(page);
   await expect(page.locator(`${SHEET} .note`).first()).toContainText('could not be read');
   await expect(page.locator('.raw')).toContainText('nix develop -c lake build');
-});
-
-test('both halves of a parsed command fit one screen @ phone width', async ({ page }) => {
-  // The layout claim, measured rather than eyeballed: the raw text and the first
-  // classified step have to be on screen together, or the sheet has failed at
-  // the one thing it was stacked this way to do.
-  await mockRunner(page);
-  await mockParse(page);
-  await page.goto(`/s/${RUNNING.id}`);
-  await openParse(page);
-
-  const together = await page.evaluate(() => {
-    const raw = document.querySelector('.raw')?.getBoundingClientRect();
-    const step = document.querySelector('.step')?.getBoundingClientRect();
-    return raw && step ? { top: raw.top, bottom: step.bottom, screen: window.innerHeight } : null;
-  });
-  expect(together).not.toBeNull();
-  expect(together!.top, 'the raw command starts above the fold').toBeLessThan(together!.screen);
-  expect(
-    together!.bottom,
-    'the first step of the parse is off the bottom of the screen',
-  ).toBeLessThanOrEqual(together!.screen);
-});
-
-test('a command that will not parse says so rather than looking empty @ phone width', async ({
-  page,
-}, testInfo) => {
-  // 0.4% of the corpus's calls land here. An empty sheet would read as a command
-  // that did nothing, which is the opposite of what it means.
-  await mockRunner(page);
-  // The longest label there is, because it renders inside a `<code>` and
-  // that does not wrap by default. Invented phrases here ('a case arm') tested
-  // a width nothing produces; this is `Reason::label`'s widest real answer.
-  await mockParse(page, {
-    error: 'parameter with an operator (${x:-y}, ${#x})',
-    steps: [],
-    unread: [],
-    unrolled: 0,
-    nested_unparsed: 0,
-  });
-  await page.goto(`/s/${RUNNING.id}`);
-  await openParse(page);
-
-  await expect(page.locator('.unread')).toContainText('does not parse');
-  await expect(page.locator('.step')).toHaveCount(0);
-  await expectCleanLayout(page, testInfo, { root: SHEET });
-});
-
-test('another machine is named on the step and on every path @ phone width', async ({
-  page,
-}, testInfo) => {
-  // A path that looks local and is not is the mistake the whole separation
-  // exists to prevent — so it is said twice, and a reader scrolling fast sees
-  // it either way.
-  await mockRunner(page);
-  await mockParse(page, {
-    steps: [
-      {
-        depth: 0,
-        argv: ['ssh', 'root@isis.xinutec.org', 'cat /etc/nixos/configuration.nix'],
-        reached: 'always',
-        kind: 'remote',
-        says: 'isis',
-        scope: [],
-        key: 'step-1',
-        uses: [],
-        passes: [],
-      },
-      {
-        depth: 1,
-        host: 'isis',
-        argv: ['cat', '/etc/nixos/configuration.nix'],
-        reached: 'always',
-        kind: 'read',
-        uses: [
-          {
-            path: '/etc/nixos/configuration.nix',
-            write: false,
-            reached: 'sometimes',
-            certain: false,
-            host: 'isis',
-          },
-        ],
-        scope: [],
-        key: 'step-2',
-        says: '',
-        passes: [],
-      },
-    ],
-    unread: [],
-    unrolled: 0,
-    nested_unparsed: 0,
-  });
-  await page.goto(`/s/${RUNNING.id}`);
-  await openParse(page);
-
-  await expect(page.locator('.step').nth(1).locator('.host')).toContainText('isis');
-  await expect(page.locator('.used .elsewhere')).toContainText('on isis');
-  // Indented, so the wrapper is visibly not the thing that read the file.
-  const indents = await page.evaluate(() =>
-    [...document.querySelectorAll('.step')].map((s) => s.getBoundingClientRect().left),
-  );
-  expect(nth(indents, 1), 'the command inside the wrapper is not indented').toBeGreaterThan(
-    first(indents),
-  );
-  await expectCleanLayout(page, testInfo, { root: SHEET });
 });
 
 test('an edit opens as a diff of what it replaced @ phone width', async ({ page }, testInfo) => {
@@ -365,13 +243,12 @@ test('what a command is predicted to change is marked on its row and drawn in it
         .join(''),
     }),
   );
-  await page.route('**/api/sessions/*/parse', (r) => r.fulfill({ json: GOLDEN }));
   await page.goto(`/s/${RUNNING.id}`);
 
   const row = page.locator('.entry.tool');
   await expect(row.locator('mat-icon.edited')).toBeVisible();
   await row.locator('button.opens').click();
-  const sheet = page.locator('app-parse-sheet');
+  const sheet = page.locator('app-command-sheet');
   await sheet.locator('app-diff').waitFor();
   await settleTransforms(page);
   await expect(sheet.locator('.file')).toContainText('a.rs');
@@ -412,13 +289,12 @@ test('a command waiting for permission shows what it will change @ phone width',
         .join(''),
     }),
   );
-  await page.route('**/api/sessions/*/parse', (r) => r.fulfill({ json: GOLDEN }));
   await page.goto(`/s/${RUNNING.id}`);
 
   const card = page.locator('app-ask-card');
   await expect(card.getByRole('button', { name: 'allow' })).toBeVisible();
   await card.locator('button.opens').click();
-  const sheet = page.locator('app-parse-sheet');
+  const sheet = page.locator('app-command-sheet');
   await expect(sheet.locator('.line.gone')).toHaveText('− old');
   await expect(sheet.locator('.line.added')).toHaveText('+ new');
   await settleTransforms(page);
@@ -469,7 +345,6 @@ test('a command is titled by its sentence, and asked about whole @ phone width',
         .join(''),
     }),
   );
-  await mockParse(page);
   await page.goto(`/s/${RUNNING.id}`);
 
   // The row says what the call is for, all of it, and leaves the shell to its sheet.
@@ -485,7 +360,7 @@ test('a command is titled by its sentence, and asked about whole @ phone width',
   await expectCleanLayout(page, testInfo, { allow: BUSY_BAR });
 
   await row.locator('button.opens').click();
-  const sheet = page.locator('app-parse-sheet');
+  const sheet = page.locator('app-command-sheet');
   await expect(sheet.getByRole('heading')).toHaveText(says);
   await expect(sheet.locator('.raw')).toHaveText(ran);
 });
@@ -520,14 +395,13 @@ test('a call whose files did not end up as predicted says so @ phone width', asy
         .join(''),
     }),
   );
-  await page.route('**/api/sessions/*/parse', (r) => r.fulfill({ json: GOLDEN }));
   await page.goto(`/s/${RUNNING.id}`);
 
   const row = page.locator('.entry.tool');
   await expect(row.locator('mat-icon.diverged')).toBeVisible();
   await expect(row.locator('mat-icon.edited')).toHaveCount(0);
   await row.locator('button.opens').click();
-  const sheet = page.locator('app-parse-sheet');
+  const sheet = page.locator('app-command-sheet');
   await expect(sheet.locator('.diverged')).toContainText('did not end up as predicted');
   await settleTransforms(page);
   await expectCleanLayout(page, testInfo, { root: 'mat-bottom-sheet-container' });
@@ -569,14 +443,13 @@ test('a prediction that assumed an unknown program harmless says which @ phone w
         .join(''),
     }),
   );
-  await page.route('**/api/sessions/*/parse', (r) => r.fulfill({ json: GOLDEN }));
   await page.goto(`/s/${RUNNING.id}`);
 
   // The sheet copies what the row holds when it opens: wait for the prediction.
   const row = page.locator('.entry.tool');
   await expect(row.locator('mat-icon.diverged')).toBeVisible();
   await row.locator('button.opens').click();
-  const sheet = page.locator('app-parse-sheet');
+  const sheet = page.locator('app-command-sheet');
   await expect(sheet.locator('.assumed')).toHaveText('If dev, run after, left it alone.');
   await expect(sheet.locator('.diverged')).toContainText('a program it assumed harmless');
   await settleTransforms(page);
@@ -619,13 +492,12 @@ test('a file one of several texts shows each outcome @ phone width', async ({ pa
         .join(''),
     }),
   );
-  await page.route('**/api/sessions/*/parse', (r) => r.fulfill({ json: GOLDEN }));
   await page.goto(`/s/${RUNNING.id}`);
 
   const row = page.locator('.entry.tool');
   await expect(row.locator('mat-icon.edited')).toBeVisible();
   await row.locator('button.opens').click();
-  const sheet = page.locator('app-parse-sheet');
+  const sheet = page.locator('app-command-sheet');
   await expect(sheet.locator('.assumed')).toHaveText([
     'Outcome 1 of 2: which arm of an if runs is not known.',
     'Outcome 2 of 2: which arm of an if runs is not known.',
@@ -680,84 +552,6 @@ test('an edit waiting for permission can be read before it is allowed @ phone wi
   await expect(sheet.locator('.line.gone')).toContainText('from_secs(300)');
   await expect(sheet.locator('.line.added')).toContainText('from_secs(60)');
   await expectCleanLayout(page, testInfo, { root: 'mat-bottom-sheet-container' });
-});
-
-test('the concept leads and the argv follows as evidence @ phone width', async ({
-  page,
-}, testInfo) => {
-  // The wire carries a full resolved path; the card cuts it to the leaf, or one
-  // path is stated several times on one step and pushes the command being
-  // approved down the card. The path is not lost, and the last assertion below is what
-  // says so: the use row still carries it, once, where direction and certainty
-  // are marked.
-  //
-  // `describe` is unchanged and still returns the full path — it is the
-  // CONCEPT's phrase, not this card's, and shortening it there would hand every
-  // future consumer a 412px column.
-  //
-  // Drawn beside a command NO lens covers, on purpose: absent is the honest
-  // miss, and the two have to be tellable apart at a glance or the layer is
-  // claiming coverage it does not have.
-  await mockRunner(page);
-  await mockParse(page, {
-    steps: [
-      {
-        depth: 0,
-        argv: ['head', '-5', 'rust/backend/src/routes/session.rs'],
-        reached: 'always',
-        cwd: '/home/example/Code/health',
-        concept:
-          'Show the first 5 lines of /home/example/Code/health/rust/backend/src/routes/session.rs',
-        kind: 'read',
-        key: 'read',
-        uses: [
-          {
-            path: '/home/example/Code/health/rust/backend/src/routes/session.rs',
-            write: false,
-            reached: 'always',
-            certain: true,
-          },
-        ],
-        scope: [],
-        says: '',
-        passes: [],
-      },
-      {
-        depth: 0,
-        argv: ['wc', '-l', 'notes.md'],
-        reached: 'always',
-        cwd: '/home/example/Code/health',
-        kind: 'read',
-        key: 'read',
-        says: 'counts lines',
-        scope: [],
-        uses: [],
-        passes: [],
-      },
-    ],
-    unread: [],
-    unrolled: 0,
-    nested_unparsed: 0,
-  });
-  await page.goto(`/s/${RUNNING.id}`);
-  await openParse(page);
-
-  // Exactly one of the two steps says what it was for.
-  await expect(page.locator('.concept')).toHaveCount(1);
-  // The ACT, with the subject named compactly.
-  await expect(page.locator('.concept')).toHaveText('Show the first 5 lines of session.rs');
-  // The negative is the assertion. Containing the short form would still
-  // pass if the sentence had the whole path in it, since the leaf is a suffix
-  // of the path — so this names what must be ABSENT from the sentence.
-  await expect(page.locator('.concept')).not.toContainText('/home/example');
-  // And the path is still ON the card, which is what makes the cut safe
-  // rather than a loss. It moved to the one row that also says direction and
-  // certainty, instead of being repeated in prose above it.
-  await expect(page.locator(SHEET)).toContainText(
-    '/home/example/Code/health/rust/backend/src/routes/session.rs',
-  );
-
-  await expectCleanLayout(page, testInfo, { root: SHEET });
 });
 
 test('a workflow opens on its agents by phase, and an agent on its transcript @ phone width', async ({
@@ -890,6 +684,24 @@ test('a workflow opens on its agents by phase, and an agent on its transcript @ 
   await expectUpInTheBar(page);
   await expectCleanLayout(page, testInfo);
   await page.screenshot({ path: testInfo.outputPath('agent.png') });
+
+  // Its command opens on its steps, as one of the session's own does.
+  const words = [{ text: 'Run ', code: false }];
+  const phrase: Phrase = { words, role: 'asks', reads: false };
+  await page.route(`**/api/sessions/*/workflows/${run}/agents/${working}/printed/t9`, (r) =>
+    r.fulfill({
+      json: {
+        parts: [{ by: [{ command, silent: false, phrase }], lines: [], more: 0, sure: true }],
+        running: true,
+        gone: false,
+      } satisfies Printed,
+    }),
+  );
+  await openTools(page);
+  await agent.locator('.entry.tool button.opens').click();
+  await expect(page.locator('app-command-sheet app-steps details')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('app-command-sheet')).toHaveCount(0);
 
   await page.getByLabel('back').click();
   await expect(page).toHaveURL(new RegExp(`/s/${RUNNING.id}/w/${run}\\?task=${task}`));

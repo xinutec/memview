@@ -21,7 +21,6 @@ pub mod login;
 pub mod marks;
 pub mod modes;
 pub mod named;
-pub mod parse;
 pub mod past;
 pub mod peers;
 pub mod printed;

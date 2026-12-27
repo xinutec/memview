@@ -65,7 +65,6 @@ const KINDS_SHOWN = 8;
  * What could not be named is drawn, never dropped. 7,305 effects in the
  * artefact have a subject nobody could resolve. A panel showing only what
  * resolved would read as a complete account of the turn, and it is not one.
- * Same rule the parse sheet follows on the phone: say what you could not read.
  *
  * The summary is of the whole filtered range, not of the page. Two
  * hundred rows cannot show the shape of two hundred thousand, so the server

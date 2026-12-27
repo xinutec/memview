@@ -20,7 +20,7 @@ import { DiffSheet } from './diff-sheet';
 import { reason } from './errors';
 import { Folding } from './folding';
 import { type Change, type Entry, type Timed, type ToolCall } from './models';
-import { openCommand } from './parse-sheet';
+import { openCommand } from './command-sheet';
 import { Link } from '@xinutec/ui-scaffold';
 import { Roster } from './roster';
 import { TranscriptList } from './transcript-list';
@@ -156,7 +156,6 @@ export class AgentView {
   }
 
   protected parse(entry: ToolCall): void {
-    // Not in the session's own transcript, where its output would be looked for.
-    openCommand(this.sheets, this.id(), { ...entry, call: undefined });
+    openCommand(this.sheets, this.id(), entry, { run: this.run(), agent: this.agent() });
   }
 }

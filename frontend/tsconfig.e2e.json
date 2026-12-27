@@ -25,10 +25,7 @@
     // parallel arrays by node id inside an O(n²) force loop — ~240 sites where
     // the bound is the loop's own, so it is its own piece of work.
     "noUncheckedIndexedAccess": true,
-    // ⚠ **So a golden fixture can be IMPORTED rather than read.** The parse
-    // sheet's expected answer is written by `console/tests/suite/parse.rs` and
-    // read here; importing the JSON keeps the types resolved, and is still the
-    // right way to reach one even now that `node:` resolves.
+    // So that `routes.json` can be imported, with its types.
     "resolveJsonModule": true,
     // For `e2e/runner.ts`, which starts a real console: spawning a process and
     // writing a fixture are node's, not the browser's. Pinned to the major the

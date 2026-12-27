@@ -17,7 +17,7 @@
 //! in their holes must compare equal — the equality recurrence detection will
 //! later stand on.
 
-use reader::concept::{Concept, Pattern, Quantity, Range, Subject, Why, describe, lift, lower};
+use reader::concept::{Concept, Pattern, Quantity, Range, Subject, Why, lift, lower};
 use reader::project::read as parse;
 use reader::shell_files::{Step, trace};
 
@@ -374,69 +374,6 @@ fn a_hole_survives_being_lowered_and_read_again() {
     assert_eq!(only(&text), concept);
 }
 
-// ── The card's phrase ────────────────────────────────────────
-//
-// `describe` is what the ask card renders, and it is held to two properties the
-// lowered form is not: it must name every subject the concept carries, and a
-// hole must read as a hole. Neither is checked by the round-trip law, because
-// the law never looks at this function.
-
-/// The property that matters most on an approval screen. A hole lowers to
-/// `"$UNNAMED"` because the reader must read it back as an admission — and on a
-/// card that spelling looks like a variable somebody could go and check. It has
-/// to say, in words, that the command touches a file whose name is not in it.
-#[test]
-fn a_hole_reads_as_a_hole_on_the_card_and_never_as_a_path() {
-    let said = describe(&only("sed -i 's/a/b/' \"$TARGET\""));
-    assert!(
-        said.contains("does not name"),
-        "a hole must be stated, got {said:?}"
-    );
-    assert!(
-        !said.contains("UNNAMED") && !said.contains('$'),
-        "the lowered spelling must not reach the card, got {said:?}"
-    );
-}
-
-/// Every subject, never a count. "2 files" would let the card claim a
-/// concept while hiding which files, which is the one thing an approval is for.
-#[test]
-fn the_phrase_names_every_subject_the_concept_carries() {
-    let said = describe(&only("sed -i 's/a/b/' one.ts two.ts"));
-    assert!(
-        said.contains("one.ts") && said.contains("two.ts"),
-        "{said:?}"
-    );
-}
-
-/// The whole point of the layer, said on the card: one act, two spellings, one
-/// sentence. If these ever diverge the card is reporting spelling again.
-///
-/// And the path is the RESOLVED one, not the word that was typed. This
-/// test first expected `notes.md`, the reader answered
-/// `/home/example/Code/health/notes.md`, and the reader was right.
-/// [`Step::argv`] is "the words as the shell would have run them" for exactly
-/// this reason, and on an approval screen it is the difference that decides:
-/// a relative path hides WHICH file, and the working directory it resolves
-/// against is the one thing a person cannot see by reading the command.
-#[test]
-fn two_spellings_of_one_page_describe_identically_and_name_the_resolved_path() {
-    let a = describe(&only("head -5 notes.md"));
-    let b = describe(&only("sed -n '1,5p' notes.md"));
-    assert_eq!(a, b);
-    assert_eq!(a, format!("Show the first 5 lines of {CWD}/notes.md"));
-}
-
-/// A stream page named no file, and inventing one would be the fabrication this
-/// tower refuses at every level.
-#[test]
-fn a_stream_page_says_it_was_given_its_input() {
-    assert_eq!(
-        describe(&only("head -50")),
-        "Show the first 50 lines of what it is given"
-    );
-}
-
 /// Acceptance test 1, for the third lens. `egrep` IS `grep -E`, so two
 /// spellings of one act must lift equal and the dialect must survive as a field
 /// rather than as the program's name.
@@ -565,25 +502,6 @@ fn a_search_that_redirects_or_reads_a_stream_does_not_lift() {
     }
 }
 
-/// The card sentence, which is what a person approving actually reads. A
-/// recursive search says so, because "in src" and "everything under src" are
-/// different amounts of machine to touch.
-#[test]
-fn a_search_describes_what_it_looks_for_and_where() {
-    assert_eq!(
-        describe(&only("grep -n foo notes.md")),
-        format!("Find lines matching foo in {CWD}/notes.md")
-    );
-    assert_eq!(
-        describe(&only("grep -rin foo src/geo")),
-        format!("Find lines matching foo in everything under {CWD}/src/geo, ignoring case")
-    );
-    assert_eq!(
-        describe(&only("grep -n foo")),
-        "Find lines matching foo in what it is given"
-    );
-}
-
 /// The same trap the `Search` lens found, asked of `Page`. A bare word is
 /// dropped by the level below rather than guessed at, so `cat notes` would come
 /// back with no subjects — which is the shape `… | cat` produces, and would have
@@ -671,8 +589,8 @@ fn a_page_a_listing_and_a_measure_do_not_claim_each_others_commands() {
 
 /// Acceptance test for the ninth lens. The locus `cat` shows, read for
 /// one number — and the FLAG is the product: `-l` and `-c` are different
-/// questions with different answers, so the quantity is carried, canonically
-/// spelled on the way back down, and said in words on the card.
+/// questions with different answers, so the quantity is carried, and canonically
+/// spelled on the way back down.
 #[test]
 fn a_count_of_lines_lifts_lowers_and_reads_back() {
     let original = "wc -l src/a.ts";
@@ -690,16 +608,11 @@ fn a_count_of_lines_lifts_lowers_and_reads_back() {
     assert_eq!(lowered, format!("wc -l {CWD}/src/a.ts"));
     // Gate 1: the lowered text lifts back to the same concept.
     assert_eq!(only(&lowered), concept);
-    assert_eq!(
-        describe(&concept),
-        format!("Count the lines of {CWD}/src/a.ts")
-    );
 }
 
-/// `-c` is BYTES, and the card says so — softening it to "characters" would
-/// blur the one distinction the `-c`/`-m` pair exists to draw.
+/// `-c` is BYTES, not characters: the one distinction the `-c`/`-m` pair exists to draw.
 #[test]
-fn a_count_of_bytes_says_bytes() {
+fn a_count_of_bytes_is_of_bytes() {
     let concept = only("wc -c src/a.ts");
     assert!(matches!(
         concept,
@@ -709,15 +622,11 @@ fn a_count_of_bytes_says_bytes() {
         }
     ));
     assert_eq!(lower(&concept), format!("wc -c {CWD}/src/a.ts"));
-    assert_eq!(
-        describe(&concept),
-        format!("Count the bytes of {CWD}/src/a.ts")
-    );
 }
 
 /// A stream measure named no file, exactly as a stream page does.
 #[test]
-fn a_stream_measure_says_it_was_given_its_input() {
+fn a_stream_measure_names_no_file() {
     let concept = only("wc -l");
     assert_eq!(
         concept,
@@ -727,7 +636,6 @@ fn a_stream_measure_says_it_was_given_its_input() {
         }
     );
     assert_eq!(lower(&concept), "wc -l");
-    assert_eq!(describe(&concept), "Count the lines of what it is given");
 }
 
 /// What measures and answers a different question stays in the queue.
@@ -771,20 +679,6 @@ fn a_measure_that_redirects_or_is_fed_by_xargs_does_not_lift() {
             .collect();
         assert!(lifted.is_empty(), "`{script}` lifted to {lifted:?}");
     }
-}
-
-/// The card sentence. A recursive listing says so, because "the entries of" and
-/// "everything under" are different amounts of machine to touch.
-#[test]
-fn a_listing_describes_the_locus_and_its_reach() {
-    assert_eq!(
-        describe(&only("ls src/geo")),
-        format!("List the entries of {CWD}/src/geo")
-    );
-    assert_eq!(
-        describe(&only("ls -Ra src/geo")),
-        format!("List everything under {CWD}/src/geo, hidden ones included")
-    );
 }
 
 /// Acceptance test 1 for the fifth lens: `--oneline` is DECORATION.
@@ -910,28 +804,6 @@ fn each_git_subcommand_lifts_to_its_own_concept_or_none() {
     }
 }
 
-/// The card sentence, and the one place the missing count must not read as one.
-#[test]
-fn a_history_describes_how_many_commits_and_from_where() {
-    assert_eq!(describe(&only("git log -1")), "Show the last commit");
-    assert_eq!(
-        describe(&only("git log --oneline -3")),
-        "Show the last 3 commits"
-    );
-    assert_eq!(
-        describe(&only("git log --oneline")),
-        "Show the commit history"
-    );
-    assert_eq!(
-        describe(&only("git log --oneline -1 5710b66")),
-        "Show the last commit from 5710b66"
-    );
-    assert_eq!(
-        describe(&only("git log -3 -- notes.md")),
-        format!("Show the last 3 commits touching {CWD}/notes.md")
-    );
-}
-
 /// **Gate 1 over the three working-tree concepts.** `--short` and `-q` are
 /// spellings; `-A`, `--amend` and `--no-verify` are not.
 #[test]
@@ -1022,32 +894,6 @@ fn a_commit_whose_message_was_typed_into_an_editor_does_not_lift() {
     assert!(lifted.is_empty(), "lifted to {lifted:?}");
 }
 
-/// The card sentences. Staging must never read as a write, and skipping the
-/// gate must be said outright — both are what approval is FOR.
-#[test]
-fn the_git_working_tree_cards_say_what_approval_needs() {
-    assert_eq!(
-        describe(&only("git status --short")),
-        "Show what the working tree has that the last commit does not"
-    );
-    assert_eq!(
-        describe(&only("git add -A notes.md")),
-        format!("Stage {CWD}/notes.md, deletions included")
-    );
-    assert_eq!(
-        describe(&only("git commit -m 'fix the thing'")),
-        "Commit the staged changes saying \"fix the thing\""
-    );
-    assert_eq!(
-        describe(&only("git commit --no-verify -m x")),
-        "Commit the staged changes saying \"x\" — SKIPPING the pre-commit gate"
-    );
-    assert_eq!(
-        describe(&only("git commit -F -")),
-        "Commit the staged changes with a message this command does not carry"
-    );
-}
-
 /// `--` ends the FLAGS, not the count — memview#1525. Two readers wrote
 /// `break` where the other three set a flag, so every operand after a separator
 /// vanished: the count came out short of `subjects.len()` and the row refused
@@ -1124,7 +970,6 @@ fn a_file_written_from_a_heredoc_lifts_lowers_and_reads_back() {
         lowered,
         "the lowered form is a fixpoint"
     );
-    assert_eq!(describe(&concept), format!("Write {CWD}/src/a.txt"));
 }
 
 /// Where the redirection sits on the line is spelling.
@@ -1267,10 +1112,6 @@ fn a_wait_loop_lifts_lowers_and_reads_back() {
     assert_eq!(lowered, original);
     assert_eq!(read_as(original), read_as(&lowered));
     assert_eq!(only_poll(&lowered), concept);
-    assert_eq!(
-        describe(&concept),
-        "Wait until `grep -q done /tmp/build.log` succeeds, checking every 5"
-    );
 }
 
 /// `while` waits for the check to stop succeeding; the probe is printed the
@@ -1280,7 +1121,6 @@ fn a_while_loop_waits_for_the_check_to_stop_and_layout_is_spelling() {
     let concept = only_poll("while pgrep -f 'cargo test' >/dev/null\ndo\n  sleep 2\ndone");
     assert!(matches!(&concept, Concept::Poll { until: false, every, .. } if every == "2"));
     assert_eq!(only_poll(&lower(&concept)), concept);
-    assert!(describe(&concept).starts_with("Wait while "));
 }
 
 /// A probe that is itself a test over a command's output survives whole —
@@ -1364,10 +1204,6 @@ fn a_counted_wait_carries_its_bound_and_spells_one_way() {
     ] {
         assert_eq!(only_poll(spelling), concept, "{spelling}");
     }
-    assert_eq!(
-        describe(&concept),
-        "Wait until `grep -q done /tmp/build.log` succeeds, checking every 5, at most 60 times"
-    );
 }
 
 /// `! CHECK && break` waits for the check to stop passing.

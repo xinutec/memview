@@ -40,7 +40,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::shell::{Pass, Place, Reached, Redirect, Simple};
+use crate::shell::{Place, Reached, Redirect, Simple};
 use crate::syntax::ast::{
     Arith, ArrayElement, Assignment, Brace, Command, CommandKind, Connector, ForLoop, Item,
     Parameter, ParameterOp, RedirectOp, RedirectTarget, Script, Segment, SegmentKind, Subscript,
@@ -174,7 +174,6 @@ fn walk(script: &Script, unroll: bool) -> Ran {
         unroll,
         defines: BTreeSet::new(),
         bound: BTreeMap::new(),
-        passes: Vec::new(),
         pipes: Vec::new(),
         piped: 0,
         unrolled: 0,
@@ -209,8 +208,6 @@ struct Walk {
     /// time. Restored on the way out rather than cleared: `for f` inside
     /// `for f` shadows and then gives the name back.
     bound: BTreeMap<String, String>,
-    /// The iteration each enclosing run-out loop is on, for [`Simple::passes`].
-    passes: Vec<Pass>,
     /// The place in each enclosing pipe, for [`Simple::pipes`], and the last pipe
     /// numbered.
     pipes: Vec<Place>,
@@ -291,7 +288,6 @@ impl Walk {
             heredocs: Vec::new(),
             literal: Vec::new(),
             split: Vec::new(),
-            passes: self.passes.clone(),
             pipes: self.pipes.clone(),
         };
         // The redirections are read first because a `< <(ls)` runs its commands
@@ -651,15 +647,9 @@ impl Walk {
     fn iterations(&mut self, loop_: &ForLoop, values: &[String], scope: &[usize], body: Reached) {
         let shadowed = self.bound.remove(&loop_.name);
         let before = self.out.len();
-        for (at, value) in values.iter().enumerate() {
+        for value in values {
             self.bound.insert(loop_.name.clone(), value.clone());
-            self.passes.push(Pass {
-                name: loop_.name.clone(),
-                value: value.clone(),
-                at,
-            });
             self.items(&loop_.body, scope, body);
-            self.passes.pop();
         }
         let grew = self.out.len() - before;
         let once = if values.is_empty() {

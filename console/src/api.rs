@@ -53,7 +53,6 @@ pub fn router(roster: Arc<Roster>) -> Router {
         .route("/api/sessions/{id}/earlier", get(earlier))
         .route("/api/sessions/{id}/landmarks", get(landmarks))
         .route("/api/sessions/{id}/commands", get(commands))
-        .route("/api/sessions/{id}/parse", post(parse))
         .route("/api/sessions/{id}/printed/{call}", get(printed))
         .route("/api/sessions/{id}/did", get(did))
         .route("/api/sessions/{id}/did/{at}", get(did_one))
@@ -62,6 +61,10 @@ pub fn router(roster: Arc<Roster>) -> Router {
         .route(
             "/api/sessions/{id}/workflows/{run}/agents/{agent}",
             get(workflow_agent),
+        )
+        .route(
+            "/api/sessions/{id}/workflows/{run}/agents/{agent}/printed/{call}",
+            get(agent_printed),
         )
         .route("/api/hook", post(hook))
         .route("/api/sudo", post(sudo))
@@ -984,21 +987,6 @@ async fn past(
     })
 }
 
-/// One `Bash` command, read the way the index reads it. See [`crate::parse`].
-/// The directory comes from the session, never the body, so no caller picks it.
-async fn parse(
-    State(roster): State<Arc<Roster>>,
-    Path(id): Path<String>,
-    Json(asked): Json<crate::parse::Asked>,
-) -> Json<crate::parse::Parsed> {
-    let dir = match roster.get(&id) {
-        Some(session) => Some(session.dir.to_string_lossy().into_owned()),
-        None => crate::past::dir_of(&crate::past::projects_root(), &id),
-    };
-    let home = std::env::var("HOME").unwrap_or_default();
-    Json(crate::parse::parsed(&asked, dir.as_deref(), &home))
-}
-
 /// A session's task list, without the prose — ended sessions included.
 async fn tasks(
     State(roster): State<Arc<Roster>>,
@@ -1050,16 +1038,33 @@ async fn printed(
     State(roster): State<Arc<Roster>>,
     Path((id, call)): Path<(String, String)>,
 ) -> Result<Json<crate::printed::Printed>, (StatusCode, String)> {
-    let missing = (StatusCode::NOT_FOUND, format!("no call {call} on disk"));
     let left_running = roster.get(&id).is_some_and(|session| session.runs(&call));
-    let read = move || {
-        let transcript = crate::past::transcript_of(&crate::past::projects_root(), &id)?;
-        let home = std::env::var("HOME").unwrap_or_default();
-        crate::printed::printed(&transcript, &call, &home)
-    };
-    let mut printed = off_executor(read).await?.ok_or(missing)?;
+    let transcript = move || crate::past::transcript_of(&crate::past::projects_root(), &id);
+    let mut printed = printed_in(transcript, call).await?;
     printed.running |= left_running;
     Ok(Json(printed))
+}
+
+/// GET /api/sessions/{id}/workflows/{run}/agents/{agent}/printed/{call} — the same of an
+/// agent's.
+async fn agent_printed(
+    State(roster): State<Arc<Roster>>,
+    Path((id, run, agent, call)): Path<(String, String, String, String)>,
+) -> Result<Json<crate::printed::Printed>, (StatusCode, String)> {
+    let transcript = agent_transcript(&roster, &id, &run, &agent)?;
+    printed_in(|| Some(transcript), call).await.map(Json)
+}
+
+async fn printed_in(
+    transcript: impl FnOnce() -> Option<std::path::PathBuf> + Send + 'static,
+    call: String,
+) -> Result<crate::printed::Printed, (StatusCode, String)> {
+    let missing = (StatusCode::NOT_FOUND, format!("no call {call} on disk"));
+    let read = move || {
+        let home = std::env::var("HOME").unwrap_or_default();
+        crate::printed::printed(&transcript()?, &call, &home)
+    };
+    off_executor(read).await?.ok_or(missing)
 }
 
 /// GET /api/sessions/{id}/did — what was done for each message of a stretch of
@@ -1192,20 +1197,30 @@ struct Stretched {
     to: u64,
 }
 
+fn agent_transcript(
+    roster: &Roster,
+    id: &str,
+    run: &str,
+    agent: &str,
+) -> Result<std::path::PathBuf, (StatusCode, String)> {
+    let dir = run_dir(roster, id, run)?;
+    if !crate::workflows::is_agent(agent) {
+        return Err((StatusCode::BAD_REQUEST, format!("not an agent id: {agent}")));
+    }
+    let path = crate::workflows::transcript(&dir, agent);
+    match path.is_file() {
+        true => Ok(path),
+        false => Err((StatusCode::NOT_FOUND, format!("no transcript for {agent}"))),
+    }
+}
+
 /// GET /api/sessions/{id}/workflows/{run}/agents/{agent}
 async fn workflow_agent(
     State(roster): State<Arc<Roster>>,
     Path((id, run, agent)): Path<(String, String, String)>,
     Query(asked): Query<Stretch>,
 ) -> Result<Json<Stretched>, (StatusCode, String)> {
-    let dir = run_dir(&roster, &id, &run)?;
-    if !crate::workflows::is_agent(&agent) {
-        return Err((StatusCode::BAD_REQUEST, format!("not an agent id: {agent}")));
-    }
-    let path = crate::workflows::transcript(&dir, &agent);
-    if !path.is_file() {
-        return Err((StatusCode::NOT_FOUND, format!("no transcript for {agent}")));
-    }
+    let path = agent_transcript(&roster, &id, &run, &agent)?;
     let read = move || match (asked.before, asked.after) {
         (_, Some(after)) => {
             let (events, to) = crate::past::since(&path, after);

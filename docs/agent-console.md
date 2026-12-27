@@ -1988,8 +1988,8 @@ the folder, or the machine. What an `echo` says stands over what follows it.
 
 **A step opens on the command itself**: as it ran and whole, with the program or the text it
 was given, and everything it printed. One button under the list draws all of the shell code:
-the call as a terminal would have shown it, the command as it was written, and every file it
-used. Where the steps cannot be told, that is drawn at once.
+the call as a terminal would have shown it, and the command as it was written. Where the
+steps cannot be told, that is drawn at once. A command of a workflow's agent opens the same.
 
 The words are the reader's ([evaluator.md](evaluator.md#in-words)), and a step it has none for
 is its command, shorter. So is whose each line is
