@@ -209,6 +209,34 @@ const BOOK: &[Entry] = &[
             ("upgrade", "Upgrade {*}!"),
         ],
     ),
+    // What builds and checks: their options are long, and the name of a test is last.
+    (
+        "cargo",
+        "qvrp:j:F: --release --all --workspace --locked --offline --no-fail-fast --all-targets \
+         --test= --example= --bin= --lib --bins --features= --all-features --manifest-path= \
+         --target-dir= --nocapture --test-threads= --exact --package= --success-output= \
+         --status-level= --color?",
+        &[
+            ("test --no-run", "Build the tests[ of {-p,--package}]"),
+            (
+                "test",
+                "Run the tests[ of {-p,--package}][ in {--test}][, only {*}]",
+            ),
+            (
+                "nextest run",
+                "Run the tests[ of {-p,--package}][ in {--test}][, only {*}]",
+            ),
+        ],
+    ),
+    (
+        "gradlew",
+        "qP:D: --project-dir= --console= --no-daemon --rerun-tasks --rerun --offline --tests= \
+         --stacktrace --info",
+        &[(
+            "",
+            "Run {*}[ in {--project-dir}][, only {--tests}][, with {-P}][, with {-D}]",
+        )],
+    ),
     // Phones.
     (
         "adb",

@@ -4,7 +4,7 @@ use super::super::says::Given;
 use super::names::{Lines, clipped, code, lines, one_line, prints, rewrites};
 use super::programs::{End, Language, Search, end, in_line};
 use super::{Cut, Role, Stage, bare};
-use crate::shell_ops::basename;
+use crate::shell_ops::{basename, innermost};
 
 /// What a pipeline asks for, so far.
 #[derive(Debug, Clone, Default)]
@@ -115,6 +115,27 @@ impl Asked {
                 };
                 self = self.part(code(&clipped(&one_line(filter), 60)));
             }
+            // The files that were listed are searched.
+            "xargs" if self.kind == Kind::List("files") && self.verb != "List" => {
+                let (program, args) = innermost(args).split_first()?;
+                let found = Search::read(basename(program), args)?;
+                if basename(program) != "grep" || !found.files.is_empty() || found.other {
+                    return None;
+                }
+                let listed = self.said();
+                let listed = listed.split_once(' ')?.1;
+                self = match found.names {
+                    Some(has) => {
+                        let with = if has { "with" } else { "without" };
+                        let of = format!("the files {with} {} among {listed}", found.sought);
+                        Self::of(self.kind, "Find", of)
+                    }
+                    None => Self {
+                        with: vec![found.sought],
+                        ..Self::of(Kind::Read, "Read", listed)
+                    },
+                };
+            }
             _ if in_line(program, args).is_some() => {
                 let language = Language::of(program)?;
                 self.also += &format!(", through a {language:?} program");
@@ -192,8 +213,13 @@ pub(super) enum Kind {
 /// them, and every operand has a name.
 pub(super) fn given<'a>(args: &'a [String], options: &str) -> Option<Given<'a>> {
     let given = Given::read(args, options);
-    let run = |it: &&str| it.contains("$(") || it.contains("<(") || it.contains('`');
-    (known(&given, options) && !given.operands.iter().any(run)).then_some(given)
+    let named = given.operands.iter().all(|it| !is_run(it));
+    (known(&given, options) && named).then_some(given)
+}
+
+/// Whether a word is what a command prints.
+pub(super) fn is_run(word: &str) -> bool {
+    word.contains("$(") || word.contains("<(") || word.contains('`')
 }
 
 /// Whether every option of a command is one of `options`.

@@ -1,6 +1,7 @@
 //! How what a command names is said: files, patterns, the lines `sed` picks, and a
 //! command itself, shorter.
 
+use super::programs::Search;
 use super::{Stage, bare};
 use crate::shell_ops::{basename, machine};
 
@@ -140,8 +141,16 @@ pub(super) fn ran(argv: &[String]) -> Vec<usize> {
 }
 
 /// The command itself, without what only trims what is shown, and its files by name.
-pub(super) fn shorter(stages: &[Stage]) -> String {
-    const TRIMS: &[&str] = &["head", "tail", "cut", "cat"];
+pub(crate) fn shorter(stages: &[Stage]) -> String {
+    piped(stages, &["head", "tail", "cut", "cat"])
+}
+
+/// The same with all that trims it: what the lines of a loop are from.
+pub(crate) fn whole(stages: &[Stage]) -> String {
+    piped(stages, &["cat"])
+}
+
+fn piped(stages: &[Stage], without: &[&str]) -> String {
     let mut out: Vec<String> = Vec::new();
     for (at, stage) in stages.iter().enumerate() {
         let argv = bare(&stage.argv);
@@ -149,7 +158,7 @@ pub(super) fn shorter(stages: &[Stage]) -> String {
         let Some(program) = argv.first().map(|program| basename(program)) else {
             continue;
         };
-        if at > 0 && TRIMS.contains(&program) {
+        if at > 0 && without.contains(&program) {
             continue;
         }
         let ran = ran(argv);
@@ -232,6 +241,9 @@ pub(super) enum Lines {
 /// Which lines `sed -n` prints: `640,800p`, `/from/,/to/p`.
 pub(super) fn lines(script: &str) -> Option<Lines> {
     let script = script.trim().trim_end_matches(';');
+    if let Some((found, rest)) = script.strip_prefix("$(").and_then(|it| it.rsplit_once(')')) {
+        return found_by(found, rest).map(Lines::Part);
+    }
     if script.starts_with('/') {
         let (from, rest) = delimited(script)?;
         let from = pattern_of(from, How::Basic);
@@ -269,6 +281,20 @@ pub(super) fn lines(script: &str) -> Option<Lines> {
             let more = if spans.len() > 3 { ", …" } else { "" };
             Lines::Part(format!("lines {}{more}", some.join(", ")))
         }
+    })
+}
+
+/// The lines from the one a `grep -n` finds: of `$(grep -n x f | cut -d: -f1),+9p` the
+/// `grep`, and what follows it.
+fn found_by(command: &str, rest: &str) -> Option<String> {
+    let script = crate::project::read(command).ok()?;
+    let argv = &script.commands.first()?.argv;
+    let sought = Search::read(basename(argv.first()?), argv.get(1..)?)?.sought;
+    let more = rest.strip_prefix(',').and_then(|it| it.strip_suffix('p'));
+    Some(match (rest, more?.strip_prefix('+')) {
+        (_, Some(more)) if more.parse::<u32>().is_ok() => format!("from {sought}, {more} lines on"),
+        (",$p", _) => format!("from {sought} on"),
+        _ => return None,
     })
 }
 

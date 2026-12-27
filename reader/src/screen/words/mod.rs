@@ -10,6 +10,7 @@ use serde::Serialize;
 mod acts;
 mod asked;
 mod book;
+mod checks;
 mod git;
 mod names;
 mod programs;
@@ -17,8 +18,10 @@ mod programs;
 use acts::done;
 pub(crate) use acts::{passing, past};
 use asked::{Asked, Count, Kind};
+pub(crate) use checks::{checks, counts, holds};
+pub(crate) use names::whole;
 use names::{CLOSE, OPEN, by_name, clipped, code, either, files, one_line, ran, shorter};
-use programs::{Search, asks};
+use programs::asks;
 
 use super::says::Given;
 use crate::shell_ops::{Op, basename, classify, innermost};
@@ -161,15 +164,32 @@ impl Phrase {
         self
     }
 
-    /// The same where it runs only if a check, which finds what is `held`, passes, or
-    /// only if it does not.
-    pub(crate) fn provided(self, held: &str, passes: bool) -> Self {
-        let word = if passes { "If" } else { "Unless" };
-        let told = beginning(&self.marked(), str::to_lowercase);
+    /// The same where it runs only if a check finds what is `held`.
+    pub(crate) fn provided(self, held: &str) -> Self {
+        let words = pieces(&format!("If {held}, {}", self.lower()));
+        Self { words, ..self }
+    }
+
+    /// The same, and what is done where it does not run or fails.
+    pub(crate) fn or_else(self, other: &Self) -> Self {
+        let words = pieces(&format!("{}, or else {}", self.marked(), other.lower()));
+        let does = other.role == Role::Does;
         Self {
-            words: pieces(&format!("{word} {held}, {told}")),
+            words,
+            role: if does { Role::Does } else { self.role },
             ..self
         }
+    }
+
+    /// The same, run by another program: `dev bash -c '…'`.
+    pub(crate) fn through(self, program: &str) -> Self {
+        let words = pieces(&format!("Through {}: {}", code(program), self.lower()));
+        Self { words, ..self }
+    }
+
+    /// The text its words are from, as the rest of a sentence.
+    fn lower(&self) -> String {
+        beginning(&self.marked(), str::to_lowercase)
     }
 
     /// The same with its output in a file.
@@ -333,30 +353,60 @@ pub(crate) fn within(stages: &[Stage], checked: bool) -> Phrase {
             if told.role == Role::Says && works_out(argv)
                 || checked && matches!(told.role, Role::Says | Role::Heading) =>
         {
-            let text = clipped(&one_line(&argv[1..].join(" ")), 80);
+            let text = match argv.split_first() {
+                Some((program, args)) if basename(program) == "printf" => formatted(args),
+                _ => argv[1..].join(" "),
+            };
+            let text = clipped(&one_line(&text), 80);
             Phrase::new(Role::Asks, &format!("Say {}", code(&text)))
         }
         (told, _) => told,
     }
 }
 
+/// What `printf` prints, each value in its place.
+fn formatted(args: &[String]) -> String {
+    let Some((format, values)) = args.split_first() else {
+        return String::new();
+    };
+    let mut values = values.iter();
+    let mut parts = format.split('%');
+    let mut out = parts.next().unwrap_or_default().to_string();
+    while let Some(part) = parts.next() {
+        let Some(at) = part.find(|c: char| c.is_ascii_alphabetic()) else {
+            // `%%`
+            out += "%";
+            out += parts.next().unwrap_or_default();
+            continue;
+        };
+        out += values.next().map_or("", String::as_str);
+        out += &part[at + 1..];
+    }
+    out.replace("\\n", " ")
+}
+
+/// What a loop goes over: the name each has in it, and the things, or what the lines are of.
+pub(crate) struct Over<'a> {
+    pub name: &'a str,
+    pub things: Vec<String>,
+    pub lines: bool,
+}
+
 /// Commands that stand as one: all that a group `does`, or a loop with each of the things
 /// it is `over`. The first of `stages` has their streams, the rest what they are piped into.
-pub(crate) fn together(
-    over: Option<(&str, Vec<String>)>,
-    does: &[Phrase],
-    stages: &[Stage],
-) -> Option<Phrase> {
-    let one = over.as_ref().map(|(name, _)| code(&format!("${name}")));
+pub(crate) fn together(over: Option<Over>, does: &[Phrase], stages: &[Stage]) -> Option<Phrase> {
+    let one = over.as_ref().map(|over| code(&format!("${}", over.name)));
     let shown = one.as_ref().map(|one| format!("show {one}"));
     let mut place = String::new();
     let mut steps: Vec<(String, &Phrase)> = Vec::new();
     for told in does {
-        let text = beginning(&told.marked(), str::to_lowercase);
+        let text = told.lower();
         match told.role {
-            Role::Place if steps.is_empty() => place = format!("{text}: "),
-            Role::Place => return None,
-            Role::Asks | Role::Does if Some(&text) != shown.as_ref() => steps.push((text, told)),
+            // Said with the first that is done there.
+            Role::Place => place = format!("{text}: "),
+            Role::Asks | Role::Does if Some(&text) != shown.as_ref() => {
+                steps.push((std::mem::take(&mut place) + &text, told));
+            }
             _ => {}
         }
     }
@@ -369,26 +419,45 @@ pub(crate) fn together(
             ));
         }
         steps => {
-            let told = steps.iter().map(|(text, _)| text.as_str());
-            let most = if steps.len() > 3 { 2 } else { 3 };
-            let first: Vec<&str> = told.take(most).collect();
-            match steps.len() - first.len() {
-                0 => first.join(", then "),
-                more => format!("{}, then {more} more", first.join(", then ")),
+            // What comes after a loop is not in it, and after a condition not under it.
+            let ends = |step: &Phrase| {
+                let text = step.lower();
+                let begins = |some: &[&str]| some.iter().any(|it| text.starts_with(it));
+                match (
+                    begins(&["for each ", "wait until ", "wait while "]),
+                    text.starts_with("if "),
+                ) {
+                    (true, _) => ". Then ",
+                    (_, true) => "; then ",
+                    _ => ", then ",
+                }
+            };
+            let most = if steps.len() > 3 { 2 } else { steps.len() };
+            let mut said = String::new();
+            for (nth, (text, step)) in steps[..most].iter().enumerate() {
+                said += text;
+                if nth + 1 < most {
+                    said += ends(step);
+                }
             }
+            if let (1.., Some((_, last))) = (steps.len() - most, steps[..most].last()) {
+                said += &format!("{}{} more", ends(last), steps.len() - most);
+            }
+            said
         }
     };
     let looped = over.is_some();
     let of = match over {
-        Some((_, things)) => {
+        Some(Over { things, lines, .. }) => {
             let named = things.iter().map(|it| code(&clipped(&by_name(it), 80)));
             let things = either(&named.collect::<Vec<_>>(), "and");
+            let each = if lines { "each line" } else { "each" };
             match (one, said.is_empty()) {
-                (Some(one), false) => format!("{place}for each {one} of {things}: {said}"),
-                _ => format!("{place}show each of {things}"),
+                (Some(one), false) => format!("for {each} {one} of {things}: {said}"),
+                _ => format!("show {each} of {things}"),
             }
         }
-        None => place + &said,
+        None => said,
     };
     let of = beginning(&of, str::to_uppercase);
     let asked = Asked::of(Kind::Show, "", of).through_all(&stages[1..])?;
@@ -416,52 +485,6 @@ fn beginning(text: &str, turned: fn(&str) -> String) -> String {
     turned(&text[..first]) + &text[first..]
 }
 
-/// What a check finds when it passes: `[ -f x ]`, `… | grep -q y`.
-pub(crate) fn holds(stages: &[Stage]) -> String {
-    let found = || {
-        let (last, before) = stages.split_last()?;
-        let (program, args) = innermost(&last.argv).split_first()?;
-        Some(match (basename(program), args) {
-            ("[", [test, path, _]) | ("test", [test, path]) => match test.as_str() {
-                "-s" => format!("{} is not empty", files(&[path])),
-                "-f" | "-e" | "-d" => format!("{} is there", files(&[path])),
-                _ => return None,
-            },
-            ("kill", [flag, id]) if flag == "-0" => format!("process {} runs", code(id)),
-            ("grep", _) => {
-                let found = Search::read("grep", args).filter(|it| !it.other)?;
-                let of = match (found.files.as_slice(), before) {
-                    ([], []) => return None,
-                    ([], before) => code(&shorter(before)),
-                    (some, _) => files(some),
-                };
-                format!("{of} has {}", found.sought)
-            }
-            _ => return None,
-        })
-    };
-    found().unwrap_or_else(|| code(&shorter(stages)))
-}
-
-/// Whether a command only checks something, for what comes after it.
-pub(crate) fn checks(stages: &[Stage]) -> bool {
-    let first = stages.last().and_then(|stage| stage.argv.first());
-    let checks = |program: &String| matches!(basename(program), "[" | "[[" | "test" | "grep");
-    first.is_some_and(checks) && told(stages, true).role == Role::Aside
-}
-
-/// Whether a test only compares a count with a number: `[ $n -ge 9 ]`.
-pub(crate) fn counts(stages: &[Stage]) -> bool {
-    let [Stage { argv, .. }] = stages else {
-        return false;
-    };
-    let words: Vec<&str> = argv.iter().map(String::as_str).collect();
-    let ["[", count, "-ge" | "-gt" | "-lt" | "-le" | "-eq", most, "]"] = words.as_slice() else {
-        return false;
-    };
-    most.parse::<u32>().is_ok() && !count.replace("$((", "").contains("$(")
-}
-
 /// A command without what runs it: `timeout`, `nix develop -c`. Not `xargs`, which gives
 /// it more words, or `sudo`, which gives it more rights.
 fn bare(argv: &[String]) -> &[String] {
@@ -474,14 +497,43 @@ fn bare(argv: &[String]) -> &[String] {
     }
 }
 
+/// Where a script that a command gives another shell runs.
+pub(crate) enum There {
+    Here,
+    On(String),
+    /// Here, by a program that runs what it is given: `dev bash -c '…'`.
+    Through(String),
+}
+
+impl Phrase {
+    pub(crate) fn there(self, there: &There) -> Self {
+        match there {
+            There::Here => self,
+            There::On(host) => self.on(host),
+            There::Through(program) => self.through(program),
+        }
+    }
+}
+
 /// The script the first command of a pipeline gives another shell, and the pipeline as it
-/// is there: on another machine, or here.
-pub(crate) fn elsewhere(stages: &[Stage]) -> Option<(Option<String>, Vec<Stage>)> {
+/// is there.
+pub(crate) fn elsewhere(stages: &[Stage]) -> Option<(There, Vec<Stage>)> {
     let (first, rest) = stages.split_first()?;
-    let (host, script) = match classify(&first.argv, &[], None, "~") {
-        Op::Remote { host, script } => (Some(host), script),
-        Op::RemoteRun { host, argv } => (Some(host), quoted(&argv)),
-        Op::Nested { script } => (None, script),
+    let (there, script) = match classify(&first.argv, &[], None, "~") {
+        Op::Remote { host, script } => (There::On(host), script),
+        Op::RemoteRun { host, argv } => (There::On(host), quoted(&argv)),
+        Op::Nested { script } => (There::Here, script),
+        Op::Unknown { .. } | Op::Run { .. } => {
+            let [program, .., shell, flag, script] = innermost(&first.argv) else {
+                return None;
+            };
+            let shell = matches!(basename(shell), "bash" | "sh" | "zsh");
+            if !shell || !matches!(flag.as_str(), "-c" | "-lc" | "-ec") {
+                return None;
+            }
+            let program = basename(program).to_string();
+            (There::Through(program), script.clone())
+        }
         _ => return None,
     };
     let plain = !script.contains(['|', ';', '&', '<', '>', '(', '$', '\'', '"', '`', '\n']);
@@ -489,12 +541,12 @@ pub(crate) fn elsewhere(stages: &[Stage]) -> Option<(Option<String>, Vec<Stage>)
         true => script.split_whitespace().map(str::to_string).collect(),
         false => vec![script],
     };
-    let there = Stage {
+    let given = Stage {
         words: argv.clone(),
         argv,
         ..first.clone()
     };
-    Some((host, [&[there], rest].concat()))
+    Some((there, [&[given], rest].concat()))
 }
 
 /// `echo`: a heading where the script has all of it, and what it says where a value is

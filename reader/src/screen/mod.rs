@@ -16,8 +16,8 @@ mod words;
 pub(crate) use says::{ANYTHING, Word, is_nix, python_is_silent, says};
 pub use words::{Cut, Phrase, Piece, Role};
 pub(crate) use words::{
-    Stage, acted, checks, counts, elsewhere, holds, made, passing, past, quoted, together, told,
-    within,
+    Over, Stage, There, acted, checks, counts, elsewhere, holds, made, passing, past, quoted,
+    together, told, whole, within,
 };
 
 use std::collections::VecDeque;

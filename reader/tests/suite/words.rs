@@ -226,12 +226,12 @@ fn a_command_that_does_something_is_told_by_what_it_does() {
             "Run `build.sh 60` [last 3]",
         ),
         (
-            "timeout 60 cargo test -p a | grep ok",
-            "Run `cargo test -p a`, lines with `ok`",
+            "timeout 60 cargo clippy -p a | grep ok",
+            "Run `cargo clippy -p a`, lines with `ok`",
         ),
         (
-            "nix develop --command cargo test -p a",
-            "Run `cargo test -p a`",
+            "nix develop --command cargo test -p a | grep ok",
+            "Run the tests of `a`",
         ),
         ("command -v jq", "Show where `jq` is"),
     ] {
@@ -257,7 +257,7 @@ fn a_loop_is_told_by_what_it_waits_for_or_does_with_each() {
         ),
         (
             "while pgrep -f build.sh > /dev/null; do sleep 5; done",
-            "Wait while `pgrep -f build.sh`",
+            "Wait while a process of `build.sh` runs",
         ),
         (
             "until ! kill -0 71 2> /dev/null; do sleep 5; done",
@@ -300,6 +300,30 @@ fn a_loop_is_told_by_what_it_waits_for_or_does_with_each() {
             "For each `$f` of `*.rs`: compare `$f` with `b/$f`, into `b.patch`",
         ),
         (
+            "until [ ! -e a/index.lock ] && ! pgrep -f gate > /dev/null; do sleep 5; done",
+            "Wait until `index.lock` is not there and no process of `gate` runs",
+        ),
+        (
+            "until make -q; do sleep 5; done",
+            "Wait until `make -q` works",
+        ),
+        (
+            "for i in $(seq 9); do s=$(a b); if [ \"$s\" = up ]; then echo $i; break; fi; sleep 5; done",
+            "Wait until `$s` is `up`, at most 9 times",
+        ),
+        (
+            "while read -r f b; do cp $f x; done < a/list.txt",
+            "For each line `$f` of `list.txt`: copy `$f` to `x`",
+        ),
+        (
+            "git ls-files | head -3 | while read f; do wc -l $f; done | sort",
+            "For each line `$f` of `git ls-files | head -3`: count the lines of `$f`",
+        ),
+        (
+            "for r in *; do cd $r || continue; git status -s; done",
+            "For each `$r` of `*`: in $r: show what is not committed",
+        ),
+        (
             "until ssh isis 'test -s a && grep -q x b'; do sleep 5; done",
             "Wait until `a` is not empty and `b` has `x` on isis",
         ),
@@ -308,31 +332,100 @@ fn a_loop_is_told_by_what_it_waits_for_or_does_with_each() {
     }
 }
 
-/// What runs only where a check passes, or fails, is told with it.
+/// What runs only where a check passes, or fails, is told with it, and nothing after it is.
 #[test]
 fn a_command_that_a_check_lets_run_is_told_with_the_check() {
     for (command, words) in [
         (
-            "for f in *.rs; do grep -q x $f && rm $f; done",
-            "For each `$f` of `*.rs`: if `$f` has `x`, remove `$f`",
+            "for f in *.rs; do grep -q x $f && cp $f b; done",
+            "For each `$f` of `*.rs`: if `$f` has `x`, copy `$f` to `b`",
         ),
         (
             "for f in *.rs; do ! grep -q x $f && echo \"no $f\"; done",
-            "For each `$f` of `*.rs`: unless `$f` has `x`, say `no $f`",
+            "For each `$f` of `*.rs`: if `$f` has no `x`, say `no $f`",
         ),
         (
-            "(cd a && [ -f x ] && rm x && make) | tail -3",
-            "In a: if `x` is there, remove `x`, then run `make` [last 3]",
+            "for f in *; do [ -s $f ] && echo \"ok $f\" || printf '%-9s gone\\n' \"$f\"; done",
+            "For each `$f` of `*`: if `$f` is not empty, say `ok $f`, or else say `$f gone`",
         ),
         (
-            "for f in *; do ssh isis \"test -f $f\" && [ -s $f ] && rm $f; done",
-            "For each `$f` of `*`: if `$f` is there on isis and `$f` is not empty, remove `$f`",
+            "for f in *; do ssh isis \"test -f $f\" && [ -s $f ] && cp $f b; done",
+            "For each `$f` of `*`: if `$f` is there on isis and `$f` is not empty, copy `$f` to `b`",
+        ),
+        (
+            "for r in */; do [ -d $r/.git ] || continue; echo \"== $r\"; git -C $r fetch; done",
+            "For each `$r` of `*`: if `.git` is there, say `== $r`, then fetch in `$r`",
+        ),
+        (
+            "for i in 1 2; do if git push -q; then echo \"at $i\"; exit 0; fi; sleep 9; make; done",
+            "For each `$i` of `1` and `2`: if `git push -q` works, say `at $i`, then stop; then wait 9 s, then run `make`",
+        ),
+        (
+            "(if [ $n -gt 3 ]; then make; else echo few; fi) | cat",
+            "If `$n` is over 3, run `make`, or else say `few`",
+        ),
+        (
+            "(cd a && [ -f x ] && mv x y && make; cd ../b; ls) | tail -3",
+            "In a: if `x` is there, move `x` to `y`, then run `make`; then in ../b: list this folder [last 3]",
+        ),
+        (
+            "{ make || make clean; make b || echo no; } | cat",
+            "Run `make`, or else run `make clean`, then run `make b`",
+        ),
+        (
+            "{ until [ -s a ]; do sleep 1; done; cat a; } | cat",
+            "Wait until `a` is not empty. Then read `a`",
         ),
     ] {
         assert_eq!(told(command), [words], "{command}");
     }
-    let unsure = "for f in *; do [ -f $f ] || rm $f; done";
-    assert_eq!(told(unsure), [format!("Run `{unsure}`")]);
+    // Where the rest of these run, and on which of two checks, is not told apart.
+    for unsure in [
+        "for f in *; do [ -d $f ] && cd $f; ls; done",
+        "for f in *; do [ -f $f ] || [ -d $f ] && cat $f; done",
+        "for f in *; do make $f & done",
+    ] {
+        assert_eq!(told(unsure), [format!("Run `{unsure}`")]);
+    }
+}
+
+/// What models write again and again, by what it is for.
+#[test]
+fn a_common_way_to_write_a_thing_is_told_as_that_thing() {
+    for (command, words) in [
+        (
+            "sed -n \"$(grep -n 'fn a' src/x.rs | head -1 | cut -d: -f1),+20p\" src/x.rs",
+            "Read `x.rs`, from `fn a`, 20 lines on",
+        ),
+        (
+            "find src -name '*.ts' | xargs grep -l 'a b'",
+            "Find the files with `a b` among `*.ts` in `src`",
+        ),
+        (
+            "git ls-files | grep rs | xargs grep -h x | wc -l",
+            "Count the lines with `x` in the tracked files with `rs`",
+        ),
+        (
+            "scripts/dev bash -c 'cd a && make; cd ../b && make c'",
+            "Through `dev`: in a: run `make`, then in ../b: run `make c`",
+        ),
+        (
+            "diff <(sort a) b/c",
+            "Compare what `sort a` prints with `c`",
+        ),
+        (
+            "cargo test --release -p a --test b -- c::d --nocapture > log 2>&1",
+            "Run the tests of `a` in b, only `c::d`, into `log`",
+        ),
+        (
+            "./gradlew -q --project-dir x/android :core:test --tests '*A*'",
+            "Run `:core:test` in android, only `*A*`",
+        ),
+        ("git checkout -- a/x.rs", "Put back `x.rs` as committed"),
+        ("git restore --staged a/x.rs", "Unstage `x.rs`"),
+    ] {
+        assert_eq!(told(command), [words], "{command}");
+    }
 }
 
 /// A wait is told the same however it is spelled.
@@ -634,7 +727,7 @@ fn a_command_used_in_a_way_not_known_stands_for_itself() {
         "task show 1 2",
         "cat f | xargs rm",
         "cat $(find . -name x)",
-        "diff <(sort a) <(sort b)",
+        "git checkout a",
     ] {
         assert_eq!(told(command), [format!("Run `{command}`")], "{command}");
     }

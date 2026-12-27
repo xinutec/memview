@@ -260,7 +260,7 @@ impl<'a> Run<'a> {
         let lines = ran.map(|act| act.lines).fold(Lines::none(), Lines::or);
         if !matches!(command.kind, CommandKind::Function(_)) {
             let act = Act::of(command.span.of(&screen.text).to_string(), lines);
-            let told = self.made_of(command, Vec::new());
+            let told = self.made_of(command, Vec::new(), false);
             let phrase = told.unwrap_or_else(|| Phrase::verbatim(&act.command));
             self.show(Act { phrase, ..act }, None);
         }

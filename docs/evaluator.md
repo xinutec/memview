@@ -563,10 +563,13 @@ something (`grep x f`), narrows it (`| grep -v y`) and trims what is shown of it
   out, `$(nix build)/bin/plan-run`, goes by the end of it, and no file is named by that.
 - **A name is as short as it can be**: a file without its folders, unless another one of the
   same name is beside it. What stands behind the phrase is the command as it ran.
-- **A loop is told by what it waits for, or by what it does with each of its things**, and a
-  group by what is in it: the first steps, and how many more. What runs only where a check
-  passes is told with the check: `if x is there, remove x`. One with another condition
-  inside stands for itself.
+- **A loop is told by what it waits for, or by what it does with each of its things** or of
+  the lines it reads, and a group by what is in it: the first steps, and how many more.
+- **A condition is told the same however it is written**, by what its check has found
+  (`words/checks.rs` has each in words for passing and for failing): `[ -f x ] && a || b`,
+  `if`, and `[ -f x ] || continue` before all the rest. A step says what it hangs on, and one
+  after it that does not begins again: `if x is there, a, then b; then c`. What cannot be
+  told with all it hangs on stands for itself.
 - **A program is told by the files its text writes, or reads.** Where it also uses some that
   it does not name, the phrase says no more than that it writes these.
 

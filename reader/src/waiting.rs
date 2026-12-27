@@ -105,12 +105,15 @@ fn breaks_on(item: &Item) -> Option<(Vec<Item>, bool)> {
     let CommandKind::If(branch) = &command.kind else {
         return None;
     };
-    let ([Item::List(then)], [Item::List(check)]) =
+    let ([says @ .., Item::List(then)], [Item::List(check)]) =
         (branch.then.as_slice(), branch.condition.as_slice())
     else {
         return None;
     };
-    let plain = branch.otherwise.is_none() && !list.first.negated && command.redirects.is_empty();
+    let plain = says.iter().all(only_says)
+        && branch.otherwise.is_none()
+        && !list.first.negated
+        && command.redirects.is_empty();
     (plain && then.rest.is_empty() && is_break(&then.first)).then(|| sense(check.clone()))
 }
 
@@ -135,12 +138,21 @@ fn words(pipeline: &Pipeline) -> Option<Vec<String>> {
     })
 }
 
+/// Whether an item is an `echo` that prints what is in the script.
+fn only_says(item: &Item) -> bool {
+    let Item::List(list) = item else {
+        return false;
+    };
+    let says = words(&list.first).is_some_and(|it| it.first().is_some_and(|it| it == "echo"));
+    says && list.rest.is_empty() && !list.background
+}
+
 fn is_break(pipeline: &Pipeline) -> bool {
     words(pipeline).is_some_and(|it| it == ["break"])
 }
 
 /// `sleep X` and nothing else: by its name or its path, or behind `command`.
-fn is_pause(item: &Item) -> bool {
+pub(crate) fn is_pause(item: &Item) -> bool {
     let Item::List(list) = item else {
         return false;
     };

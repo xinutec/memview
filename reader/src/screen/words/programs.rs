@@ -2,7 +2,7 @@
 
 use super::super::says::Given;
 use super::acts::{is_far, passing};
-use super::asked::{Asked, Count, Kind, given};
+use super::asked::{Asked, Count, Kind, given, is_run, known};
 use super::book;
 use super::git::git;
 use super::names::{
@@ -61,9 +61,15 @@ pub(super) fn asks(program: &str, args: &[String], stage: &Stage) -> Option<Aske
             Asked::of(Kind::Do, "Change", files(&operands)).part(script)
         }
         "sed" => {
-            let given = given(args, "nEre:")?;
+            let given = Given::read(args, "nEre:");
+            if !known(&given, "nEre:") {
+                return None;
+            }
             let mut operands = given.operands.clone();
             let script = given.value('e').or_else(|| first_of(&mut operands))?;
+            if operands.iter().any(|it| is_run(it)) {
+                return None;
+            }
             let asked = Asked::read(named(&operands))?;
             let scripts = given.flags.iter().filter(|(flag, _)| *flag == 'e').count();
             match (given.has("n"), lines(script)) {
@@ -143,11 +149,24 @@ pub(super) fn asks(program: &str, args: &[String], stage: &Stage) -> Option<Aske
             show(&format!("where {} {is}", files(&given.operands)))
         }
         "diff" | "cmp" => {
-            let given = given(args, "rquwbBNsU: --brief --color?")?;
+            let given = Given::read(args, "rquwbBNsU: --brief --color?");
             let [a, b] = given.operands.as_slice() else {
                 return None;
             };
-            Asked::of(Kind::Show, "Compare", names(&[a, b]).join(" with "))
+            let printed = |it: &str| {
+                let command = it.strip_prefix("<(")?.strip_suffix(')')?;
+                Some(format!(
+                    "what {} prints",
+                    code(&clipped(&one_line(command), 48))
+                ))
+            };
+            let (first, second) = (printed(a), printed(b));
+            let named = names(&[a, b]);
+            let of = [
+                first.unwrap_or(named[0].clone()),
+                second.unwrap_or(named[1].clone()),
+            ];
+            Asked::of(Kind::Show, "Compare", of.join(" with "))
         }
         "jq" => {
             let given = given(args, "rcsSMC")?;

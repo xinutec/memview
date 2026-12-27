@@ -142,6 +142,20 @@ fn command_of(command: &str, args: &[String]) -> Option<Asked> {
             does("Pull", String::new())
         }
         "push" => push(args)?,
+        "checkout" | "restore" if args.first().is_some_and(|arg| arg == "--") => does(
+            "Put back",
+            format!("{} as committed", files(&Given::read(args, "").operands)),
+        ),
+        "restore" => {
+            let given = given(args, "S --staged")?;
+            match given.has("S") || given.has("--staged") {
+                true => does("Unstage", files(&given.operands)),
+                false => does(
+                    "Put back",
+                    format!("{} as committed", files(&given.operands)),
+                ),
+            }
+        }
         "add" => {
             let given = given(args, "Af --all")?;
             does(

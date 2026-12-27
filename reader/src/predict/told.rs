@@ -3,14 +3,14 @@
 
 use super::shown::{Screen, made_up};
 use super::{Bound, Held, Run, bound_names};
-use crate::screen::{self, Phrase, Stage};
+use crate::screen::{self, Over, Phrase, Role, Stage, There};
 use crate::shell::Reached;
 use crate::shell_ops::{Op, classify};
 use crate::syntax::ast::{
-    AndOr, Command, CommandKind, Connector, Item, Pipeline, RedirectOp, RedirectTarget, Segment,
-    SegmentKind, Word,
+    AndOr, Command, CommandKind, Conditional, Connector, Item, Pipeline, RedirectOp,
+    RedirectTarget, Segment, SegmentKind, Word,
 };
-use crate::waiting::{Wait, wait};
+use crate::waiting::{Wait, is_pause, wait};
 
 impl Run<'_> {
     /// A pipeline in words, by the names bound now, and the machine it runs on where that
@@ -18,17 +18,19 @@ impl Run<'_> {
     pub(super) fn in_words(&self, pipeline: &Pipeline) -> (Phrase, Option<String>) {
         let verbatim = || Phrase::verbatim(&self.spelled(pipeline));
         let Some(stages) = self.stages(&pipeline.commands) else {
-            let made = pipeline.commands.split_first();
-            let told = made.and_then(|(first, rest)| self.made_of(first, self.stages(rest)?));
+            let told = self.made(&pipeline.commands, false);
             return (told.unwrap_or_else(verbatim), None);
         };
         let always = |it: &Screen| it.given == Reached::Always;
         let always = self.screen.as_ref().is_none_or(always);
         match screen::elsewhere(&stages) {
-            Some((host, there)) => {
-                let told = self.script_of(&there);
-                let told = told.unwrap_or_else(|| screen::told(&there, always));
-                (told, host)
+            Some((there, stages)) => {
+                let told = self.script_of(&stages);
+                let told = told.unwrap_or_else(|| screen::told(&stages, always));
+                match there {
+                    There::On(host) => (told, Some(host)),
+                    there => (told.there(&there), None),
+                }
             }
             None => (screen::told(&stages, always), None),
         }
@@ -49,17 +51,18 @@ impl Run<'_> {
         };
         let mut far = self.clone();
         far.screen = Some(Screen::new(script));
-        far.made_of(&group, rest.to_vec())
+        far.made_of(&group, rest.to_vec(), false)
     }
 
     /// A command made of others in words: a loop by what it waits for or does with each
     /// of its things, a group by what is in it. `rest` is what it is piped into.
-    pub(super) fn made_of(&self, command: &Command, rest: Vec<Stage>) -> Option<Phrase> {
-        let mut inside = self.clone();
-        match bound_names(command) {
-            Some(names) => inside.vars.retain(|name, _| !names.contains(name)),
-            None => inside.vars.clear(),
-        }
+    pub(super) fn made_of(
+        &self,
+        command: &Command,
+        rest: Vec<Stage>,
+        checked: bool,
+    ) -> Option<Phrase> {
+        let inside = self.bound_in(command);
         if let (Some((mut wait, counted)), true) = (inside.waits(command), rest.is_empty()) {
             // `until ! x` is `while x`.
             if let [Item::List(AndOr { first, rest, .. })] = wait.probe.as_mut_slice()
@@ -75,62 +78,202 @@ impl Run<'_> {
                 counted,
             ));
         }
-        let (items, over) = match &command.kind {
-            CommandKind::For(it) if !it.select => {
-                let things = it.words.iter().map(|word| self.as_written(word)).collect();
-                (&it.body, Some((it.name.as_str(), things)))
-            }
-            CommandKind::Group(items) | CommandKind::Subshell(items) => (items, None),
-            _ => return None,
-        };
-        let mut does = Vec::new();
-        for item in items {
-            let Item::List(list) = item else { continue };
-            let links = list.rest.iter();
-            if list.background || links.clone().any(|link| link.connector == Connector::Or) {
-                return None;
-            }
-            // What the next one runs only on.
-            let mut check: Option<(String, bool)> = None;
-            for pipeline in std::iter::once(&list.first).chain(links.map(|link| &link.pipeline)) {
-                if inside.checks(pipeline) {
-                    let (held, passes) = (inside.held(pipeline)?, !pipeline.negated);
-                    check = Some(match check {
-                        None => (held, passes),
-                        Some((before, true)) if passes => (format!("{before} and {held}"), true),
-                        Some(_) => return None,
-                    });
-                    continue;
-                }
-                let told = match inside.stages(&pipeline.commands) {
-                    None => {
-                        let (first, rest) = pipeline.commands.split_first()?;
-                        inside.made_of(first, inside.stages(rest)?)?
-                    }
-                    Some(stages) => match screen::elsewhere(&stages) {
-                        Some((host, there)) => {
-                            let told = inside.script_of(&there);
-                            let checked = check.is_some();
-                            let told = told.unwrap_or_else(|| screen::within(&there, checked));
-                            match host {
-                                Some(host) => told.on(&host),
-                                None => told,
-                            }
-                        }
-                        None => screen::within(&stages, check.is_some()),
-                    },
-                };
-                does.push(match check.take() {
-                    Some((held, passes)) => told.provided(&held, passes),
-                    None => told,
-                });
-            }
-        }
         let mut itself = Stage::default();
         self.streams_of(command, &mut itself);
+        let over = |name, things, lines| {
+            let of = Over {
+                name,
+                things,
+                lines,
+            };
+            Some(of)
+        };
+        let (does, over) = match &command.kind {
+            CommandKind::For(it) if !it.select => {
+                let things = it.words.iter().map(|word| self.as_written(word)).collect();
+                (
+                    inside.steps(&it.body, false)?,
+                    over(&it.name, things, false),
+                )
+            }
+            CommandKind::While(it) if !it.until => {
+                let (name, things) = (reads(&it.condition)?, std::mem::take(&mut itself.from));
+                let things = Some(things).filter(|things| !things.is_empty())?;
+                (inside.steps(&it.body, false)?, over(name, things, true))
+            }
+            CommandKind::Group(items) | CommandKind::Subshell(items) => {
+                (inside.steps(items, checked)?, None)
+            }
+            CommandKind::If(it) => (vec![inside.either_of(it)?], None),
+            _ => return None,
+        };
         let mut stages = vec![itself];
         stages.extend(rest);
         screen::together(over, &does, &stages)
+    }
+
+    /// Each of these commands in words, with what it runs only on. What an `echo` says is
+    /// told where these are `checked` whether they run.
+    fn steps(&self, items: &[Item], checked: bool) -> Option<Vec<Phrase>> {
+        let mut does: Vec<Phrase> = Vec::new();
+        for (at, item) in items.iter().enumerate() {
+            let Item::List(list) = item else { continue };
+            if list.background {
+                return None;
+            }
+            // `CHECK || continue`: the rest runs only where it passes.
+            if let [link] = list.rest.as_slice()
+                && self.checks(&list.first)
+                && self.is(&link.pipeline, &["continue", "exit", "return"])
+            {
+                let or = link.connector == Connector::Or;
+                let held = self.runs_where(&list.first, or)?;
+                let rest = self.steps(&items[at + 1..], true)?;
+                let rest = screen::together(None, &rest, &[Stage::default()])?;
+                does.push(rest.provided(&held));
+                return Some(does);
+            }
+            does.extend(self.chain(list, checked)?);
+        }
+        Some(does)
+    }
+
+    /// What `a && b || c` does: all of it one step where it hangs on a check.
+    fn chain(&self, list: &AndOr, checked: bool) -> Option<Vec<Phrase>> {
+        let is_place = |told: &Phrase| told.role == Role::Place;
+        let mut held: Option<String> = None;
+        let (mut places, mut ran): (Vec<Phrase>, Vec<Phrase>) = Default::default();
+        let mut other: Option<Phrase> = None;
+        let links = list.rest.iter();
+        let links = links.map(|link| (link.connector == Connector::Or, &link.pipeline));
+        let all = std::iter::once((false, &list.first)).chain(links);
+        for (nth, (or, pipeline)) in all.enumerate() {
+            if let Some(next) = list.rest.get(nth)
+                && self.checks(pipeline)
+            {
+                let next = next.connector == Connector::Or;
+                let found = self.runs_where(pipeline, !next)?;
+                if ran.iter().all(is_place) {
+                    places.append(&mut ran);
+                }
+                held = Some(match held {
+                    _ if !ran.is_empty() || or => return None,
+                    Some(_) if next => return None,
+                    Some(before) => format!("{before} and {found}"),
+                    None => found,
+                });
+                continue;
+            }
+            let told = self.step(pipeline, checked || held.is_some())?;
+            match (told.words.is_empty(), or && !ran.is_empty()) {
+                (true, _) => {}
+                // `cd a || exit`
+                (_, true) if ran.iter().all(is_place) => {}
+                _ if other.is_some() => return None,
+                (_, true) => other = Some(told),
+                (_, false) => ran.push(told),
+            }
+        }
+        if let Some(held) = held.filter(|_| !ran.is_empty()) {
+            // Where the rest runs is not told apart.
+            if ran.iter().any(is_place) {
+                return None;
+            }
+            ran = vec![screen::together(None, &ran, &[Stage::default()])?.provided(&held)];
+        }
+        if let Some(other) = other {
+            let last = ran.pop()?;
+            ran.push(last.or_else(&other));
+        }
+        Some([places, ran].concat())
+    }
+
+    /// One pipeline of a group in words, wherever it runs.
+    fn step(&self, pipeline: &Pipeline, checked: bool) -> Option<Phrase> {
+        let Some(stages) = self.stages(&pipeline.commands) else {
+            return self.made(&pipeline.commands, checked);
+        };
+        if self.is(pipeline, &["exit", "return", "break"]) {
+            return Some(Phrase::new(Role::Does, "Stop"));
+        }
+        if self.is(pipeline, &["continue"]) {
+            return Some(Phrase::new(Role::Does, "Go on to the next"));
+        }
+        let Some((there, stages)) = screen::elsewhere(&stages) else {
+            return Some(screen::within(&stages, checked));
+        };
+        let told = self.script_of(&stages);
+        let told = told.unwrap_or_else(|| screen::within(&stages, checked));
+        Some(told.there(&there))
+    }
+
+    /// A pipeline with a command in it that is made of others: that first, or a loop over
+    /// the lines that others print.
+    fn made(&self, commands: &[Command], checked: bool) -> Option<Phrase> {
+        let simple = |it: &Command| matches!(it.kind, CommandKind::Simple(_));
+        let at = commands.iter().position(|it| !simple(it))?;
+        let rest = self.stages(&commands[at + 1..])?;
+        let (command, before) = (&commands[at], self.stages(&commands[..at])?);
+        if before.is_empty() {
+            return self.made_of(command, rest, checked);
+        }
+        let CommandKind::While(it) = &command.kind else {
+            return None;
+        };
+        let over = Over {
+            name: reads(&it.condition).filter(|_| !it.until)?,
+            things: vec![screen::whole(&before)],
+            lines: true,
+        };
+        let does = self.bound_in(command).steps(&it.body, false)?;
+        let mut itself = Stage::default();
+        self.streams_of(command, &mut itself);
+        let stages = [&[itself], rest.as_slice()].concat();
+        screen::together(Some(over), &does, &stages)
+    }
+
+    /// This run in a command made of others, which binds names of its own.
+    fn bound_in(&self, command: &Command) -> Self {
+        let mut inside = self.clone();
+        match bound_names(command) {
+            Some(names) => inside.vars.retain(|name, _| !names.contains(name)),
+            None => inside.vars.clear(),
+        }
+        inside
+    }
+
+    /// `if`, by what its check finds and what each arm does.
+    fn either_of(&self, it: &Conditional) -> Option<Phrase> {
+        let arm =
+            |items: &[Item]| screen::together(None, &self.steps(items, true)?, &[Stage::default()]);
+        let [Item::List(AndOr { first, rest, .. })] = it.condition.as_slice() else {
+            return None;
+        };
+        let held = match rest.is_empty() {
+            true => self.runs_where(first, true)?,
+            false => self.checked(&it.condition)?,
+        };
+        let told = arm(&it.then)?.provided(&held);
+        Some(match &it.otherwise {
+            Some(items) => told.or_else(&arm(items)?),
+            None => told,
+        })
+    }
+
+    /// What a check has found where what comes after it runs, `passes` where that is on its
+    /// passing.
+    fn runs_where(&self, it: &Pipeline, passes: bool) -> Option<String> {
+        self.held(it, passes != it.negated)
+    }
+
+    /// Whether a pipeline is one of these commands alone.
+    fn is(&self, it: &Pipeline, names: &[&str]) -> bool {
+        let stages = self.stages(&it.commands).unwrap_or_default();
+        let [Stage { argv, .. }] = stages.as_slice() else {
+            return false;
+        };
+        argv.first()
+            .is_some_and(|name| names.contains(&name.as_str()))
     }
 
     /// The wait a loop is, but for a pause that comes first, and whether it also ends by
@@ -152,7 +295,12 @@ impl Run<'_> {
                 }
                 it.body.retain(|item| !binds(item));
             }
-            CommandKind::For(it) if wait(command).is_none() => it.body.reverse(),
+            CommandKind::For(it) if wait(command).is_none() => {
+                it.body.retain(|item| !binds(item));
+                if it.body.first().is_some_and(is_pause) {
+                    it.body.reverse();
+                }
+            }
             _ => {}
         }
         Some((wait(&plain)?, counted))
@@ -169,28 +317,35 @@ impl Run<'_> {
             (_, true) => " or ",
             _ => " and ",
         };
-        let held = |it: &Pipeline| self.held(it).filter(|_| !it.negated);
+        let held = |it: &Pipeline| self.held(it, !it.negated);
         let pipelines = std::iter::once(first).chain(rest.iter().map(|link| &link.pipeline));
         let held: Option<Vec<String>> = pipelines.map(held).collect();
         Some(held?.join(word))
     }
 
-    /// What a pipeline finds when it passes.
-    fn held(&self, it: &Pipeline) -> Option<String> {
+    /// What a pipeline finds when it `passes`, or when it does not, whatever a `!` makes of
+    /// it.
+    fn held(&self, it: &Pipeline, passes: bool) -> Option<String> {
         let stages = self.stages(&it.commands)?;
-        let Some((host, there)) = screen::elsewhere(&stages) else {
-            return Some(screen::holds(&stages));
+        let Some((there, stages)) = screen::elsewhere(&stages) else {
+            return Some(screen::holds(&stages, passes));
         };
-        let held = match there.as_slice() {
+        let held = match stages.as_slice() {
             [only] => {
                 let (far, items) = self.far(only)?;
-                far.checked(&items)?
+                match items.as_slice() {
+                    [Item::List(AndOr { first, rest, .. })] if rest.is_empty() => {
+                        far.held(first, passes != first.negated)?
+                    }
+                    _ if passes => far.checked(&items)?,
+                    _ => return None,
+                }
             }
-            there => screen::holds(there),
+            stages => screen::holds(stages, passes),
         };
-        Some(match host {
-            Some(host) => format!("{held} on {host}"),
-            None => held,
+        Some(match there {
+            There::On(host) => format!("{held} on {host}"),
+            _ => held,
         })
     }
 
@@ -297,6 +452,34 @@ impl Run<'_> {
         };
         word.segments.iter().map(part).collect()
     }
+}
+
+/// The name a `while read` gives each line.
+fn reads(condition: &[Item]) -> Option<&str> {
+    let [Item::List(AndOr { first, rest, .. })] = condition else {
+        return None;
+    };
+    let ([only], []) = (first.commands.as_slice(), rest.as_slice()) else {
+        return None;
+    };
+    let CommandKind::Simple(simple) = &only.kind else {
+        return None;
+    };
+    let words = simple
+        .words
+        .iter()
+        .map(|word| match word.segments.as_slice() {
+            [
+                Segment {
+                    kind: SegmentKind::Literal(text),
+                    ..
+                },
+            ] => text.as_str(),
+            _ => "",
+        });
+    let mut words = words.filter(|word| !word.starts_with('-'));
+    words.next().filter(|word| *word == "read")?;
+    words.next().filter(|name| !name.is_empty())
 }
 
 /// Whether an item does nothing but bind names.
