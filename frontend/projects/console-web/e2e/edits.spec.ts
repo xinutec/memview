@@ -14,12 +14,14 @@ import {
   mockRunner,
   nth,
   openParse,
+  openTools,
   routeStream,
   settleTransforms,
   test,
   type Call,
   type Overview,
   type Part,
+  type Phrase,
   type Printed,
   type Run,
   type Stretched,
@@ -57,29 +59,57 @@ test('a shell command opens as written and as read @ phone width', async ({ page
   await expectCleanLayout(page, testInfo, { root: SHEET });
 });
 
-test('what a command printed stands under it @ phone width', async ({ page }, testInfo) => {
-  // Paths and output are the widest strings there are, and the sheet has a rule down
+test('a command is told in steps, each opening on itself @ phone width', async ({
+  page,
+}, testInfo) => {
+  // Paths and output are the widest strings there are, and an opened step has a rule down
   // their side: this is where they would push it sideways.
   const path =
     '/home/example/Code/health/lean/.lake/build/lib/Verified/Geo/WalkAnnotate.olean.private';
+  const told = (role: Phrase['role'], ...words: string[]): Phrase => ({
+    words: words.map((text, at) => ({ text, code: at % 2 === 1 })),
+    role,
+    reads: false,
+  });
+  const whole = { more: 0, sure: true };
   const parts: Part[] = [
-    { by: [{ command: 'cd ~/Code/health', silent: true }], lines: [], more: 0, sure: true },
     {
-      by: [{ command: 'echo "== the gate"', silent: false }],
-      lines: ['== the gate'],
-      more: 0,
-      sure: true,
+      by: [
+        { command: 'cd ~/Code/health', silent: true, phrase: told('place', 'in ~/Code/health') },
+      ],
+      lines: [],
+      ...whole,
     },
     {
-      by: [{ command: `ls -l ${path}`, silent: false, host: 'isis' }],
-      lines: [`-rw-r--r-- 1 example staff 183224 Dec 24 20:43 ${path}`],
-      more: 0,
-      sure: true,
+      by: [{ command: 'echo "== the gate"', silent: false, phrase: told('heading') }],
+      lines: ['== the gate'],
+      ...whole,
     },
     {
       by: [
-        { command: 'nix develop -c lake build', silent: false },
-        { command: 'cat /tmp/lean-gate.log', silent: false },
+        {
+          command: `ls -l ${path}`,
+          silent: false,
+          host: 'isis',
+          phrase: told('asks', 'List ', 'WalkAnnotate.olean.private'),
+        },
+      ],
+      lines: [`-rw-r--r-- 1 example staff 183224 Dec 24 20:43 ${path}`],
+      ...whole,
+    },
+    {
+      by: [
+        {
+          command: "python3 - <<'E'",
+          silent: false,
+          given: Array.from({ length: 30 }, (_, at) => `print(${at})`).join('\n'),
+          phrase: told('asks', 'Run a Python program'),
+        },
+        {
+          command: 'nix develop -c lake build',
+          silent: false,
+          phrase: told('asks', 'Run ', 'lake build'),
+        },
       ],
       lines: Array.from({ length: 40 }, (_, at) => `[${at}/40] Built Verified.Geo`),
       more: 0,
@@ -91,24 +121,50 @@ test('what a command printed stands under it @ phone width', async ({ page }, te
   const asked: string[] = [];
   await page.route('**/api/sessions/*/printed/*', (r) => {
     asked.push(new URL(r.request().url()).pathname);
-    return r.fulfill({ json: { parts, running: true } satisfies Printed });
+    return r.fulfill({ json: { parts, running: true, gone: false } satisfies Printed });
   });
   await page.goto(`/s/${RUNNING.id}`);
-  await openParse(page);
+  await openTools(page);
+  await page.getByRole('button', { name: /verified_cli/ }).click();
 
   const sheet = page.locator(SHEET);
-  await expect(sheet.locator('app-printed .heading')).toHaveText('== the gate');
-  await expect(sheet.locator('app-printed .host')).toHaveText('isis');
-  await expect(sheet.locator('app-printed .likely .command')).toHaveCount(2);
-  await expect(sheet.locator('app-printed .note').first()).toContainText('Still running');
+  const steps = sheet.locator('app-steps details');
+  await expect(steps).toHaveCount(2);
+  await settleTransforms(page);
+  await expect(sheet.locator('app-steps > .heading')).toHaveText('the gate');
+  await expect(sheet.locator('app-steps .place')).toHaveText([
+    'in ~/Code/health',
+    'on isis',
+    'on this machine again',
+  ]);
+  await expect(steps.last().locator('.result')).toHaveText('40 lines');
+  await expect(steps.last().locator('.preview.likely')).toContainText('[3/40]');
+  await expect(sheet.locator('app-steps > .note')).toContainText('Still running');
   expect(asked).toHaveLength(1);
   expect(asked[0]).toMatch(new RegExp(`/api/sessions/${RUNNING.id}/printed/toolu_`));
   await expectCleanLayout(page, testInfo, { root: SHEET });
 
-  const more = sheet.getByRole('button', { name: '28 more lines' });
+  const row = steps.last().locator('summary');
+  expect((await row.boundingBox())?.height).toBeGreaterThanOrEqual(48);
+  await row.click();
+  await expect(steps.last().locator('.preview')).toBeHidden();
+  await expect(steps.last().locator('.command')).toHaveText([
+    "python3 - <<'E'",
+    'nix develop -c lake build',
+  ]);
+  await expectCleanLayout(page, testInfo, { root: SHEET });
+  const more = steps.last().getByRole('button', { name: '18 more lines of it' });
   expect((await more.boundingBox())?.height).toBeGreaterThanOrEqual(48);
   await more.click();
-  await expect(sheet.locator('app-printed .lines').last()).toContainText('[39/40]');
+  await expect(steps.last().locator('.given')).toContainText('print(29)');
+  await expect(steps.last().locator('.lines')).toContainText('[39/40]');
+
+  // All of the shell code, behind one button.
+  await expect(sheet.locator('.raw')).toHaveCount(0);
+  await sheet.getByRole('button', { name: 'Show the shell code' }).click();
+  await expect(sheet.locator('.raw')).toContainText('nix develop -c lake build');
+  await expect(sheet.locator('.step').first()).toBeVisible();
+  await expectCleanLayout(page, testInfo, { root: SHEET });
 });
 
 test('a command whose output cannot be read says so @ phone width', async ({ page }) => {

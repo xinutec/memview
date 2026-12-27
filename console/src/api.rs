@@ -1050,18 +1050,16 @@ async fn printed(
     State(roster): State<Arc<Roster>>,
     Path((id, call)): Path<(String, String)>,
 ) -> Result<Json<crate::printed::Printed>, (StatusCode, String)> {
-    let missing = (
-        StatusCode::NOT_FOUND,
-        format!("no result of {call} on disk"),
-    );
-    let running = roster.get(&id).is_some_and(|session| session.runs(&call));
+    let missing = (StatusCode::NOT_FOUND, format!("no call {call} on disk"));
+    let left_running = roster.get(&id).is_some_and(|session| session.runs(&call));
     let read = move || {
         let transcript = crate::past::transcript_of(&crate::past::projects_root(), &id)?;
         let home = std::env::var("HOME").unwrap_or_default();
         crate::printed::printed(&transcript, &call, &home)
     };
-    let parts = off_executor(read).await?.ok_or(missing)?;
-    Ok(Json(crate::printed::Printed { parts, running }))
+    let mut printed = off_executor(read).await?.ok_or(missing)?;
+    printed.running |= left_running;
+    Ok(Json(printed))
 }
 
 /// GET /api/sessions/{id}/did — what was done for each message of a stretch of
@@ -1279,7 +1277,7 @@ async fn hook(State(roster): State<Arc<Roster>>, Json(hooked): Json<Hooked>) -> 
             let response = hooked.tool_response;
             let finished = move || {
                 let came = edits.finished(&call, &response)?;
-                Some((came.session, came.edited?.told()?))
+                Some((came.session.clone(), came.told()?))
             };
             let checked = tokio::task::spawn_blocking(finished).await.ok().flatten();
             if let Some((session, told)) = checked

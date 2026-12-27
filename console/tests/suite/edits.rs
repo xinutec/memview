@@ -316,6 +316,22 @@ fn what_a_call_changed_is_told_once_it_has_run() {
         );
     }
 
+    // One that takes long is told as a task that ended, before its hook is.
+    for (call, how, now) in [
+        ("l1", Ended::Completed, "two\n"),
+        ("l2", Ended::Failed, "2\n"),
+    ] {
+        std::fs::write(dir.join("a.txt"), "one\n").expect("seed");
+        assert!(edits.before("s1", call, "make > a.txt", at(&dir)).is_none());
+        std::fs::write(dir.join("a.txt"), now).expect("the call ran");
+        let came = edits.ended(call, Some(&how)).expect("looked at");
+        let Some(Event::Edited { hunks, .. }) = came.told() else {
+            panic!("{call} changed a file");
+        };
+        assert_eq!(hunks[0].after, now);
+        assert!(edits.finished(call, &done).is_none(), "nothing left to do");
+    }
+
     edits
         .before("s1", "c3", "echo x > b.txt", at(&dir))
         .expect("predicted");
@@ -397,7 +413,7 @@ fn a_backgrounded_call_is_checked_when_its_task_ends() {
         "not checked yet"
     );
     std::fs::write(dir.join("a.txt"), "new\n").expect("the task ran");
-    let (_, diverged) = edits
+    let Came { diverged, .. } = edits
         .ended("c1", Some(&Ended::Completed))
         .expect("checked when it ended");
     assert!(diverged.paths.is_empty(), "{diverged:?}");
@@ -417,7 +433,8 @@ fn a_backgrounded_call_is_checked_when_its_task_ends() {
         .before("s1", "c3", command, at(&dir))
         .expect("predicted");
     assert!(edits.finished("c3", &backgrounded).is_none());
-    assert!(edits.ended("c3", Some(&Ended::Failed)).is_none());
+    let failed = edits.ended("c3", Some(&Ended::Failed)).expect("known");
+    assert_eq!(failed.told(), None);
     assert!(
         edits.ended("c3", Some(&Ended::Completed)).is_none(),
         "dropped"
@@ -444,7 +461,7 @@ fn a_backgrounded_call_agrees_if_either_look_holds_the_prediction() {
     std::fs::write(dir.join("a.txt"), "new\n").expect("the call wrote it at once");
     assert!(edits.finished("c1", &backgrounded).is_none());
     std::fs::write(dir.join("a.txt"), "edited again\n").expect("a later edit");
-    let (_, diverged) = edits.ended("c1", Some(&Ended::Completed)).expect("checked");
+    let Came { diverged, .. } = edits.ended("c1", Some(&Ended::Completed)).expect("checked");
     assert!(diverged.paths.is_empty(), "{diverged:?}");
 
     // The control: neither look holds it.
@@ -454,7 +471,7 @@ fn a_backgrounded_call_agrees_if_either_look_holds_the_prediction() {
         .expect("predicted");
     assert!(edits.finished("c2", &backgrounded).is_none());
     std::fs::write(dir.join("a.txt"), "something else\n").expect("wrong");
-    let (_, diverged) = edits.ended("c2", Some(&Ended::Completed)).expect("checked");
+    let Came { diverged, .. } = edits.ended("c2", Some(&Ended::Completed)).expect("checked");
     assert_eq!(diverged.paths.len(), 1);
 }
 
@@ -478,7 +495,7 @@ fn a_backgrounded_call_overtaken_by_the_next_one_is_not_judged() {
         .before("s1", "c2", "cat > a.txt <<'EOF'\nlater\nEOF", at(&dir))
         .expect("predicted");
     std::fs::write(dir.join("a.txt"), "later\n").expect("the next call wrote it");
-    let (_, diverged) = edits.ended("c1", Some(&Ended::Completed)).expect("checked");
+    let Came { diverged, .. } = edits.ended("c1", Some(&Ended::Completed)).expect("checked");
     assert!(diverged.paths.is_empty(), "{diverged:?}");
     let first = outcomes(&dir);
     assert_eq!(first.len(), 1, "{first:?}");
@@ -495,7 +512,7 @@ fn a_backgrounded_call_overtaken_by_the_next_one_is_not_judged() {
         .before("s2", "c4", "cat > a.txt <<'EOF'\nlater\nEOF", at(&dir))
         .expect("predicted");
     std::fs::write(dir.join("a.txt"), "later\n").expect("written");
-    let (_, diverged) = edits.ended("c3", Some(&Ended::Completed)).expect("checked");
+    let Came { diverged, .. } = edits.ended("c3", Some(&Ended::Completed)).expect("checked");
     assert_eq!(diverged.paths.len(), 1);
 }
 

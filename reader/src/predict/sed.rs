@@ -280,6 +280,17 @@ enum Which {
     Nth(usize),
 }
 
+/// Whether `scripts` print every line they read, and no other: they only change what is
+/// in one.
+pub(crate) fn keep_lines(scripts: &[String], extended: bool) -> bool {
+    let within = |step: &Step| match step {
+        Step::Substitute(it) => !it.prints && !it.template.contains('\n'),
+        _ => false,
+    };
+    let mut steps = scripts.iter().map(|script| parse(script, extended));
+    steps.all(|steps| steps.is_ok_and(|steps| steps.iter().all(within)))
+}
+
 /// How many lines `scripts` print at most under `-n`: those of their `p`s, where
 /// each is of lines by number.
 pub(crate) fn most(scripts: &[String], extended: bool) -> Option<usize> {

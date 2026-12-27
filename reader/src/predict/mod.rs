@@ -44,6 +44,7 @@ mod python_re;
 pub mod sed;
 mod shown;
 mod text;
+mod told;
 
 pub use shown::acts;
 

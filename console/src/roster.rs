@@ -471,7 +471,7 @@ impl Roster {
                     Err(broadcast::error::RecvError::Closed) => break,
                 };
                 let edits = Arc::clone(&edits);
-                let ended = move || edits.ended(&call, status.as_ref())?.1.told();
+                let ended = move || edits.ended(&call, status.as_ref())?.told();
                 let told = tokio::task::spawn_blocking(ended).await.ok().flatten();
                 if let (Some(told), Some(session)) = (told, held.upgrade()) {
                     session.predicted(told);

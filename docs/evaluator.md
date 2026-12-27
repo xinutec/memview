@@ -504,8 +504,7 @@ what went wrong. `screen::split` reads the output as those one after another.
   front of it. The value could run on over more lines, so this is likely and not sure.
 - **What is computed can be out of date**, where a file has changed since. If the output
   cannot be read by the texts, it is read by the kinds alone.
-- Something left running that prints makes the whole call one text: its lines come at any
-  time.
+- What runs at the same time is told as one: its lines come in any order, until a `wait`.
 - **An output nothing can read shows a wrong belief** about a program in it, which hands a
   line to a neighbour elsewhere. About one call in 600 is left, most of them cut short or
   with a line that two commands wrote.
@@ -515,6 +514,22 @@ come fully apart from their text alone. Held against the same calls with their f
 no line given for sure was wrong, and one in four hundred of the likely ones. That a `head`
 is full, whatever its size, would tell more of them apart and is right five times in six; so
 it is taken of small ones only, which nearly always are.
+
+## In words
+
+`screen/words` says what each of those commands asks for, or does. A pipeline asks for
+something (`grep x f`), narrows it (`| grep -v y`) and trims what is shown of it
+(`| cut -c1-80 | head`). The first two are said; the last shows in the lines.
+
+- **A phrase stands only where every option is known.** One that nobody here knows, and the
+  command stands for itself: without what only trims it, and its files by name.
+- **A name is as short as it can be**: a file without its folders, unless another one of the
+  same name is beside it. What stands behind the phrase is the command as it ran.
+- **A loop is told by what it waits for, or by what it does with each of its things**, and a
+  group by what is in it. What runs only if something else held is not said to have run: one
+  with a condition inside stands for itself.
+- **A program is told by the files its text writes, or reads.** Where it also uses some that
+  it does not name, the phrase says no more than that it writes these.
 
 ## The live oracle
 

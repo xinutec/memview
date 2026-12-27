@@ -128,6 +128,14 @@ pub struct Came {
     pub diverged: Diverged,
 }
 
+impl Came {
+    /// What a client is told of it: what was seen, or only that it was not foreseen.
+    pub fn told(self) -> Option<Event> {
+        let seen = self.edited.and_then(Edited::told);
+        seen.or_else(|| self.diverged.told())
+    }
+}
+
 /// A call whose files did not end up as predicted, with what the evaluator was
 /// given, so `predict-report --live` can predict it again later.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -431,26 +439,34 @@ impl Edits {
             return None;
         }
         let pending = self.pending.lock().remove(call)?;
-        let edited = Self::seen(call, &pending);
+        // A script that raised did not do what it says, whatever the exit code.
+        let unjudged = raised(response).then_some("raised");
+        Some(self.came(call, pending, unjudged))
+    }
+
+    /// `unjudged` is why its files are not held against what was predicted.
+    fn came(&self, call: &str, pending: Pending, unjudged: Option<&'static str>) -> Came {
+        // One left in the background shares its files with the calls after it.
+        let alone = pending.early.is_none();
+        let edited = alone.then(|| Self::seen(call, &pending)).flatten();
         if let Some(edited) = &edited {
             self.keep_edited(&pending.session, edited);
         }
-        // A script that raised did not do what it says, whatever the exit code.
-        let diverged = match raised(response) {
-            true => {
-                self.unchecked(call, &pending, "raised");
+        let diverged = match unjudged {
+            None => self.check(call, &pending),
+            Some(why) => {
+                self.unchecked(call, &pending, why);
                 Diverged {
                     call: call.to_string(),
                     paths: Vec::new(),
                 }
             }
-            false => self.check(call, &pending),
         };
-        Some(Came {
+        Came {
             session: pending.session,
             edited,
             diverged,
-        })
+        }
     }
 
     /// What the files a call names came to, whatever else it ran after writing them.
@@ -485,19 +501,13 @@ impl Edits {
         }
     }
 
-    /// A backgrounded call's task ended; an incomplete one is not checked.
-    pub fn ended(
-        &self,
-        call: &str,
-        status: Option<&crate::protocol::Ended>,
-    ) -> Option<(String, Diverged)> {
+    /// A call's task ended: one left in the background, and also one that only took long,
+    /// whose hook comes after this and finds nothing left to do.
+    pub fn ended(&self, call: &str, status: Option<&crate::protocol::Ended>) -> Option<Came> {
         let pending = self.pending.lock().remove(call)?;
-        if !matches!(status, Some(crate::protocol::Ended::Completed)) {
-            self.unchecked(call, &pending, "did not complete");
-            return None;
-        }
-        let diverged = self.check(call, &pending);
-        Some((pending.session, diverged))
+        let completed = matches!(status, Some(crate::protocol::Ended::Completed));
+        let unjudged = (!completed).then_some("did not complete");
+        Some(self.came(call, pending, unjudged))
     }
 
     /// The files the call did not leave as predicted, each kept as a finding.

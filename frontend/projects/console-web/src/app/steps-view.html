@@ -1,0 +1,42 @@
+@for (row of rows(); track $index) {
+  @switch (row.kind) {
+    @case ('step') {
+      <details>
+        <summary>
+          <span class="said">
+            @for (words of row.said; track $index) {
+              <span class="words">
+                @for (piece of words; track $index) {
+                  <span [class.code]="piece.code">{{ piece.text }}</span>
+                }
+              </span>
+            }
+          </span>
+          @if (row.result) {
+            <span class="result">{{ row.result }}</span>
+          }
+          @if (row.preview) {
+            <span
+              class="preview"
+              [class.likely]="row.likely"
+              [innerHTML]="row.preview | coloured"
+            ></span>
+          }
+        </summary>
+        <app-printed [printed]="row.shell" [exact]="true" />
+      </details>
+    }
+    @case ('heading') {
+      <h3 class="heading">{{ row.text }}</h3>
+    }
+    @default {
+      <p [class]="row.kind">{{ row.text }}</p>
+    }
+  }
+}
+@if (printed().running) {
+  <p class="note">Still running: this is what it has printed so far.</p>
+}
+@if (printed().gone) {
+  <p class="note">What it printed is not kept any more.</p>
+}

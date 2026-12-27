@@ -9,7 +9,7 @@ use std::path::Path;
 use std::time::{Duration, Instant, SystemTime};
 
 use reader::predict::{Sight, acts};
-use reader::screen::{Act, split};
+use reader::screen::{Act, Block, Phrase, split};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -19,8 +19,10 @@ use serde_json::Value;
 #[cfg_attr(feature = "ts", ts(export))]
 pub struct Printed {
     pub parts: Vec<Part>,
-    /// It was left running and still is, so this is what it has printed so far.
+    /// It has not ended, so this is what it has printed so far.
     pub running: bool,
+    /// What it printed is not there to read any more.
+    pub gone: bool,
 }
 
 /// Some commands, one after another, and the lines they printed between them: more
@@ -51,6 +53,12 @@ pub struct Prompt {
     pub host: Option<String>,
     /// It prints nothing, unless something goes wrong.
     pub silent: bool,
+    /// The text in the script that it was given: a program, or what goes into a file.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub given: Option<String>,
+    /// What it did, in words.
+    pub phrase: Phrase,
 }
 
 /// The most lines told of one [`Part`].
@@ -59,11 +67,10 @@ const MOST: usize = 400;
 /// How long the reader may take over the script.
 const PATIENCE: Duration = Duration::from_secs(1);
 
-/// What `call` printed. `None` where the transcript has no such call, or no result of
-/// it yet.
-pub fn printed(transcript: &Path, call: &str, home: &str) -> Option<Vec<Part>> {
+/// What `call` did and printed. `None` where the transcript has no such call.
+pub fn printed(transcript: &Path, call: &str, home: &str) -> Option<Printed> {
     let made = Made::read(transcript, call)?;
-    let lines: Vec<&str> = made.printed.lines().collect();
+    let lines: Vec<&str> = made.printed.iter().flat_map(|text| text.lines()).collect();
     let then = Then {
         made: made.at,
         until: Instant::now() + PATIENCE,
@@ -74,25 +81,72 @@ pub fn printed(transcript: &Path, call: &str, home: &str) -> Option<Vec<Part>> {
         more: lines.len().saturating_sub(MOST),
         sure,
     };
+    let of = |parts| Printed {
+        parts,
+        running: made.running,
+        gone: !made.running && made.printed.is_none(),
+    };
     let script = reader::syntax::parse(&made.command).ok();
     let script = script.filter(|_| made.ran);
-    let acts = script.and_then(|script| acts(&script, &made.command, &made.cwd, home, &then));
-    let Some(acts) = acts else {
-        return Some(vec![told(Vec::new(), &lines, true)]);
+    let Some(script) = script else {
+        return Some(of(vec![told(Vec::new(), &lines, true)]));
     };
-    let blocks = split(&acts, &lines, made.ok);
-    let told = blocks.into_iter().map(|block| {
+    let acts = acts(&script, &made.command, &made.cwd, home, &then);
+    let blocks = match &made.printed {
+        Some(_) => split(&acts, &lines, made.ok),
+        None => (0..acts.len()).map(Block::silent).collect(),
+    };
+    let parts = blocks.into_iter().map(|block| {
         // One to fall back on that printed nothing is not known to have run.
         let ran = |act: &&Act| !(act.fallback && (act.is_silent() || block.lines.is_empty()));
         let by = acts[block.acts].iter().filter(ran).map(|act| Prompt {
             command: act.command.clone(),
             host: act.host.clone(),
             silent: act.is_silent(),
+            given: act.given.clone(),
+            phrase: titled(transcript, act.phrase.clone()),
         });
         told(by.collect(), &lines[block.lines.clone()], block.sure)
     });
-    let told = told.filter(|part| !part.by.is_empty() || !part.lines.is_empty());
-    Some(told.collect())
+    let parts = parts.filter(|part| !part.by.is_empty() || !part.lines.is_empty());
+    Some(of(parts.collect()))
+}
+
+/// The words with the file of a call left running, `b1a2c3d4e.output`, by what that call
+/// was for.
+fn titled(transcript: &Path, mut told: Phrase) -> Phrase {
+    for piece in told.words.iter_mut().filter(|piece| piece.code) {
+        let title = piece.text.strip_suffix(".output");
+        if let Some(title) = title.and_then(|task| title_of(transcript, task)) {
+            piece.text = format!("the output of “{title}”");
+            piece.code = false;
+        }
+    }
+    told
+}
+
+fn title_of(transcript: &Path, task: &str) -> Option<String> {
+    /// How far back to look for its start.
+    const FAR: u64 = 128 * 1024 * 1024;
+    let named = format!(r#""backgroundTaskId":"{task}""#);
+    let call = std::cell::Cell::new(None);
+    let at = crate::past::last_line(transcript, u64::MAX, FAR, |line| {
+        let row: Option<Value> = line
+            .contains(&named)
+            .then(|| serde_json::from_str(line).ok())
+            .flatten();
+        let id = row.and_then(|row| {
+            let blocks = row.get("message")?.get("content")?.as_array()?;
+            Some(blocks.first()?.get("tool_use_id")?.as_str()?.to_string())
+        });
+        let found = id.is_some();
+        call.set(id);
+        found
+    })?;
+    let call = call.take()?;
+    let (_, made) = row(transcript, at, &call)?;
+    let title = asked(&made, &call)?.get("input")?.get("description")?;
+    title.as_str().map(str::to_string)
 }
 
 /// This disk, as far as it is what it was when a call was made.
@@ -123,7 +177,9 @@ struct Made {
     command: String,
     cwd: String,
     at: SystemTime,
-    printed: String,
+    /// `None` where there is no result, or its file is gone.
+    printed: Option<String>,
+    running: bool,
     /// Whether it ran at all. If not, what was printed says why.
     ran: bool,
     /// How it turned out, where `printed` is all of it.
@@ -133,19 +189,24 @@ struct Made {
 impl Made {
     fn read(transcript: &Path, call: &str) -> Option<Self> {
         // The last row about it is its result, or itself while there is none.
-        let (at, result) = row(transcript, u64::MAX, call)?;
-        let refused = refused(&result, call);
-        let (printed, ok) = output(&result, call)?;
-        let (_, made) = row(transcript, at, call)?;
+        let (at, last) = row(transcript, u64::MAX, call)?;
+        let running = asked(&last, call).is_some();
+        let (made, result) = match running {
+            true => (last, None),
+            false => (row(transcript, at, call)?.1, Some(last)),
+        };
         let asked = asked(&made, call)?;
         let stamp = made.get("timestamp")?.as_str()?;
         let format = &time::format_description::well_known::Rfc3339;
+        let out = result.as_ref().and_then(|result| output(result, call));
+        let (printed, ok) = out.map_or((None, None), |(text, ok)| (Some(text), ok));
         Some(Self {
             command: asked.get("input")?.get("command")?.as_str()?.to_string(),
             cwd: made.get("cwd")?.as_str()?.to_string(),
             at: time::OffsetDateTime::parse(stamp, format).ok()?.into(),
             printed,
-            ran: !refused,
+            running,
+            ran: !result.is_some_and(|result| refused(&result, call)),
             ok,
         })
     }

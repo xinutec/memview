@@ -14,10 +14,10 @@ fn files(known: &[(&str, &str)]) -> Files {
 
 /// The call as a terminal would show it: each command with what it printed under it.
 /// `≈` is in front of lines that are only likely its own, and commands that cannot be
-/// told apart are above their lines together. `None` where they printed at once.
-fn drawn_with(known: &Files, script: &str, printed: &str, ok: Option<bool>) -> Option<String> {
+/// told apart are above their lines together.
+fn drawn_with(known: &Files, script: &str, printed: &str, ok: Option<bool>) -> String {
     let tree = reader::syntax::parse(script).expect("parses");
-    let acts = acts(&tree, script, "/repo", HOME, known)?;
+    let acts = acts(&tree, script, "/repo", HOME, known);
     let lines: Vec<&str> = printed.lines().collect();
     let mut out = Vec::new();
     for block in split(&acts, &lines, ok) {
@@ -32,11 +32,11 @@ fn drawn_with(known: &Files, script: &str, printed: &str, ok: Option<bool>) -> O
                 .map(|line| format!("{mark}{line}")),
         );
     }
-    Some(out.join("\n"))
+    out.join("\n")
 }
 
 fn drawn(script: &str, printed: &str) -> String {
-    drawn_with(&Files::new(), script, printed, Some(true)).expect("one at a time")
+    drawn_with(&Files::new(), script, printed, Some(true))
 }
 
 #[test]
@@ -228,7 +228,7 @@ fn a_command_that_failed_does_not_take_the_label_before_it() {
     let script = "p=$(cat a.pid); echo \"pid=$p\"; ps -p \"$p\" | tail -1";
     let printed = "pid=\nps: Invalid (zero-length) process id";
     assert_eq!(
-        drawn_with(&Files::new(), script, printed, Some(false)).expect("told"),
+        drawn_with(&Files::new(), script, printed, Some(false)),
         "$ p=$(cat a.pid)\n$ echo \"pid=$p\"\n≈ pid=\n$ ps -p \"$p\" | tail -1\n≈ ps: Invalid (zero-length) process id"
     );
 }
@@ -332,7 +332,7 @@ fn a_temporary_directory_is_named_as_written() {
     let script = "T=$(mktemp -d); echo \"in $T\"; cat a; cat b; ls $T/*.c; rm -rf $T";
     let printed = "in /tmp/tmp.x1\none\ntwo\na.c";
     assert_eq!(
-        drawn_with(&known, script, printed, Some(true)).expect("told"),
+        drawn_with(&known, script, printed, Some(true)),
         "$ T=$(mktemp -d)\n$ echo \"in $T\"\nin /tmp/tmp.x1\n$ cat a\none\n$ cat b\ntwo\n$ ls $T/*.c\na.c\n$ rm -rf $T"
     );
 }
@@ -364,7 +364,7 @@ fn a_file_that_is_known_is_matched_word_for_word() {
     let known = files(&[("/repo/a", "one\ntwo\n"), ("/repo/b", "three\n")]);
     let script = "cat a; cat b; sed -n '2p' a";
     let apart = "$ cat a\none\ntwo\n$ cat b\nthree\n$ sed -n '2p' a\ntwo";
-    let draw = |printed| drawn_with(&known, script, printed, Some(true)).expect("told");
+    let draw = |printed| drawn_with(&known, script, printed, Some(true));
     assert_eq!(draw("one\ntwo\nthree\ntwo"), apart);
     assert_eq!(
         draw("one\n2\nthree\n2"),
@@ -385,7 +385,7 @@ fn blank_lines_missing_at_either_end_are_not_missed() {
     );
     let known = files(&[("/repo/a", "\none\n"), ("/repo/b", "two\nthree\n\n")]);
     assert_eq!(
-        drawn_with(&known, "cat a; cat b", "one\ntwo\nthree", Some(true)).expect("told"),
+        drawn_with(&known, "cat a; cat b", "one\ntwo\nthree", Some(true)),
         "$ cat a\none\n$ cat b\ntwo\nthree"
     );
 }
@@ -436,7 +436,7 @@ fn a_traceback_is_of_the_python_that_broke_off() {
 #[test]
 fn a_call_that_failed_may_have_stopped_anywhere() {
     let script = "cat a && echo built && echo sent";
-    let draw = |ok| drawn_with(&Files::new(), script, "x\nbuilt", ok).expect("told");
+    let draw = |ok| drawn_with(&Files::new(), script, "x\nbuilt", ok);
     assert_eq!(
         draw(Some(false)),
         "$ cat a\n≈ x\n$ echo built\n≈ built\n$ echo sent"
@@ -454,13 +454,38 @@ fn a_script_run_elsewhere_is_drawn_there() {
     );
 }
 
-/// What is left running prints at any time, among what the others do.
+/// A time and a load are known by their shape, so a line in between stays where it is.
 #[test]
-fn commands_that_print_at_once_are_not_told_apart() {
-    let draw = |script| drawn_with(&Files::new(), script, "a\nb", Some(true));
-    assert_eq!(draw("cat a & cat b; wait"), None);
+fn a_time_in_a_known_format_is_no_other_line() {
+    assert_eq!(
+        drawn(
+            "cat f | tail -2; date +%T; uptime | sed 's/.*load/load/'; cat g",
+            "one\n17:58:53\nload average: 1.0, 2.0, 3.0\ntwo"
+        ),
+        "$ cat f | tail -2\none\n$ date +%T\n17:58:53\n$ uptime | sed 's/.*load/load/'\nload average: 1.0, 2.0, 3.0\n$ cat g\ntwo"
+    );
+    assert_eq!(
+        drawn("cat f; date '+at %H:%M'", "at 9\nat 09:30"),
+        "$ cat f\nat 9\n$ date '+at %H:%M'\nat 09:30"
+    );
+}
+
+/// What is left running prints at any time, among what the others do, until it is waited
+/// for.
+#[test]
+fn commands_that_run_at_once_are_not_told_apart() {
+    assert_eq!(
+        drawn(
+            "echo a; cat b & grep -c x c & wait; date +%H:%M",
+            "a\n3\nb\n09:30"
+        ),
+        "$ echo a\na\n$ cat b\n$ grep -c x c\n3\nb\n$ wait\n$ date +%H:%M\n09:30"
+    );
     // One that prints nothing is no matter.
-    assert!(draw("sleep 9 & cat a; cat b").is_some());
+    assert_eq!(
+        drawn("sleep 9 & echo a; echo b", "a\nb"),
+        "$ sleep 9\n$ echo a\na\n$ echo b\nb"
+    );
 }
 
 /// Every reading of a few lines by a few commands, by trying them all: a place is
@@ -520,7 +545,7 @@ fn a_place_is_sure_where_every_reading_has_it() {
         let script: Vec<&str> = printers.iter().map(|(script, _)| *script).collect();
         let script = script.join("; ");
         let tree = reader::syntax::parse(&script).expect("parses");
-        let acts = acts(&tree, &script, "/repo", HOME, &Files::new()).expect("one at a time");
+        let acts = acts(&tree, &script, "/repo", HOME, &Files::new());
         assert_eq!(acts.len(), printers.len());
         let blocks = split(&acts, &lines, Some(true));
         checked += 1;
@@ -547,4 +572,14 @@ fn a_place_is_sure_where_every_reading_has_it() {
         checked > 500 && sure_places > 500,
         "{checked}, {sure_places}"
     );
+}
+
+/// A program or a file's text that stands in the script is kept beside its command.
+#[test]
+fn a_text_given_in_the_script_is_kept() {
+    let script = "cat > a.py <<'E' && python3 a.py\nprint(1)\nE";
+    let tree = reader::syntax::parse(script).expect("parses");
+    let acts = acts(&tree, script, "/repo", HOME, &Files::new());
+    let given: Vec<Option<&str>> = acts.iter().map(|act| act.given.as_deref()).collect();
+    assert_eq!(given, [Some("print(1)\n"), None]);
 }

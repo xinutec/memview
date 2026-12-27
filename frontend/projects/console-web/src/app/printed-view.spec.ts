@@ -1,11 +1,13 @@
 import { TestBed } from '@angular/core/testing';
 import { describe, expect, it } from 'vitest';
 
-import type { Part } from './models';
+import type { Part, Phrase } from './models';
 import { PrintedView } from './printed-view';
 
+const phrase: Phrase = { words: [], role: 'aside', reads: false };
+
 const part = (command: string, lines: string[], more: Partial<Part> = {}): Part => ({
-  by: [{ command, silent: lines.length === 0 }],
+  by: [{ command, silent: lines.length === 0, phrase }],
   lines,
   more: 0,
   sure: true,
@@ -15,7 +17,7 @@ const part = (command: string, lines: string[], more: Partial<Part> = {}): Part 
 async function drawn(...parts: Part[]) {
   const fixture = TestBed.createComponent(PrintedView);
   const say = async (running: boolean) => {
-    fixture.componentRef.setInput('printed', { parts, running });
+    fixture.componentRef.setInput('printed', { parts, running, gone: false });
     await fixture.whenStable();
   };
   await say(false);
@@ -81,7 +83,11 @@ describe('what a call printed', () => {
   });
 
   it('draws the first of many commands over the same lines, and all of them when asked', async () => {
-    const by = Array.from({ length: 40 }, (_, at) => ({ command: `f ${at}`, silent: false }));
+    const by = Array.from({ length: 40 }, (_, at) => ({
+      command: `f ${at}`,
+      silent: false,
+      phrase,
+    }));
     const { all, press } = await drawn({ by, lines: ['one'], more: 0, sure: true });
     expect(all('.command')).toHaveLength(6);
     expect(all('button')).toEqual(['34 more commands']);

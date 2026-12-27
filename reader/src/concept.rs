@@ -500,6 +500,29 @@ pub fn lift(step: &Step) -> Result<Concept, Why> {
 /// still lifts on its own, so this count stands beside the step census rather
 /// than inside its balance.
 pub fn poll(command: &crate::syntax::ast::Command) -> Option<Result<Concept, Why>> {
+    let poll = |wait: Wait| {
+        Ok(Concept::Poll {
+            probe: one_line(print_items(&wait.probe))?,
+            until: wait.until,
+            every: wait.every,
+            bound: wait.bound,
+        })
+    };
+    wait(command).map(|wait| wait.and_then(poll))
+}
+
+/// A loop that does nothing but wait.
+pub(crate) struct Wait {
+    /// The check before each pause.
+    pub probe: Vec<crate::syntax::ast::Item>,
+    /// Whether it ends when that passes, or when it fails.
+    pub until: bool,
+    every: String,
+    /// How many checks there are at most.
+    pub bound: Option<u32>,
+}
+
+pub(crate) fn wait(command: &crate::syntax::ast::Command) -> Option<Result<Wait, Why>> {
     use crate::syntax::ast::CommandKind;
     match &command.kind {
         CommandKind::While(loop_) => Some(waits(command, loop_)),
@@ -515,7 +538,7 @@ pub fn poll(command: &crate::syntax::ast::Command) -> Option<Result<Concept, Why
 fn waits(
     command: &crate::syntax::ast::Command,
     loop_: &crate::syntax::ast::WhileLoop,
-) -> Result<Concept, Why> {
+) -> Result<Wait, Why> {
     // First: whatever its body holds, a loop over its input is not a wait.
     if reads_input(&loop_.condition) {
         return Err(Why::ReadsInput);
@@ -527,9 +550,8 @@ fn waits(
         return Err(Why::LoopDoesMore);
     };
     let every = pause(only).ok_or(Why::LoopDoesMore)?;
-    let probe = one_line(print_items(&loop_.condition))?;
-    Ok(Concept::Poll {
-        probe,
+    Ok(Wait {
+        probe: loop_.condition.clone(),
         until: loop_.until,
         every,
         bound: None,
@@ -563,7 +585,7 @@ fn gives_up(
     command: &crate::syntax::ast::Command,
     loop_: &crate::syntax::ast::ForLoop,
     bound: u32,
-) -> Result<Concept, Why> {
+) -> Result<Wait, Why> {
     if !command.redirects.is_empty() {
         return Err(Why::NoLens);
     }
@@ -572,12 +594,11 @@ fn gives_up(
     };
     let every = pause(wait).ok_or(Why::LoopDoesMore)?;
     let (probe, until) = breaks_on(check).ok_or(Why::LoopDoesMore)?;
-    let probe = one_line(probe)?;
-    let name = &loop_.name;
-    if probe.contains(&format!("${name}")) || probe.contains(&format!("${{{name}")) {
+    let (name, printed) = (&loop_.name, print_items(&probe));
+    if printed.contains(&format!("${name}")) || printed.contains(&format!("${{{name}")) {
         return Err(Why::LoopDoesMore);
     }
-    Ok(Concept::Poll {
+    Ok(Wait {
         probe,
         until,
         every,
@@ -588,7 +609,7 @@ fn gives_up(
 /// The check a loop breaks on, and whether it breaks when the check passes.
 /// `! CHECK` flips the sense only when the check is one pipeline: in `! a && b`
 /// the `!` belongs to `a` alone.
-fn breaks_on(item: &crate::syntax::ast::Item) -> Option<(String, bool)> {
+fn breaks_on(item: &crate::syntax::ast::Item) -> Option<(Vec<crate::syntax::ast::Item>, bool)> {
     use crate::syntax::ast::{AndOr, CommandKind, Connector, Item};
     let Item::List(list) = item else {
         return None;
@@ -607,7 +628,7 @@ fn breaks_on(item: &crate::syntax::ast::Item) -> Option<(String, bool)> {
             background: false,
             span: list.span,
         };
-        (print_items(&[Item::List(probe)]), until)
+        (vec![Item::List(probe)], until)
     };
     // `CHECK && break`, and `CHECK || break` for a check of one pipeline: it
     // leaves when the check fails, the wait a lowered `! CHECK && break` spells.

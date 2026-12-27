@@ -1979,20 +1979,29 @@ The hook fires for sessions started in a terminal too, since it is in the
 machine's Claude Code settings. Their transcripts are readable here, so their
 predictions are worth keeping as well.
 
-## What a command printed
+## What a command did
 
-A command's sheet draws the call as a terminal would have shown it: each command as it ran,
-a loop once for each pass, with the lines it printed under it. What an `echo` says is a
-heading, a command that prints nothing steps back, and a long output is folded. The reader
-tells whose each line is ([evaluator.md](evaluator.md#who-printed-what)): commands it cannot
-tell apart stand together over their lines, and lines it only takes to be a command's have a
-dashed rule.
+A command's sheet has its steps in words, one under another, each with what came of it:
+`Search a.rs for x`, and the first lines found. What only led up to a step, a name or a test,
+is behind it, and so is what trimmed its output. Where the steps run is said when it changes:
+the folder, or the machine. What an `echo` says stands over what follows it.
+
+**A step opens on the command itself**: as it ran and whole, with the program or the text it
+was given, and everything it printed. One button under the list draws all of the shell code:
+the call as a terminal would have shown it, the command as it was written, and every file it
+used. Where the steps cannot be told, that is drawn at once.
+
+The words are the reader's ([evaluator.md](evaluator.md#in-words)), and a step it has none for
+is its command, shorter. So is whose each line is
+([evaluator.md](evaluator.md#who-printed-what)): commands it cannot tell apart stand together
+over their lines, and lines it only takes to be a command's have a dashed rule.
 
 Nothing is kept for this. The runner finds the call and its result in the transcript when the
 sheet is opened, takes off what the tool adds around the output, and reads the files the
 command names as they are now — those that have not changed since the call was made. An output
 the tool kept in a file of its own is read there, and so is that of a call left running: while
-it runs, the sheet says that this is only what it has printed so far.
+it runs, the sheet says that this is only what it has printed so far. A call whose output is
+not there to read has its steps all the same.
 
 ## Running a command as root
 

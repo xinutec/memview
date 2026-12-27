@@ -3,12 +3,12 @@
 use std::rc::Rc;
 
 use super::{Files, Run, Sight, Why, defined_functions, node, redirect_words};
-use crate::screen::{self, Act, Errors, Lines};
+use crate::screen::{self, Act, Errors, Lines, Phrase, Role};
 use crate::shell::Reached;
 use crate::shell_ops::{Op, classify};
 use crate::syntax::ast::{
     Command, CommandKind, Item, Parameter, Pipeline, Redirect, RedirectOp, RedirectTarget, Script,
-    SegmentKind, Simple, Tilde, Timed, Word,
+    Segment, SegmentKind, Simple, Span, Tilde, Timed, Word,
 };
 
 /// The commands whose output has reached the terminal so far. A [`Run`] keeps it
@@ -18,47 +18,48 @@ use crate::syntax::ast::{
 pub(super) struct Screen {
     acts: Vec<Act>,
     /// The text the tree's spans are of.
-    text: Rc<str>,
+    pub(super) text: Rc<str>,
     host: Option<String>,
     /// What had to hold for what runs now to run, and whether its status is the
     /// call's.
-    given: Reached,
+    pub(super) given: Reached,
     reported: bool,
-    /// Something in the background prints while others do.
-    jumbled: bool,
+    /// Something in the background may print while what runs now does.
+    beside: bool,
 }
 
 impl Screen {
-    fn new(text: &str) -> Self {
+    pub(super) fn new(text: &str) -> Self {
         Self {
             acts: Vec::new(),
             text: text.into(),
             host: None,
             given: Reached::Always,
             reported: true,
-            jumbled: false,
+            beside: false,
         }
     }
 }
 
 /// The commands `script` runs whose output reaches the terminal, in the order it
 /// does, each with what it can have printed. `text` is what `script` was parsed from.
-/// `None` where something in the background prints while others do.
-pub fn acts(
-    script: &Script,
-    text: &str,
-    cwd: &str,
-    home: &str,
-    sight: &dyn Sight,
-) -> Option<Vec<Act>> {
+pub fn acts(script: &Script, text: &str, cwd: &str, home: &str, sight: &dyn Sight) -> Vec<Act> {
     // Sight shows no file that has changed since, so what an unknown program does
     // to one it shows is nothing.
     let mut run = Run::new(cwd, home, sight, true);
     run.functions = defined_functions(&script.items);
     run.screen = Some(Screen::new(text));
     run.items(&script.items);
-    let screen = run.screen?;
-    (!screen.jumbled).then_some(screen.acts)
+    let mut acts = run.screen.map_or(Vec::new(), |screen| screen.acts);
+    // Writing a script that is run next is part of running it.
+    for at in 0..acts.len() {
+        let (before, after) = acts.split_at_mut(at + 1);
+        let made = &mut before[at];
+        if made.made.is_some() && after.iter().any(|act| act.runs == made.made) {
+            made.phrase = Phrase::new(Role::Aside, "");
+        }
+    }
+    acts
 }
 
 impl<'a> Run<'a> {
@@ -113,8 +114,7 @@ impl<'a> Run<'a> {
             _ => None,
         };
         // What it can print, by the names bound when it runs.
-        let lines = self.printed_by(pipeline);
-        let command = self.spelled(pipeline);
+        let mut act = self.act_of(pipeline);
         // Its text is worked out as if it were piped on.
         let (capture, printed) = (
             std::mem::replace(&mut self.capture, true),
@@ -137,24 +137,72 @@ impl<'a> Run<'a> {
             // What goes to the error stream is not worked out.
             let text = text.and_then(Result::ok);
             let text = text.filter(|_| out == To::Output && simple.is_some());
-            self.list_act(command, text, lines);
+            if let (Role::Place, Some(dir)) = (act.phrase.role, &self.cwd) {
+                act.phrase = Phrase::place(&self.at_home(dir));
+            }
+            self.show(act, text);
         }
         self.timed(pipeline);
+    }
+
+    /// A pipeline as it is to be listed, by the names bound now.
+    fn act_of(&self, pipeline: &Pipeline) -> Act {
+        let mut targets = pipeline.commands.iter().flat_map(|it| &it.redirects);
+        let given = targets.find_map(|redirect| match &redirect.target {
+            RedirectTarget::Here(heredoc) => Some(heredoc.body.clone()),
+            _ => None,
+        });
+        let (phrase, host) = self.in_words(pipeline);
+        let stages = self.stages(&pipeline.commands).unwrap_or_default();
+        let made = match stages.as_slice() {
+            [only] => screen::made(only).and_then(|file| self.resolve(file)),
+            _ => None,
+        };
+        Act {
+            host,
+            given,
+            made,
+            runs: stages.into_iter().find_map(|stage| stage.script),
+            phrase,
+            ..Act::of(self.spelled(pipeline), self.printed_by(pipeline))
+        }
+    }
+
+    fn show(&mut self, act: Act, text: Option<String>) {
+        let Some(screen) = &mut self.screen else {
+            return;
+        };
+        screen.beside &= act.command != "wait";
+        screen.acts.push(Act {
+            host: act.host.or_else(|| screen.host.clone()),
+            // One that prints nothing may still say what is wrong.
+            text: text.filter(|text| !act.lines.is_silent() && !made_up(text)),
+            reached: screen.given,
+            beside: screen.beside,
+            ..act
+        });
+    }
+
+    fn at_home(&self, path: &str) -> String {
+        match path.strip_prefix(self.home) {
+            Some(rest) if rest.is_empty() || rest.starts_with('/') => format!("~{rest}"),
+            _ => path.to_string(),
+        }
     }
 
     /// Lists what `time` prints after a pipeline.
     fn timed(&mut self, pipeline: &Pipeline) {
         if let Some(timed) = pipeline.time {
-            let lines = Lines::timed(timed == Timed::Posix);
-            self.list_act("time".to_string(), None, lines);
+            let act = Act::of("time".to_string(), Lines::timed(timed == Timed::Posix));
+            let phrase = Phrase::new(Role::Asks, "How long it took");
+            self.show(Act { phrase, ..act }, None);
         }
     }
 
     /// Lists a pipeline of several commands, given what its last one printed.
     pub(super) fn piped(&mut self, pipeline: &Pipeline, text: Option<Result<String, Why>>) {
         if self.screen.is_some() {
-            let (command, lines) = (self.spelled(pipeline), self.printed_by(pipeline));
-            self.list_act(command, text.and_then(Result::ok), lines);
+            self.show(self.act_of(pipeline), text.and_then(Result::ok));
             self.timed(pipeline);
         }
     }
@@ -167,10 +215,10 @@ impl<'a> Run<'a> {
         if compound || self.screen.is_none() {
             return self.given(Reached::Sometimes, false, forget);
         }
-        let (command, lines) = (self.spelled(pipeline), self.printed_by(pipeline));
-        self.off_screen(forget);
         self.given(Reached::Sometimes, false, |run| {
-            run.list_act(command, None, lines);
+            let act = run.act_of(pipeline);
+            run.off_screen(forget);
+            run.show(act, None);
             run.timed(pipeline);
         });
     }
@@ -184,7 +232,7 @@ impl<'a> Run<'a> {
             return;
         }
         let lines = Lines::none().beside(Errors::nix());
-        self.list_act(opener.join(" "), None, lines);
+        self.show(Act::of(opener.join(" "), lines), None);
         if let (Some(before), Some(screen)) = (before, &mut self.screen) {
             screen.acts[before..].rotate_right(1);
         }
@@ -211,16 +259,26 @@ impl<'a> Run<'a> {
         let ran = screen.acts.drain(before.min(screen.acts.len())..);
         let lines = ran.map(|act| act.lines).fold(Lines::none(), Lines::or);
         if !matches!(command.kind, CommandKind::Function(_)) {
-            let text = command.span.of(&screen.text).to_string();
-            self.list_act(text, None, lines);
+            let act = Act::of(command.span.of(&screen.text).to_string(), lines);
+            let told = self.made_of(command, Vec::new());
+            let phrase = told.unwrap_or_else(|| Phrase::verbatim(&act.command));
+            self.show(Act { phrase, ..act }, None);
         }
     }
 
-    /// Something was run in the background: what it prints may come at any time.
+    /// What was listed since `before` runs in the background: what it prints may come at
+    /// any time, until a `wait`.
     pub(super) fn left_running(&mut self, before: Option<usize>) {
-        if let (Some(before), Some(screen)) = (before, &mut self.screen) {
-            let printing = |act: &Act| !act.is_silent() || act.lines.errors.any;
-            screen.jumbled |= screen.acts.iter().skip(before).any(printing);
+        let (Some(before), Some(screen)) = (before, &mut self.screen) else {
+            return;
+        };
+        let left = &mut screen.acts[before..];
+        if left
+            .iter()
+            .any(|act| !act.is_silent() || act.lines.errors.any)
+        {
+            screen.beside = true;
+            left.iter_mut().for_each(|act| act.beside = true);
         }
     }
 
@@ -237,7 +295,7 @@ impl<'a> Run<'a> {
             ..act
         });
         mine.acts.splice(before..before, theirs);
-        mine.jumbled |= other.jumbled;
+        mine.beside |= other.beside;
     }
 
     /// Reads a script in another shell's words: its spans are of its own text.
@@ -257,7 +315,8 @@ impl<'a> Run<'a> {
     /// are listed as they are there. `false` for any other command.
     fn remote(&mut self, simple: &Simple, command: &Command) -> bool {
         static NOTHING: Files = Files::new();
-        let argv: Option<Vec<String>> = simple.words.iter().map(|w| self.literal(w)).collect();
+        let words = self.split(simple).into_iter();
+        let argv: Option<Vec<String>> = words.map(|(word, _)| self.literal(&word)).collect();
         let Some(argv) = argv else { return false };
         let bodies = command
             .redirects
@@ -267,9 +326,11 @@ impl<'a> Run<'a> {
                 _ => None,
             });
         let bodies: Vec<String> = bodies.collect();
-        let Op::Remote { host, script } = classify(&argv, &bodies, self.cwd.as_deref(), self.home)
-        else {
-            return false;
+        let op = classify(&argv, &bodies, self.cwd.as_deref(), self.home);
+        let (host, script) = match (op, screen::on_a_phone(&argv)) {
+            (Op::Remote { host, script }, _) | (_, Some((host, script))) => (host, script),
+            (Op::RemoteRun { host, argv }, _) => (host, screen::quoted(&argv)),
+            _ => return false,
         };
         let (Ok(tree), Some(screen)) = (crate::syntax::parse(&script), &self.screen) else {
             return false;
@@ -286,67 +347,77 @@ impl<'a> Run<'a> {
         });
         far.items(&tree.items);
         let Some(far) = far.screen else { return false };
-        let connecting = Lines::none().beside(Errors::of("ssh|Warning"));
-        self.list_act(format!("ssh {host}"), None, connecting);
+        let connecting = Lines::none().beside(Errors::of("ssh|Warning|adb|error"));
+        self.show(Act::of(format!("ssh {host}"), connecting), None);
         if let Some(screen) = &mut self.screen {
             screen.acts.extend(far.acts);
-            screen.jumbled |= far.jumbled;
+            screen.beside |= far.beside;
         }
         true
     }
 
-    fn list_act(&mut self, command: String, text: Option<String>, lines: Lines) {
-        // One that prints nothing may still say what is wrong.
-        let text = text.filter(|text| !lines.is_silent() && !made_up(text));
-        if let Some(screen) = &mut self.screen {
-            screen.acts.push(Act {
-                command,
-                host: screen.host.clone(),
-                text,
-                lines,
-                reached: screen.given,
-                fallback: false,
-            });
-        }
-    }
-
     /// A pipeline as it runs: as written, each name whose value is known replaced
     /// by it.
-    fn spelled(&self, pipeline: &Pipeline) -> String {
+    pub(super) fn spelled(&self, pipeline: &Pipeline) -> String {
+        let mut words = Vec::new();
+        for command in &pipeline.commands {
+            if let CommandKind::Simple(simple) = &command.kind {
+                words.extend(simple.assignments.iter().map(|it| &it.value));
+                words.extend(&simple.words);
+                words.extend(redirect_words(&command.redirects));
+            }
+        }
+        self.respelled(pipeline.span, &words).trim().to_string()
+    }
+
+    /// A command's words as the shell has them, and as the script does: a name without
+    /// quotes stands for as many as its value has.
+    pub(super) fn split(&self, simple: &Simple) -> Vec<(Word, String)> {
+        let mut out = Vec::new();
+        for word in &simple.words {
+            let value = match word.segments.as_slice() {
+                [only] => match &only.kind {
+                    SegmentKind::Parameter(name) if !name.quoted => self.parameter(name),
+                    _ => None,
+                },
+                _ => None,
+            };
+            match value.filter(|value| value.trim().contains(char::is_whitespace)) {
+                Some(value) => out.extend(value.split_whitespace().map(|part| {
+                    let kind = SegmentKind::Literal(part.to_string());
+                    let span = word.span;
+                    let segments = vec![Segment { kind, span }];
+                    (Word { segments, span }, part.to_string())
+                })),
+                None => out.push((word.clone(), self.respelled(word.span, &[word]))),
+            }
+        }
+        out
+    }
+
+    /// The script between two places, each name in `words` whose value is known replaced
+    /// by it.
+    pub(super) fn respelled(&self, span: Span, words: &[&Word]) -> String {
         let Some(screen) = &self.screen else {
             return String::new();
         };
-        let mut known: Vec<(usize, usize, String)> = Vec::new();
-        for command in &pipeline.commands {
-            let CommandKind::Simple(simple) = &command.kind else {
-                continue;
-            };
-            let assigned = simple.assignments.iter().map(|it| &it.value);
-            let words = assigned
-                .chain(&simple.words)
-                .chain(redirect_words(&command.redirects));
-            for segment in words.flat_map(|word| &word.segments) {
-                if let SegmentKind::Parameter(parameter) = &segment.kind
-                    && let Some(value) = self.parameter(parameter)
-                    && !made_up(&value)
-                {
-                    known.push((segment.span.start, segment.span.end, value));
-                }
-            }
-        }
-        let (start, end) = (pipeline.span.start, pipeline.span.end);
         let mut out = String::new();
-        let mut at = start;
-        for (from, to, value) in known {
-            if from < at || to > end {
-                continue;
+        let mut at = span.start;
+        for segment in words.iter().flat_map(|word| &word.segments) {
+            let (from, to) = (segment.span.start, segment.span.end);
+            if let SegmentKind::Parameter(parameter) = &segment.kind
+                && let Some(value) = self.parameter(parameter)
+                && !made_up(&value)
+                && from >= at
+                && to <= span.end
+            {
+                out.push_str(screen.text.get(at..from).unwrap_or_default());
+                out.push_str(&value);
+                at = to;
             }
-            out.push_str(screen.text.get(at..from).unwrap_or_default());
-            out.push_str(&value);
-            at = to;
         }
-        out.push_str(screen.text.get(at..end).unwrap_or_default());
-        out.trim().to_string()
+        out.push_str(screen.text.get(at..span.end).unwrap_or_default());
+        out
     }
 
     /// What a pipeline can print on the terminal: its last command's lines, and what
@@ -388,7 +459,8 @@ impl<'a> Run<'a> {
         {
             return Lines::none().beside(Errors::of("python3?").or_any());
         }
-        let words: Vec<screen::Word> = simple.words.iter().map(|word| self.word(word)).collect();
+        let words = self.split(simple).into_iter();
+        let words: Vec<screen::Word> = words.map(|(word, _)| self.word(&word)).collect();
         let name = words.first().and_then(|word| word.value.as_deref());
         if name.is_some_and(|name| self.functions.contains(name)) {
             return unknown;
@@ -463,7 +535,7 @@ impl<'a> Run<'a> {
 }
 
 /// Whether a text has a path in it that only this run knows, as `mktemp`'s.
-fn made_up(text: &str) -> bool {
+pub(super) fn made_up(text: &str) -> bool {
     text.contains('\0')
 }
 

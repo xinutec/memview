@@ -37,6 +37,8 @@ function first(lines: readonly string[]): { text: string; left: number } | undef
 })
 export class PrintedView {
   readonly printed = input.required<Printed>();
+  /** Whether each command is there entire, with the text it was given. */
+  readonly exact = input(false);
 
   /** The parts drawn whole, by their place. */
   private readonly whole = signal<ReadonlySet<number>>(new Set());
@@ -48,7 +50,11 @@ export class PrintedView {
       const whole = this.whole().has(at);
       const folded = whole ? undefined : first(lines);
       const others = whole || by.length < PROMPTS + 3 ? 0 : by.length - PROMPTS;
+      const given = by.flatMap((it) => (this.exact() && it.given ? it.given.split('\n') : []));
+      const cut = whole ? undefined : first(given);
       return {
+        given: cut?.text ?? given.join('\n'),
+        left: cut && `${cut.left} more lines of it`,
         by: others ? by.slice(0, PROMPTS) : by,
         others,
         more,

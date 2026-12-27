@@ -26,12 +26,19 @@ fn transcript(dir: &Path, command: &str, made: Made, result: Option<Value>) -> P
         Made::After => "2099-01-01T00:00:00Z",
         Made::Before => "2001-01-01T00:00:00Z",
     };
-    let call = |id: &str, command: &str| {
+    let call = |id: &str, command: &str, description: &str| {
+        let input = json!({"command": command, "description": description});
         json!({"type": "assistant", "timestamp": at, "cwd": dir, "message": {"content": [
-            {"type": "tool_use", "id": id, "name": "Bash", "input": {"command": command}}
+            {"type": "tool_use", "id": id, "name": "Bash", "input": input}
         ]}})
     };
-    let mut rows = vec![call("c0", "echo c1"), call("c1", command)];
+    let left_running = json!({"type": "user", "toolUseResult": {"backgroundTaskId": "b0"},
+        "message": {"content": [{"type": "tool_result", "tool_use_id": "c0", "content": ""}]}});
+    let mut rows = vec![
+        call("c0", "echo c1", "Say its name"),
+        left_running,
+        call("c1", command, "What is tested"),
+    ];
     rows.extend(result);
     rows.push(json!({"type": "user", "message": {"content": "what did c1 do?"}}));
     let rows: Vec<String> = rows.iter().map(Value::to_string).collect();
@@ -52,7 +59,7 @@ fn result(told: &str, error: bool, also: Value) -> Option<Value> {
 /// Each command and the lines under it, a likely one's with `≈`.
 fn drawn(path: &Path) -> Option<Vec<String>> {
     let mut out = Vec::new();
-    for part in printed(path, "c1", "/home/me")? {
+    for part in printed(path, "c1", "/home/me")?.parts {
         out.extend(part.by.iter().map(|by| format!("$ {}", by.command)));
         let mark = if part.sure { "" } else { "≈ " };
         out.extend(part.lines.iter().map(|line| format!("{mark}{line}")));
@@ -121,7 +128,7 @@ fn a_copy_of_the_call_after_its_result_is_not_a_new_call() {
     let dir = scratch("copy");
     let path = transcript(&dir, "echo a", Made::Before, result("a", false, json!({})));
     let rows = std::fs::read_to_string(&path).expect("transcript");
-    let call = rows.lines().nth(1).expect("the call");
+    let call = rows.lines().nth(2).expect("the call");
     let copy = call.replacen("\"assistant\"", "\"api-request-blob\"", 1);
     assert_ne!(copy, call);
     std::fs::write(&path, format!("{rows}{copy}\n")).expect("transcript");
@@ -216,12 +223,44 @@ fn an_output_kept_in_a_file_is_read_there() {
 }
 
 #[test]
-fn a_call_that_did_not_run_or_has_not_ended_printed_nothing() {
+fn a_call_that_did_not_run_printed_nothing() {
     let dir = scratch("refused");
     let refused = result("The user said no.", true, json!("Error: The user said no."));
     let path = transcript(&dir, "echo a", Made::Before, refused);
     assert_eq!(drawn(&path).expect("told"), ["The user said no."]);
-    let path = transcript(&dir, "echo a", Made::Before, None);
-    assert_eq!(drawn(&path), None);
-    assert_eq!(printed(&path, "c9", "/home/me"), None);
+    assert!(printed(&path, "c9", "/home/me").is_none());
+}
+
+/// Where what it printed is not there to read, a call is still told by its commands: it
+/// has not ended, or the file is gone.
+#[test]
+fn a_call_is_told_by_its_commands_without_its_output() {
+    let dir = scratch("without");
+    let told = |result| {
+        let path = transcript(&dir, "echo a; cat f", Made::Before, result);
+        let told = printed(&path, "c1", "/home/me").expect("told");
+        (drawn(&path).expect("told"), told.running, told.gone)
+    };
+    let commands = vec!["$ echo a".to_string(), "$ cat f".to_string()];
+    assert_eq!(told(None), (commands.clone(), true, false));
+    let says = "Output is being written to: /nowhere/b1.output. You will be notified.";
+    let left_running = result(says, false, json!({"backgroundTaskId": "b1"}));
+    assert_eq!(told(left_running), (commands, false, true));
+}
+
+/// The output of a call left running is told by what that call was for.
+#[test]
+fn an_output_of_another_call_is_told_by_its_title() {
+    let dir = scratch("title");
+    let command = "tail -3 /tmp/tasks/b0.output; cat b9.output";
+    let path = transcript(&dir, command, Made::Before, result("", false, json!({})));
+    let told = printed(&path, "c1", "/home/me").expect("told");
+    let words = told.parts.iter().flat_map(|part| &part.by).map(|by| {
+        let words = by.phrase.words.iter().map(|piece| piece.text.as_str());
+        words.collect::<String>()
+    });
+    assert_eq!(
+        words.collect::<Vec<_>>(),
+        ["Read the output of “Say its name”", "Read b9.output"]
+    );
 }

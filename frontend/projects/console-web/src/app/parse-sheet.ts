@@ -1,6 +1,7 @@
 import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, inject, signal } from '@angular/core';
 import { MAT_BOTTOM_SHEET_DATA } from '@angular/material/bottom-sheet';
+import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import type { Sheets } from '@xinutec/ui-scaffold';
@@ -18,6 +19,7 @@ import {
 import { reason } from './errors';
 import { gather, ranged, segments } from './loops';
 import { PrintedView } from './printed-view';
+import { StepsView } from './steps-view';
 
 /** What the sheet is opened with: the command as it was written, and how its
  *  call turned out. */
@@ -62,7 +64,15 @@ const DEEPEST_INDENT = 3;
   selector: 'app-parse-sheet',
   templateUrl: './parse-sheet.html',
   styleUrl: './parse-sheet.scss',
-  imports: [DiffView, MatIconModule, MatProgressBarModule, NgTemplateOutlet, PrintedView],
+  imports: [
+    DiffView,
+    MatButtonModule,
+    MatIconModule,
+    MatProgressBarModule,
+    NgTemplateOutlet,
+    PrintedView,
+    StepsView,
+  ],
 })
 export class ParseSheet {
   private api = inject(ConsoleApi);
@@ -74,22 +84,39 @@ export class ParseSheet {
    * not read, which is [[Parsed.error]] and an answer.
    */
   protected readonly trouble = signal<string | undefined>(undefined);
-  /** What it printed. */
-  protected readonly printed = signal<Printed>({ parts: [], running: false });
+  /** What it did and printed. */
+  protected readonly printed = signal<Printed | undefined>(undefined);
   /** Why that could not be read. */
   protected readonly unprinted = signal<string | undefined>(undefined);
+  /** Whether the shell code is drawn too: all there is where the steps are not told. */
+  protected readonly shell = signal(false);
 
   constructor() {
-    const { session, command, call, ok } = this.about;
+    const { session, call } = this.about;
+    // An agent's call is in a transcript of its own.
+    if (!call) {
+      this.open();
+      return;
+    }
+    this.api.printed(session, call).subscribe({
+      next: (printed) => {
+        if (printed.parts.some((part) => part.by.length)) this.printed.set(printed);
+        else this.open();
+      },
+      error: (wrong) => {
+        this.unprinted.set(reason(wrong));
+        this.open();
+      },
+    });
+  }
+
+  protected open(): void {
+    const { session, command, ok } = this.about;
+    this.shell.set(true);
+    this.trouble.set(undefined);
     this.api.parse(session, command, ok).subscribe({
       next: (parsed) => this.parsed.set(parsed),
       error: (wrong) => this.trouble.set(reason(wrong)),
-    });
-    // Nothing yet while it runs, and an agent's call is in a transcript of its own.
-    if (!call || ok === undefined) return;
-    this.api.printed(session, call).subscribe({
-      next: (printed) => this.printed.set(printed),
-      error: (wrong) => this.unprinted.set(reason(wrong)),
     });
   }
 

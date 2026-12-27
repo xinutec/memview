@@ -1,0 +1,206 @@
+//! What a pipeline asks for: what its first command does, as each one after it leaves it.
+
+use super::super::says::Given;
+use super::names::{Lines, clipped, code, lines, one_line, prints, rewrites};
+use super::programs::{End, Language, Search, end, in_line};
+use super::{Cut, Role, Stage, bare};
+use crate::shell_ops::basename;
+
+/// What a pipeline asks for, so far.
+#[derive(Debug, Clone, Default)]
+pub(super) struct Asked {
+    pub kind: Kind,
+    pub verb: &'static str,
+    /// What it is about: a file, the last commit.
+    pub of: String,
+    /// Which part of it: its lines 1 to 9.
+    pub part: Option<String>,
+    /// What its lines have, and have not.
+    pub with: Vec<String>,
+    pub without: Vec<String>,
+    /// How many there are, and not which; or of each how many.
+    pub count: Count,
+    /// What more is done, or left out.
+    pub also: String,
+    pub cut: Option<Cut>,
+}
+
+impl Asked {
+    pub fn of(kind: Kind, verb: &'static str, of: impl Into<String>) -> Self {
+        Self {
+            kind,
+            verb,
+            of: of.into(),
+            ..Self::default()
+        }
+    }
+
+    pub fn read(files: String) -> Option<Self> {
+        (!files.is_empty()).then(|| Self::of(Kind::Read, "Read", files))
+    }
+
+    pub fn role(&self) -> Role {
+        match self.kind {
+            Kind::Do => Role::Does,
+            _ => Role::Asks,
+        }
+    }
+
+    pub fn part(self, part: String) -> Self {
+        let part = match &self.part {
+            Some(before) => format!("{before}, of that {part}"),
+            None => part,
+        };
+        Self {
+            part: Some(part),
+            ..self
+        }
+    }
+
+    pub fn also(mut self, more: &str) -> Self {
+        self.also += more;
+        self
+    }
+
+    pub fn through_all(self, rest: &[Stage]) -> Option<Self> {
+        rest.iter().try_fold(self, |asked, stage| {
+            let (program, args) = bare(&stage.argv).split_first()?;
+            asked.through(basename(program), args)
+        })
+    }
+
+    /// What is left of it after one more command of the pipe.
+    fn through(mut self, program: &str, args: &[String]) -> Option<Self> {
+        match program {
+            "head" | "tail" => match end(program, given(args, "nc", "ncq", "")?)? {
+                End::Lines(cut) => self.cut = Some(cut),
+                End::Part(_) => {}
+            },
+            "wc" if args == ["-l"] => (self.count, self.cut) = (Count::All, None),
+            "uniq" => {
+                if given(args, "", "c", "")?.has("c") {
+                    self.count = Count::Each;
+                }
+            }
+            "grep" | "egrep" | "fgrep" => {
+                let found = Search::read(program, args)?;
+                if !found.files.is_empty() || found.names.is_some() {
+                    return None;
+                }
+                match found.other {
+                    // What is shown of its report is no part of what it did.
+                    _ if self.kind == Kind::Do => {}
+                    true => self.without.push(found.sought),
+                    false => self.with.push(found.sought),
+                }
+                if found.counted {
+                    self.count = Count::All;
+                }
+            }
+            "sed" => {
+                let given = given(args, "e", "neE", "")?;
+                let script = given.value('e').or(given.operands.first().copied())?;
+                match (given.has("n"), lines(script)) {
+                    (true, Some(Lines::First(count))) => self.cut = Some(Cut::First(count)),
+                    (true, Some(Lines::Part(part))) => self = self.part(part),
+                    (false, None) if rewrites(script) => {}
+                    _ => return None,
+                }
+            }
+            "awk" if args.last().is_some_and(|script| prints(script)) => {}
+            "jq" => {
+                let given = given(args, "", "rcsSMC", "")?;
+                let [filter] = given.operands.as_slice() else {
+                    return None;
+                };
+                self = self.part(code(&clipped(&one_line(filter), 60)));
+            }
+            _ if in_line(program, args).is_some() => {
+                let language = Language::of(program)?;
+                self.also += &format!(", through a {language:?} program");
+            }
+            // How it looks, and not what it is.
+            "cut" | "sort" | "column" | "nl" | "tr" | "cat" | "fold" | "paste" | "rev" | "tac"
+            | "strings" | "expand" | "fmt" => {}
+            _ => return None,
+        }
+        Some(self)
+    }
+
+    pub fn said(&self) -> String {
+        let what = match &self.part {
+            Some(part) => format!("{}, {part}", self.of),
+            None => self.of.clone(),
+        };
+        let has = self.with.join(" and ");
+        let (lines, with) = match has.is_empty() {
+            true => ("of".to_string(), String::new()),
+            false => (format!("with {has} in"), format!(" with {has}")),
+        };
+        let mut out = match (&self.kind, self.count) {
+            (Kind::Read, Count::None) if !has.is_empty() => format!("Search {what} for {has}"),
+            (Kind::Read | Kind::List("lines"), Count::All) => {
+                format!("Count the lines {lines} {what}")
+            }
+            (Kind::Read | Kind::List("lines"), Count::Each) => {
+                format!("Count each line {lines} {what}")
+            }
+            (Kind::List(things), Count::All) if self.verb == "List" => {
+                format!("Count the {things} in {what}{with}")
+            }
+            (Kind::List(_), Count::All) => format!("Count {what}{with}"),
+            (_, Count::All) => format!("{} {what}{with}, only how many lines", self.verb),
+            (Kind::Show, _) if !has.is_empty() => format!("{} {what}, lines{with}", self.verb),
+            _ => format!("{} {what}{with}", self.verb),
+        };
+        out = out.trim().to_string();
+        if !self.without.is_empty() {
+            out += &format!(", without {}", self.without.join(" or "));
+        }
+        if self.count == Count::Each && !matches!(self.kind, Kind::Read | Kind::List("lines")) {
+            out += ", each counted";
+        }
+        out + &self.also
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) enum Count {
+    #[default]
+    None,
+    All,
+    Each,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(super) enum Kind {
+    /// The text of files.
+    Read,
+    /// Things with a name, by what they are called: files, commits.
+    List(&'static str),
+    /// Anything else that is shown.
+    #[default]
+    Show,
+    /// Something is done, and nothing asked.
+    Do,
+}
+
+/// A command's arguments, where every option is one of those that are known: `letters`,
+/// of which `valued` take a value, and `long`, those ending in `=` with theirs.
+pub(super) fn given<'a>(
+    args: &'a [String],
+    valued: &str,
+    letters: &str,
+    long: &str,
+) -> Option<Given<'a>> {
+    let given = Given::read(args, valued);
+    let letter = |flag: char| letters.contains(flag) || flag.is_ascii_digit();
+    let known = |flag: &str| {
+        let is_it = |name: &&str| flag == *name || name.ends_with('=') && flag.starts_with(*name);
+        long.split(' ').any(|name| is_it(&name))
+    };
+    let letters = given.flags.iter().all(|(flag, _)| letter(*flag));
+    let run = |it: &&str| it.contains("$(") || it.contains("<(") || it.contains('`');
+    let known = letters && given.long.iter().all(|flag| known(flag));
+    (known && !given.operands.iter().any(run)).then_some(given)
+}

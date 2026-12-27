@@ -11,8 +11,13 @@
 //! the lines they printed between them: a wrong owner is worse than none.
 
 mod says;
+mod words;
 
 pub(crate) use says::{ANYTHING, Word, is_nix, python_is_silent, says};
+pub use words::{Cut, Phrase, Piece, Role};
+pub(crate) use words::{
+    Stage, counts, elsewhere, holds, made, on_a_phone, quoted, together, told, within,
+};
 
 use std::collections::VecDeque;
 use std::ops::Range;
@@ -36,9 +41,35 @@ pub struct Act {
     pub reached: Reached,
     /// It stands after an `||`, for when the command before that fails.
     pub fallback: bool,
+    /// Something runs beside it, so what it prints may be among the lines of others.
+    pub beside: bool,
+    /// The text in the script that it was given: a program, or what goes into a file.
+    pub given: Option<String>,
+    /// The file it only puts a text into, and the one it runs that the call wrote.
+    pub(crate) made: Option<String>,
+    pub(crate) runs: Option<String>,
+    /// What it did, in words.
+    pub phrase: Phrase,
 }
 
 impl Act {
+    /// One that only serves others, unless told otherwise.
+    pub(crate) fn of(command: String, lines: Lines) -> Self {
+        Self {
+            command,
+            host: None,
+            text: None,
+            lines,
+            reached: Reached::Always,
+            fallback: false,
+            beside: false,
+            given: None,
+            made: None,
+            runs: None,
+            phrase: Phrase::new(Role::Aside, ""),
+        }
+    }
+
     /// Whether it prints nothing, unless something goes wrong.
     pub fn is_silent(&self) -> bool {
         match &self.text {
@@ -193,6 +224,13 @@ impl Lines {
         }
     }
 
+    fn at_least(self, count: usize) -> Self {
+        Self {
+            least: count,
+            ..self
+        }
+    }
+
     fn at_most(self, count: usize) -> Self {
         Self {
             least: self.least.min(count),
@@ -313,6 +351,17 @@ pub struct Block {
     pub sure: bool,
 }
 
+impl Block {
+    /// The command at `act`, with nothing it printed.
+    pub fn silent(act: usize) -> Self {
+        Self {
+            acts: act..act + 1,
+            lines: 0..0,
+            sure: true,
+        }
+    }
+}
+
 /// How unlikely a reading is: what each line would be, added up. [`NEVER`] cannot be.
 type Cost = i64;
 const NEVER: Cost = Cost::MAX / 4;
@@ -334,19 +383,35 @@ const CLEAR: Cost = 3;
 /// Which of `acts` printed which of `lines`, in as many blocks as can be told
 /// apart: in one, where nothing can. `ok` is how the call turned out.
 pub fn split(acts: &[Act], lines: &[&str], ok: Option<bool>) -> Vec<Block> {
+    // Those that ran at the same time are read as one that prints anything.
+    let mut each: Vec<Range<usize>> = Vec::new();
+    for (at, act) in acts.iter().enumerate() {
+        match each.last_mut() {
+            Some(last) if act.beside && acts[last.start].beside => last.end = at + 1,
+            _ => each.push(at..at + 1),
+        }
+    }
+    let anything = Lines::any();
     // One that says a line break may only have ended a line left open.
     let told = |text: &&str| text.is_empty() || !text.trim().is_empty();
     let read = |by_text: bool| -> Vec<Reading> {
-        acts.iter()
-            .map(|act| Reading {
-                text: act
-                    .text
-                    .as_deref()
-                    .filter(|text| by_text && told(text))
-                    .map(in_lines),
-                lines: &act.lines,
-                // A call that failed may have been stopped anywhere.
-                ran: ok == Some(true) && Verdict::Ok.admits(act.reached),
+        each.iter()
+            .map(|some| match &acts[some.clone()] {
+                [act] => Reading {
+                    text: act
+                        .text
+                        .as_deref()
+                        .filter(|text| by_text && told(text))
+                        .map(in_lines),
+                    lines: &act.lines,
+                    // A call that failed may have been stopped anywhere.
+                    ran: ok == Some(true) && Verdict::Ok.admits(act.reached),
+                },
+                _ => Reading {
+                    text: None,
+                    lines: &anything,
+                    ran: false,
+                },
             })
             .collect()
     };
@@ -354,20 +419,20 @@ pub fn split(acts: &[Act], lines: &[&str], ok: Option<bool>) -> Vec<Block> {
     // What was computed is wrong where a file has changed since, and then nothing
     // fits; what a program prints is not.
     let ends = ends(&read(true), &printed).or_else(|| ends(&read(false), &printed));
-    let ends = ends.unwrap_or_else(|| vec![None; acts.len()]);
+    let ends = ends.unwrap_or_else(|| vec![None; each.len()]);
     let mut blocks = Vec::new();
     let (mut act, mut line, mut sure) = (0, 0, true);
-    for (at, end) in ends.into_iter().enumerate() {
-        let last = (at + 1 == acts.len()).then_some((lines.len(), true));
+    for (some, end) in each.iter().zip(ends) {
+        let last = (some.end == acts.len()).then_some((lines.len(), true));
         let Some((end, known)) = last.or(end) else {
             continue;
         };
         blocks.push(Block {
-            acts: act..at + 1,
+            acts: act..some.end,
             lines: line..end.max(line),
             sure: sure && known,
         });
-        (act, line, sure) = (at + 1, end.max(line), known);
+        (act, line, sure) = (some.end, end.max(line), known);
     }
     blocks
 }

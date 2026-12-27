@@ -65,16 +65,16 @@ pub(crate) fn is_nix(word: &str) -> bool {
 }
 
 /// A program's arguments, as `getopt` reads them.
-struct Given<'a> {
+pub(super) struct Given<'a> {
     /// Each letter given, with its value where it takes one.
-    flags: Vec<(char, &'a str)>,
-    long: Vec<&'a str>,
-    operands: Vec<&'a str>,
+    pub flags: Vec<(char, &'a str)>,
+    pub long: Vec<&'a str>,
+    pub operands: Vec<&'a str>,
 }
 
 impl<'a> Given<'a> {
     /// `valued` are the letters that take a value.
-    fn read(args: &'a [String], valued: &str) -> Self {
+    pub fn read(args: &'a [String], valued: &str) -> Self {
         let (mut flags, mut long, mut operands) = (Vec::new(), Vec::new(), Vec::new());
         let mut args = args.iter().map(String::as_str);
         while let Some(arg) = args.next() {
@@ -107,17 +107,17 @@ impl<'a> Given<'a> {
     }
 
     /// Whether any of these letters is given.
-    fn has(&self, letters: &str) -> bool {
+    pub fn has(&self, letters: &str) -> bool {
         self.flags.iter().any(|(flag, _)| letters.contains(*flag))
     }
 
-    fn value(&self, letter: char) -> Option<&'a str> {
+    pub fn value(&self, letter: char) -> Option<&'a str> {
         let of = |(flag, value): &(char, &'a str)| (*flag == letter).then_some(*value);
         self.flags.iter().find_map(of)
     }
 
     /// How many lines are asked for: `-n 5`, `-n5` or `-5`. Not `tail -n +5`.
-    fn count(&self) -> Option<usize> {
+    pub fn count(&self) -> Option<usize> {
         let digits = self.flags.iter().map(|(flag, _)| *flag);
         let digits: String = digits.filter(char::is_ascii_digit).collect();
         let count = self.value('n').unwrap_or(&digits);
@@ -133,6 +133,30 @@ impl<'a> Given<'a> {
             _ => false,
         }
     }
+}
+
+/// What `date` prints in a format.
+fn dated(format: &str) -> String {
+    let mut out = String::new();
+    let mut chars = format.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            UNKNOWN => out += ".*",
+            '%' => {
+                out += match chars.next() {
+                    Some('T') => r"\d\d:\d\d:\d\d",
+                    Some('R') => r"\d\d:\d\d",
+                    Some('F') => r"\d{4}-\d\d-\d\d",
+                    Some('Y') => r"\d{4}",
+                    Some('H' | 'M' | 'S' | 'd' | 'm' | 'y') => r"\d\d",
+                    Some('s') => r"\d+",
+                    _ => ".*",
+                }
+            }
+            c => out += &regex::escape(c.encode_utf8(&mut [0; 4])),
+        }
+    }
+    out
 }
 
 /// `None` for a program this does not know.
@@ -160,9 +184,12 @@ fn known(program: &str, argv: &[String], words: &[Word], fed: Option<&Lines>) ->
         "source" | "." | "scp" => Lines::almost_none(),
         "perl" if Given::read(args, "").has("i") => Lines::almost_none(),
         "cargo" if args == ["fmt"] => Lines::almost_none(),
-        "date" | "pwd" | "whoami" | "hostname" | "uname" | "uptime" | "nproc" | "mktemp" => {
-            Lines::one(r".*\S.*")
-        }
+        "date" => Lines::one(&match args.iter().find_map(|arg| arg.strip_prefix('+')) {
+            Some(format) => dated(format),
+            None => r".*\S.*".to_string(),
+        }),
+        "uptime" => Lines::one(r".*\b(?:up|load)\b.*"),
+        "pwd" | "whoami" | "hostname" | "uname" | "nproc" | "mktemp" => Lines::one(r".*\S.*"),
         "head" | "tail" => {
             let given = Given::read(args, "nc");
             let count = given.count().or(given.flags.is_empty().then_some(10));
@@ -171,18 +198,21 @@ fn known(program: &str, argv: &[String], words: &[Word], fed: Option<&Lines>) ->
                 None => Lines::any(),
             }
         }
-        "sed" => match sed::invocation(argv).ok()? {
-            sed if sed.in_place => Lines::none(),
-            sed if sed.quiet => {
-                let files: Vec<&str> = sed.operands.iter().map(String::as_str).collect();
-                let most = sed::most(&sed.scripts, sed.extended);
-                match most.filter(|_| Given::reads_one(&files)) {
-                    Some(most) => through(&files).at_most(most),
-                    None => through(&files),
-                }
+        "sed" => {
+            let sed = sed::invocation(argv).ok()?;
+            let files: Vec<&str> = sed.operands.iter().map(String::as_str).collect();
+            match sed::most(&sed.scripts, sed.extended).filter(|_| Given::reads_one(&files)) {
+                _ if sed.in_place => Lines::none(),
+                Some(most) if sed.quiet => through(&files).at_most(most),
+                None if sed.quiet => through(&files),
+                _ if sed::keep_lines(&sed.scripts, sed.extended) => Lines {
+                    kinds: None,
+                    counting: false,
+                    ..through(&files)
+                },
+                _ => Lines::any(),
             }
-            _ => Lines::any(),
-        },
+        }
         "wc" => match Given::read(args, "").operands.as_slice() {
             [] => Lines::one(r"\s*\d+(?:\s+\d+)*"),
             files => {
@@ -232,7 +262,7 @@ fn echoed(args: &[String], words: &[Word]) -> Lines {
         None => Lines::one(&like),
         // What has a label is seldom longer than its line.
         Some(_) if like != ANYTHING => Lines::one(&like).beside(Errors::default().or_any()),
-        Some(_) => Lines::any(),
+        Some(_) => Lines::any().at_least(1),
     }
 }
 

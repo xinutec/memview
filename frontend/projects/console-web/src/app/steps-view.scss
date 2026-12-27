@@ -1,0 +1,101 @@
+:host {
+  display: block;
+  margin-bottom: 0.75rem;
+}
+
+details {
+  border-top: 1px solid var(--mat-sys-outline-variant);
+}
+
+// The words, what came of them at their end, and the first lines under both.
+summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-content: center;
+  gap: 0.125rem 0.75rem;
+  box-sizing: border-box;
+  min-height: 3rem;
+  padding: 0.5rem 0;
+  cursor: pointer;
+}
+
+.said {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  font: var(--mat-sys-body-medium);
+}
+
+.words {
+  // A command nobody has words for can be long: whole behind a tap.
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.code,
+.result,
+.preview {
+  // The scale first, then the family it does not carry.
+  font: var(--mat-sys-body-small);
+  font-family: ui-monospace, monospace;
+}
+
+.code {
+  color: var(--mat-sys-primary);
+}
+
+.result {
+  line-height: 1.25rem;
+  color: var(--mat-sys-on-surface-variant);
+  opacity: 0.8;
+}
+
+// Beside a line, as in the shell view: dashed where they are only likely its own.
+.preview {
+  grid-column: 1 / -1;
+  padding-left: 0.5rem;
+  border-left: 2px solid var(--mat-sys-outline-variant);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 5;
+  overflow: hidden;
+  color: var(--mat-sys-on-surface-variant);
+  opacity: 0.8;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.likely {
+  border-left-style: dashed;
+}
+
+details[open] .preview {
+  display: none;
+}
+
+.heading {
+  margin: 1rem 0 0.375rem;
+  font: var(--mat-sys-title-small);
+  overflow-wrap: anywhere;
+}
+
+.says {
+  margin: 0;
+  padding: 0.5rem 0;
+  white-space: pre-line;
+  border-top: 1px solid var(--mat-sys-outline-variant);
+  font: var(--mat-sys-body-medium);
+  overflow-wrap: anywhere;
+}
+
+.place,
+.note {
+  margin: 0;
+  padding: 0.5rem 0 0.375rem;
+  font: var(--mat-sys-body-small);
+  color: var(--mat-sys-on-surface-variant);
+  overflow-wrap: anywhere;
+}

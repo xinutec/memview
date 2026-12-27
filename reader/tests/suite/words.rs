@@ -1,0 +1,468 @@
+//! What a command did, in words.
+
+use reader::predict::{Files, acts};
+use reader::screen::{Cut, Role};
+
+/// Each command of a script in words: code in backticks, a heading with `#`, what the
+/// script says with `“`, a place with `@`, what only serves in brackets.
+fn told(script: &str) -> Vec<String> {
+    let tree = reader::syntax::parse(script).expect("parses");
+    let acts = acts(&tree, script, "/repo", "/home/me", &Files::new());
+    let told = acts.into_iter().map(|act| {
+        let words = act.phrase.words.iter().map(|piece| match piece.code {
+            true => format!("`{}`", piece.text),
+            false => piece.text.clone(),
+        });
+        let words: String = words.collect();
+        let cut = match act.phrase.cut {
+            Some(Cut::First(count)) => format!(" [first {count}]"),
+            Some(Cut::Last(count)) => format!(" [last {count}]"),
+            None => String::new(),
+        };
+        let words = match act.host {
+            Some(host) => format!("{host}: {words}"),
+            None => words,
+        };
+        match act.phrase.role {
+            Role::Heading => format!("# {}", act.command),
+            Role::Says => format!("“ {}", act.command),
+            Role::Place => format!("@ {words}"),
+            Role::Aside => format!("({})", act.command),
+            Role::Asks | Role::Does => format!("{words}{cut}"),
+        }
+    });
+    told.collect()
+}
+
+/// What each asks for is said, and what only trims it is not.
+#[test]
+fn a_command_is_told_by_what_it_asks_for() {
+    for (command, words) in [
+        ("cat src/a.rs", "Read `a.rs`"),
+        ("cat a.rs b.rs c.rs d.rs", "Read `a.rs`, `b.rs` and 2 more"),
+        ("cat a/x.rs b/x.rs", "Read `a/x.rs` and `b/x.rs`"),
+        ("cat a.rs | head -20 | cut -c1-80", "Read `a.rs` [first 20]"),
+        ("tail -5 log", "Read `log` [last 5]"),
+        ("tail -n +5 log", "Read `log`, from line 5"),
+        ("head -c 300 log", "Read `log`, its start"),
+        ("sed -n '3,9p' a.rs", "Read `a.rs`, lines 3–9"),
+        (
+            "sed -n '1,9p;20p;30,$p' a.rs",
+            "Read `a.rs`, lines 1–9, 20, 30 on",
+        ),
+        (
+            "sed -n '/fn a/,/^}/p' a.rs",
+            "Read `a.rs`, from `fn a` to `^}`",
+        ),
+        (
+            "sed -n '3,9p' a.rs | head -2",
+            "Read `a.rs`, lines 3–9 [first 2]",
+        ),
+        ("grep -n x a.rs", "Search `a.rs` for `x`"),
+        ("cat a.rs | grep x", "Search `a.rs` for `x`"),
+        ("grep x a.rs /dev/null", "Search `a.rs` for `x`"),
+        ("sed 's/a/b/' a.rs", "Read `a.rs`, `s/a/b/`"),
+        (
+            r"grep -n 'fn a\|fn b' a.rs",
+            "Search `a.rs` for `fn a` or `fn b`",
+        ),
+        ("grep -E 'a|b|c|d' f", "Search `f` for `a`, `b` or 2 more"),
+        ("grep -F 'a|b' f", "Search `f` for `a|b`"),
+        (
+            r"grep -rn '\bx\.y\b' src --include=*.rs",
+            "Search `src` (`*.rs`) for `x.y`",
+        ),
+        (
+            "grep -rn x src | grep -v test",
+            "Search `src` for `x`, without `test`",
+        ),
+        ("grep -v x f", "Read `f`, without `x`"),
+        ("grep -rl x src", "Find the files with `x` in `src`"),
+        ("grep -rn x", "Search this folder for `x`"),
+        ("grep -c x f", "Count the lines with `x` in `f`"),
+        ("grep x f | wc -l", "Count the lines with `x` in `f`"),
+        (
+            "grep -rn x src --exclude-dir=gen",
+            "Search `src` for `x`, without `gen`",
+        ),
+        ("ls", "List this folder"),
+        (
+            "ls -lat log | head -3",
+            "List `log`, newest first [first 3]",
+        ),
+        ("ls a/*.rs | wc -l", "Count the files in `a/*.rs`"),
+        ("wc -l < f", "Count the lines of `f`"),
+        ("cat f | sort | uniq -c", "Count each line of `f`"),
+        (
+            "grep -o x f | sort | uniq -c",
+            "Count each line with `x` in `f`",
+        ),
+        (
+            "find src -name '*.rs' -mmin -30",
+            "Find `*.rs` changed in the last 30 minutes in `src`",
+        ),
+        ("diff a/x b/x", "Compare `a/x` with `b/x`"),
+        ("jq '.a | .b' f.json", "Read `f.json`, `.a | .b`"),
+        ("git status --short", "Show what is not committed"),
+        (
+            "git -C ../b status -s | wc -l",
+            "Count what is not committed in `b`",
+        ),
+        ("git log --oneline -1", "Show the last commit"),
+        (
+            "git log -3 --format=%h -- a.rs",
+            "Show the last 3 commits of `a.rs`",
+        ),
+        (
+            "git log origin/main..HEAD",
+            "Show the commits in `origin/main..HEAD`",
+        ),
+        (
+            "git log -1 --format=%B | grep -c x",
+            "Count the lines with `x` in the last commit",
+        ),
+        ("git diff --stat", "Show how much changed"),
+        (
+            "git diff HEAD~1 -- a.rs",
+            "Show what changed since `HEAD~1` in `a.rs`",
+        ),
+        (
+            "git diff --cached --name-only",
+            "Show which files are staged",
+        ),
+        ("git show HEAD:src/a.rs", "Read `a.rs` as of `HEAD`"),
+        ("git show --stat abcdef1", "Show how much `abcdef1` changed"),
+        ("git grep -n x -- src", "Search `src` for `x`"),
+        ("git ls-files | grep x", "Show the tracked files with `x`"),
+        ("adb devices | wc -l", "Count the phones"),
+        (r"grep -E '\b(a|b)\.c' f", r"Search `f` for `\b(a|b)\.c`"),
+        (
+            r"grep -E '^\[x\]|[0-9|]+\.|(a|b)' f",
+            r"Search `f` for `^[x]`, `[0-9|]+\.` or `(a|b)`",
+        ),
+        (
+            "ps aux | grep cargo | grep -v grep",
+            "Show the processes with `cargo`, without `grep`",
+        ),
+        ("curl -s https://a.org/b", "Get `a.org/b`"),
+        (
+            "curl -s 'https://api.example.org/v1/things/search?q=a%20long%20question&size=20'",
+            "Get `search?q=a%20long%20question&size=20` from api.example.org",
+        ),
+        (
+            "curl -s https://a.org/b | python3 -c 'x'",
+            "Get `a.org/b`, through a Python program",
+        ),
+        ("task show 12 | head -5", "Read task #12 [first 5]"),
+        ("which jq rg", "Show where `jq` and `rg` are"),
+        ("git diff | grep '^+'", "Show what changed, lines with `^+`"),
+    ] {
+        assert_eq!(told(command), [words], "{command}");
+    }
+}
+
+/// What it does is said with all that matters about it.
+#[test]
+fn a_command_that_does_something_is_told_by_what_it_does() {
+    for (command, words) in [
+        ("git push -q origin main", "Push"),
+        ("git push --force-with-lease", "Push by force"),
+        (
+            "git commit -q -m 'a: b\n\nc' -- x.rs",
+            "Commit `x.rs`, “a: b”",
+        ),
+        ("git commit --amend --no-edit", "Add to the last commit"),
+        ("git push 2>&1 | grep -v remote | tail -1", "Push [last 1]"),
+        (
+            "git commit --no-verify -m a",
+            "Commit “a”, without its checks",
+        ),
+        ("git -C ../b fetch -q", "Fetch in `b`"),
+        ("cp a/x.rs b/x.rs", "Copy `a/x.rs` to `b/x.rs`"),
+        (
+            "rsync -a --delete a/ b",
+            "Copy `a` to `b`, removing what else is there",
+        ),
+        (
+            "scp -q x.py me@horus.vpn:dev/x.py",
+            "Copy `x.py` to `x.py` on horus.vpn",
+        ),
+        ("rm -rf target", "Remove `target`"),
+        ("sleep 20", "Wait 20 s"),
+        ("sed -i '' 's/a/b/' src/x.rs", "Change `x.rs`, `s/a/b/`"),
+        ("sed -i.bak -e 's/a/b/' x.rs", "Change `x.rs`, `s/a/b/`"),
+        (
+            "adb -s 10.0.0.9:5555 install -r a.apk",
+            "Install `a.apk` on 10.0.0.9",
+        ),
+        (
+            "adb exec-out screencap -p > a.png",
+            "Photograph the screen on the phone, into `a.png`",
+        ),
+        ("cat > a/x.sh <<'E'\nls\nE", "Write `x.sh`"),
+        ("echo a >> log", "Add to `log`"),
+        ("make > build.log 2>&1", "Run `make`, into `build.log`"),
+        (
+            "python3 - <<'E'\nopen('a.rs', 'w').write('x')\nE",
+            "Write `a.rs`",
+        ),
+        (
+            "python3 - <<'E'\ns = open('a.rs').read()\nopen('a.rs', 'w').write(s + 'x')\nE",
+            "Change `a.rs`",
+        ),
+        (
+            "python3 - <<'E'\nopen('a.rs', 'w').write('x')\nopen(some(), 'w').write('x')\nE",
+            "Run a Python program that writes `a.rs`",
+        ),
+        ("python3 - <<'E'\nprint(1)\nE", "Run a Python program"),
+        (
+            "python3 - <<'E'\nprint(open('a.json').read())\nE",
+            "Run a Python program over `a.json`",
+        ),
+        (
+            "python3 -c \"import sqlite3; sqlite3.connect('a.db')\" | grep x",
+            "Run a Python program over `a.db`, lines with `x`",
+        ),
+        ("perl -pi -e 's/a/b/' x.rs", "Change `x.rs`, `s/a/b/`"),
+        (
+            "bash scripts/build.sh 60 2>&1 | tail -3",
+            "Run `build.sh 60`",
+        ),
+        (
+            "timeout 60 cargo test -p a | grep ok",
+            "Run `cargo test -p a | grep ok`",
+        ),
+        (
+            "nix develop --command cargo test -p a",
+            "Run `cargo test -p a`",
+        ),
+        ("command -v jq", "Show where `jq` is"),
+    ] {
+        assert_eq!(told(command), [words], "{command}");
+    }
+}
+
+/// A loop is told by what it is for.
+#[test]
+fn a_loop_is_told_by_what_it_waits_for_or_does_with_each() {
+    for (command, words) in [
+        (
+            "until grep -q done log; do sleep 5; done",
+            "Wait until `log` has `done`",
+        ),
+        (
+            "until [ -s a/x.json ] && grep -q y a/log; do sleep 5; done",
+            "Wait until `x.json` is not empty and `log` has `y`",
+        ),
+        (
+            "until gh run view 7 | grep -q completed; do sleep 5; done",
+            "Wait until `gh run view 7` has `completed`",
+        ),
+        (
+            "while pgrep -f build.sh > /dev/null; do sleep 5; done",
+            "Wait while `pgrep -f build.sh`",
+        ),
+        (
+            "until ! kill -0 71 2> /dev/null; do sleep 5; done",
+            "Wait while process `71` runs",
+        ),
+        (
+            "for i in $(seq 1 9); do [ -f x ] && break; sleep 5; done",
+            "Wait until `x` is there, at most 9 times",
+        ),
+        (
+            "for i in $(seq 1 9); do sleep 5; grep -q y log && break; done",
+            "Wait until `log` has `y`, at most 9 times",
+        ),
+        (
+            "until ssh isis 'test -s a/x.out' || [ $n -ge 9 ]; do sleep 5; n=$((n+1)); done",
+            "Wait until `x.out` is not empty on isis, or give up",
+        ),
+        (
+            "for f in $(git ls-files); do echo \"== $f\"; cat $f | head -3; done",
+            "For each `$f` of `$(git ls-files)`: read `$f`",
+        ),
+        (
+            "for f in src/*.rs; do grep -c x $f; cp $f b/; done | sort",
+            "For each `$f` of `src/*.rs`: count the lines with `x` in `$f`, then copy `$f` to `b`",
+        ),
+        (
+            "for f in a/x.rs b.rs c.rs d.rs; do cat $f; done | wc -l",
+            "For each `$f` of `x.rs`, `b.rs` and 2 more: read `$f`, only how many lines",
+        ),
+        (
+            "for f in $(git ls-files); do echo $f; done",
+            "Show each of `$(git ls-files)`",
+        ),
+        (
+            "for f in a/*.log; do echo \"$f: $(tail -1 $f)\"; done",
+            "For each `$f` of `a/*.log`: say `$f: $(tail -1 $f)`",
+        ),
+        (
+            "for f in *.rs; do diff $f b/$f; done > a/b.patch",
+            "For each `$f` of `*.rs`: compare `$f` with `b/$f`, into `b.patch`",
+        ),
+        (
+            "until ssh isis 'test -s a && grep -q x b'; do sleep 5; done",
+            "Wait until `a` is not empty and `b` has `x` on isis",
+        ),
+    ] {
+        assert_eq!(told(command), [words], "{command}");
+    }
+    // What is done with each under a condition is not told apart.
+    let command = "for f in *.rs; do grep -q x $f && rm $f; done";
+    assert_eq!(told(command), [format!("Run `{command}`")]);
+}
+
+/// A group is told by what is in it.
+#[test]
+fn a_group_is_told_by_what_is_in_it() {
+    for (command, words) in [
+        ("(time make) 2>&1 | tail -3", "Run `make` [last 3]"),
+        (
+            "(cd a && git status -s) > b",
+            "In a: show what is not committed, into `b`",
+        ),
+        (
+            "{ echo '== a'; cat a; date; } | head -20",
+            "Read `a`, then show the time [first 20]",
+        ),
+        ("{ echo a; echo b; } > c", "Write `c`"),
+        (
+            "ssh isis 'cd /srv; for f in *.log; do echo \"== $f\"; tail -1 $f; done' | cut -c1-80",
+            "isis: In /srv: for each `$f` of `*.log`: read `$f`",
+        ),
+        (
+            "{ ssh isis uptime; ssh amun date; } | cat",
+            "Show the load on isis, then show the time on amun",
+        ),
+        (
+            "(make && make test) | tail -3",
+            "Run `(make && make test) | tail -3`",
+        ),
+    ] {
+        assert_eq!(told(command), [words], "{command}");
+    }
+}
+
+/// A script that a call writes and runs is told as a program in the command would be.
+#[test]
+fn a_script_made_to_be_run_is_told_by_what_it_does() {
+    let edit = "s = open('a.rs').read()\nopen('a.rs', 'w').write(s + 'x')";
+    let script = format!("cat > /tmp/e.py <<'E'\n{edit}\nE\ncd src; python3 /tmp/e.py && make");
+    assert_eq!(
+        told(&script),
+        [
+            "(cat > /tmp/e.py <<'E')",
+            "@ in /repo/src",
+            "Change `a.rs`",
+            "Run `make`"
+        ]
+    );
+    assert_eq!(
+        told("echo 'print(1)' > e.py; python3 e.py 3; echo x > f.py; python3 g.py"),
+        [
+            "(echo 'print(1)' > e.py)",
+            "Run `e.py 3`",
+            "Write `f.py`",
+            "Run `g.py`"
+        ]
+    );
+}
+
+/// A name that a loop binds is not what it was before.
+#[test]
+fn a_loop_is_not_told_by_what_a_name_was() {
+    let script = "f=a.rs; cat $f; for f in *.rs; do cat $f; done";
+    assert_eq!(
+        told(script),
+        [
+            "(f=a.rs)",
+            "Read `a.rs`",
+            "For each `$f` of `*.rs`: read `$f`"
+        ]
+    );
+}
+
+/// One option that is not known, and it is the command itself.
+#[test]
+fn a_command_used_in_a_way_not_known_stands_for_itself() {
+    for command in [
+        "cat -A f",
+        "grep --weird x f",
+        "sed -e 's/a/b/' -e 's/c/d/' f",
+        "ls -R src",
+        "tail -f log",
+        "find . -empty",
+        "find . -name a -path b",
+        "git log --walk-reflogs",
+        "git diff --ignore-all-space",
+        "git push origin :old",
+        "git push --tags",
+        "git stash",
+        "curl -X POST a.org",
+        "date -d yesterday",
+        "jq --arg a b .a f",
+        "rsync -n a b",
+        "task list --to me",
+        "cat f | xargs rm",
+        "cat $(find . -name x)",
+        "diff <(sort a) <(sort b)",
+        "sudo rm f",
+    ] {
+        assert_eq!(told(command), [format!("Run `{command}`")], "{command}");
+    }
+}
+
+/// What only serves the others is no step, and an `echo` is there for its own words.
+#[test]
+fn what_is_no_step_of_its_own_is_told_apart() {
+    assert_eq!(
+        told(
+            "make && echo done; [ -f a ] || echo none; cd src || exit 1; x=1; [ -f a ] && cat a; echo '== b'; echo \"rc=$?\"; echo \"$y\""
+        ),
+        [
+            "Run `make`",
+            "“ echo done",
+            "([ -f a ])",
+            "“ echo none",
+            "@ in /repo/src",
+            "(exit 1)",
+            "(x=1)",
+            "([ -f a ])",
+            "Read `a`",
+            "# echo '== b'",
+            "“ echo \"rc=$?\"",
+            "Show `$y`"
+        ]
+    );
+}
+
+/// What runs on another machine is told as if it were run there.
+#[test]
+fn a_script_run_elsewhere_is_told_there() {
+    assert_eq!(
+        told("ssh root@isis.xinutec.org 'uptime; ls /etc'"),
+        ["(ssh isis)", "isis: Show the load", "isis: List `etc`"]
+    );
+    assert_eq!(
+        told("H='ssh -p 22 horus'; $H 'cat f | head -2'"),
+        [
+            "(H='ssh -p 22 horus')",
+            "(ssh horus)",
+            "horus: Read `f` [first 2]"
+        ]
+    );
+    assert_eq!(
+        told("adb -s 10.0.0.9:5555 shell 'getprop a; ls'"),
+        [
+            "(ssh 10.0.0.9)",
+            "10.0.0.9: Run `getprop a`",
+            "10.0.0.9: List this folder"
+        ]
+    );
+    assert_eq!(
+        told("adb shell ls /sdcard | wc -l"),
+        ["the phone: Count the files in `sdcard`"]
+    );
+}

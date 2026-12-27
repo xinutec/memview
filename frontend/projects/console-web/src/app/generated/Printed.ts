@@ -6,6 +6,10 @@ import type { Part } from "./Part";
  */
 export type Printed = { parts: Array<Part>, 
 /**
- * It was left running and still is, so this is what it has printed so far.
+ * It has not ended, so this is what it has printed so far.
  */
-running: boolean, };
+running: boolean, 
+/**
+ * What it printed is not there to read any more.
+ */
+gone: boolean, };

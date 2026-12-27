@@ -45,6 +45,11 @@
   overflow-wrap: anywhere;
 }
 
+.whole {
+  display: block;
+  white-space: pre-wrap;
+}
+
 .heading {
   margin: 0.375rem 0 0;
   font-weight: 700;
@@ -58,6 +63,14 @@
   font: inherit;
   white-space: pre-wrap;
   overflow-wrap: break-word;
+}
+
+// What stands in the script for the command to read: a program, a file's text.
+.given {
+  margin: 0;
+  font: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .likely .lines {

@@ -29,83 +29,98 @@
   <app-diff [change]="edit.change" [brief]="true" />
 }
 
-<!-- What happened, above how it was asked for. -->
-@if (printed().parts.length) {
-  <app-printed [printed]="printed()" />
+@if (printed(); as printed) {
+  <app-steps [printed]="printed" />
 } @else if (unprinted(); as why) {
-  <p class="note">What it printed could not be read. {{ why }}</p>
+  <p class="note">What it did could not be read. {{ why }}</p>
+}
+@if (shell()) {
+  <ng-container *ngTemplateOutlet="whole" />
+} @else if (printed()) {
+  <button mat-button class="whole" (click)="open()">
+    <mat-icon>terminal</mat-icon>
+    Show the shell code
+  </button>
+} @else {
+  <mat-progress-bar mode="indeterminate" />
 }
 
-<!-- Entire, never truncated: the transcript row shows one ellipsised line, so this is
+<ng-template #whole>
+  @if (printed(); as printed) {
+    <app-printed [printed]="printed" />
+  }
+
+  <!-- Entire, never truncated: the transcript row shows one ellipsised line, so this is
      the only place on the phone that holds the whole command. Wraps rather than
      scrolling sideways, which fights the sheet's own swipe. -->
-<pre class="raw">{{ about.command }}</pre>
+  <pre class="raw">{{ about.command }}</pre>
 
-@if (parsed() === undefined) {
-  @if (trouble(); as what) {
-    <p class="trouble">{{ what }}</p>
-  } @else {
-    <mat-progress-bar mode="indeterminate" />
-  }
-} @else if (parsed()?.error; as where) {
-  <!-- A command the grammar could not read. An answer, not a failure. -->
-  <!-- Two flex items, not five: this row is a flex container, and each inline child
-       becomes a column of its own. The words are one item. -->
-  <p class="unread">
-    <mat-icon>report</mat-icon>
-    <span>
-      This one does not parse: the reader refuses <code>{{ where }}</code>, so nothing in it was
-      classified and no file was attributed to it.
-    </span>
-  </p>
-} @else {
-  <p class="summary">
-    {{ counted().steps }} commands · {{ counted().reads }} read · {{ counted().writes }} written
-    @if (counted().unproven) {
-      <!-- In the summary: the number a reader came for when a call failed. -->
-      · <span class="unproven">{{ counted().unproven }} unproven</span>
+  @if (parsed() === undefined) {
+    @if (trouble(); as what) {
+      <p class="trouble">{{ what }}</p>
+    } @else {
+      <mat-progress-bar mode="indeterminate" />
     }
-  </p>
-
-  @if (parsed()?.unrolled) {
-    <!-- Otherwise a reader counts the summary against the rows and assumes the view is broken. -->
-    <p class="note">
-      {{ parsed()?.unrolled }} of these come from running a loop out, so its body is drawn once.
+  } @else if (parsed()?.error; as where) {
+    <!-- A command the grammar could not read. An answer, not a failure. -->
+    <!-- Two flex items, not five: this row is a flex container, and each inline child
+       becomes a column of its own. The words are one item. -->
+    <p class="unread">
+      <mat-icon>report</mat-icon>
+      <span>
+        This one does not parse: the reader refuses <code>{{ where }}</code>, so nothing in it was
+        classified and no file was attributed to it.
+      </span>
     </p>
-  }
-
-  <ol class="steps">
-    <ng-container *ngTemplateOutlet="tree; context: { $implicit: gathered() }" />
-  </ol>
-
-  <!-- Below the parse, not above: three lines of absolute path at phone width push
-       the first step off the bottom of the screen. -->
-  @if (against(); as dir) {
-    <p class="against">
-      relative paths resolved against <code>{{ dir }}</code>
-    </p>
-  }
-
-  @if (parsed()?.unread?.length) {
-    <p class="note">
-      not in the table:
-      @for (miss of parsed()?.unread ?? []; track miss.name) {
-        <code>{{ miss.name }}</code>
-        @if (miss.count > 1) {
-          ×{{ miss.count }}
-        }
+  } @else {
+    <p class="summary">
+      {{ counted().steps }} commands · {{ counted().reads }} read · {{ counted().writes }} written
+      @if (counted().unproven) {
+        <!-- In the summary: the number a reader came for when a call failed. -->
+        · <span class="unproven">{{ counted().unproven }} unproven</span>
       }
-      — so anything they touched is not on this list.
     </p>
-  }
 
-  @if (parsed()?.nested_unparsed) {
-    <p class="note">
-      {{ parsed()?.nested_unparsed }} script(s) inside a wrapper could not be read, so their
-      commands are missing from the middle of this.
-    </p>
+    @if (parsed()?.unrolled) {
+      <!-- Otherwise a reader counts the summary against the rows and assumes the view is broken. -->
+      <p class="note">
+        {{ parsed()?.unrolled }} of these come from running a loop out, so its body is drawn once.
+      </p>
+    }
+
+    <ol class="steps">
+      <ng-container *ngTemplateOutlet="tree; context: { $implicit: gathered() }" />
+    </ol>
+
+    <!-- Below the parse, not above: three lines of absolute path at phone width push
+       the first step off the bottom of the screen. -->
+    @if (against(); as dir) {
+      <p class="against">
+        relative paths resolved against <code>{{ dir }}</code>
+      </p>
+    }
+
+    @if (parsed()?.unread?.length) {
+      <p class="note">
+        not in the table:
+        @for (miss of parsed()?.unread ?? []; track miss.name) {
+          <code>{{ miss.name }}</code>
+          @if (miss.count > 1) {
+            ×{{ miss.count }}
+          }
+        }
+        — so anything they touched is not on this list.
+      </p>
+    }
+
+    @if (parsed()?.nested_unparsed) {
+      <p class="note">
+        {{ parsed()?.nested_unparsed }} script(s) inside a wrapper could not be read, so their
+        commands are missing from the middle of this.
+      </p>
+    }
   }
-}
+</ng-template>
 
 <!-- A loop the reader ran out is its head, then its body once, the variable as a
      slot: every pass's paths are in sight without a list of near-copies. A pass the
