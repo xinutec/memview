@@ -68,23 +68,29 @@ pub(crate) fn is_nix(word: &str) -> bool {
 pub(super) struct Given<'a> {
     /// Each letter given, with its value where it takes one.
     pub flags: Vec<(char, &'a str)>,
-    pub long: Vec<&'a str>,
+    /// Each word given, `--exclude=x`, with its value.
+    pub long: Vec<(&'a str, Option<&'a str>)>,
     pub operands: Vec<&'a str>,
 }
 
 impl<'a> Given<'a> {
-    /// `valued` are the letters that take a value.
-    pub fn read(args: &'a [String], valued: &str) -> Self {
+    /// `options` are those that are known, as `qn: --all --exclude= --color?`: a letter
+    /// before `:` and a word before `=` take a value, one before `?` may have one.
+    pub fn read(args: &'a [String], options: &str) -> Self {
         let (mut flags, mut long, mut operands) = (Vec::new(), Vec::new(), Vec::new());
         let mut args = args.iter().map(String::as_str);
         while let Some(arg) = args.next() {
             match arg.strip_prefix('-') {
                 None | Some("") => operands.push(arg),
                 Some("-") => operands.extend(args.by_ref()),
-                Some(flag) if flag.starts_with('-') => long.push(arg),
+                Some(flag) if flag.starts_with('-') => long.push(match arg.split_once('=') {
+                    Some((name, value)) => (name, Some(value)),
+                    None if options.contains(&format!("{arg}=")) => (arg, args.next()),
+                    None => (arg, None),
+                }),
                 Some(letters) => {
                     for (at, letter) in letters.char_indices() {
-                        if !valued.contains(letter) {
+                        if !options.contains(&format!("{letter}:")) {
                             flags.push((letter, ""));
                             continue;
                         }
@@ -106,14 +112,35 @@ impl<'a> Given<'a> {
         }
     }
 
-    /// Whether any of these letters is given.
-    pub fn has(&self, letters: &str) -> bool {
-        self.flags.iter().any(|(flag, _)| letters.contains(*flag))
+    /// Whether any of these letters is given, or of these words.
+    pub fn has(&self, any: &str) -> bool {
+        let named = |long: &str| {
+            any.split(' ')
+                .any(|it| it.trim_end_matches(['=', '?']) == long)
+        };
+        match any.starts_with("--") {
+            true => self.long.iter().any(|(long, _)| named(long)),
+            false => self.flags.iter().any(|(flag, _)| any.contains(*flag)),
+        }
     }
 
     pub fn value(&self, letter: char) -> Option<&'a str> {
         let of = |(flag, value): &(char, &'a str)| (*flag == letter).then_some(*value);
         self.flags.iter().find_map(of)
+    }
+
+    /// The values of `-f`, or of these words, in their order.
+    pub fn values(&self, of: &str) -> Vec<&'a str> {
+        let mut letter = of.chars().skip(1);
+        let letter = letter.next().filter(|_| letter.next().is_none());
+        let letters = self.flags.iter();
+        let letters = letters.filter(|(flag, _)| letter == Some(*flag));
+        let words = self.long.iter();
+        let words = words.filter(|(long, _)| of.split(' ').any(|name| name == *long));
+        letters
+            .map(|(_, value)| *value)
+            .chain(words.filter_map(|(_, value)| *value))
+            .collect()
     }
 
     /// How many lines are asked for: `-n 5`, `-n5` or `-5`. Not `tail -n +5`.
@@ -191,7 +218,7 @@ fn known(program: &str, argv: &[String], words: &[Word], fed: Option<&Lines>) ->
         "uptime" => Lines::one(r".*\b(?:up|load)\b.*"),
         "pwd" | "whoami" | "hostname" | "uname" | "nproc" | "mktemp" => Lines::one(r".*\S.*"),
         "head" | "tail" => {
-            let given = Given::read(args, "nc");
+            let given = Given::read(args, "n:c:");
             let count = given.count().or(given.flags.is_empty().then_some(10));
             match count.filter(|_| Given::reads_one(&given.operands)) {
                 Some(count) => through(&given.operands).at_most(count),
@@ -223,9 +250,11 @@ fn known(program: &str, argv: &[String], words: &[Word], fed: Option<&Lines>) ->
                 }
             }
         },
-        "cut" => cut(&Given::read(args, "cdf"), through),
-        "grep" | "egrep" | "fgrep" => selected(program, &Given::read(args, "efmABC"), through),
-        "git" => git(&Given::read(args, "Ccn")),
+        "cut" => cut(&Given::read(args, "c:d:f:"), through),
+        "grep" | "egrep" | "fgrep" => {
+            selected(program, &Given::read(args, "e:f:m:A:B:C:"), through)
+        }
+        "git" => git(&Given::read(args, "C:c:n:")),
         "ls" => match Given::read(args, "") {
             given if given.has("l") && !given.has("@") => {
                 Lines::of(Kind::begins(r"^(?:total \d|[-dlbcps][-rwxsStT]{9}|.*:$|$)"))
@@ -300,7 +329,8 @@ fn selected(program: &str, given: &Given, through: impl Fn(&[&str]) -> Lines) ->
         .or_else(|| operands.next())
         .unwrap_or_default();
     let files: Vec<&str> = operands.collect();
-    let about_files = |flag: &&str| flag.starts_with("--include") || flag.starts_with("--exclude");
+    let about_files =
+        |(name, _): &(&str, _)| name.starts_with("--include") || name.starts_with("--exclude");
     if given.has("q") {
         return Lines::none();
     }
@@ -381,36 +411,33 @@ fn selected(program: &str, given: &Given, through: impl Fn(&[&str]) -> Lines) ->
 
 /// The `git` commands that print lines of a kind of their own.
 fn git(given: &Given) -> Lines {
-    let long = |flags: &[&str]| given.long.iter().any(|flag| flags.contains(flag));
     match given.operands.first().copied() {
-        Some("status") if given.has("s") || long(&["--short", "--porcelain"]) => {
+        Some("status") if given.has("s") || given.has("--short --porcelain") => {
             Lines::of(Kind::begins(r"^(?:##|[MADRCUT?!][ MADRCUT?!]| [MADRCUT]) "))
         }
         Some("add") if !given.has("vip") && given.long.is_empty() => Lines::almost_none(),
         // Not `commit`: its hooks speak.
         Some("push" | "fetch" | "pull" | "checkout" | "switch")
-            if given.has("q") || long(&["--quiet"]) =>
+            if given.has("q") || given.has("--quiet") =>
         {
             Lines::almost_none()
         }
-        Some("diff") if long(&["--stat"]) && !given.has("p") => Lines::of(Kind::begins(
+        Some("diff") if given.has("--stat") && !given.has("p") => Lines::of(Kind::begins(
             r"^ (?:.*\| +(?:\d+|Bin)\b|\d+ files? changed)",
         )),
         Some("log") => {
-            let format = |flag: &&str| {
-                let format = flag.strip_prefix("--format=");
-                let format = format.or_else(|| flag.strip_prefix("--pretty="))?;
-                Some(commit_line(format))
+            let format = |(name, value): &(&str, Option<&str>)| match *name {
+                "--format" | "--pretty" => value.map(commit_line),
+                _ => None,
             };
             let head = match given.long.iter().find_map(format) {
-                None if long(&["--oneline"]) => Some(r"^[0-9a-f]{7,40} ".to_string()),
+                None if given.has("--oneline") => Some(r"^[0-9a-f]{7,40} ".to_string()),
                 None => None,
                 Some(head) => head,
             };
-            let kept = |flag: &&str| {
-                let flag = flag.split('=').next().unwrap_or(flag);
+            let kept = |(name, _): &(&str, _)| {
                 matches!(
-                    flag,
+                    *name,
                     "--oneline"
                         | "--format"
                         | "--pretty"

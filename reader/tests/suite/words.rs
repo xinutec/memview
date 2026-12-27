@@ -166,7 +166,7 @@ fn a_command_is_told_by_what_it_asks_for() {
 fn a_command_that_does_something_is_told_by_what_it_does() {
     for (command, words) in [
         ("git push -q origin main", "Push"),
-        ("git push --force-with-lease", "Push by force"),
+        ("git push --force-with-lease", "Force-push"),
         (
             "git commit -q -m 'a: b\n\nc' -- x.rs",
             "Commit `x.rs`, “a: b”",
@@ -183,10 +183,7 @@ fn a_command_that_does_something_is_told_by_what_it_does() {
             "rsync -a --delete a/ b",
             "Copy `a` to `b`, removing what else is there",
         ),
-        (
-            "scp -q x.py me@horus.vpn:dev/x.py",
-            "Copy `x.py` to `x.py` on horus.vpn",
-        ),
+        ("scp -q x.py me@horus.vpn:dev/x.py", "Copy `x.py` to horus"),
         ("rm -rf target", "Remove `target`"),
         ("sleep 20", "Wait 20 s"),
         ("sed -i '' 's/a/b/' src/x.rs", "Change `x.rs`, `s/a/b/`"),
@@ -197,7 +194,7 @@ fn a_command_that_does_something_is_told_by_what_it_does() {
         ),
         (
             "adb exec-out screencap -p > a.png",
-            "Photograph the screen on the phone, into `a.png`",
+            "the phone: Photograph the screen, into `a.png`",
         ),
         ("cat > a/x.sh <<'E'\nls\nE", "Write `x.sh`"),
         ("echo a >> log", "Add to `log`"),
@@ -226,11 +223,11 @@ fn a_command_that_does_something_is_told_by_what_it_does() {
         ("perl -pi -e 's/a/b/' x.rs", "Change `x.rs`, `s/a/b/`"),
         (
             "bash scripts/build.sh 60 2>&1 | tail -3",
-            "Run `build.sh 60`",
+            "Run `build.sh 60` [last 3]",
         ),
         (
             "timeout 60 cargo test -p a | grep ok",
-            "Run `cargo test -p a | grep ok`",
+            "Run `cargo test -p a`, lines with `ok`",
         ),
         (
             "nix develop --command cargo test -p a",
@@ -309,9 +306,33 @@ fn a_loop_is_told_by_what_it_waits_for_or_does_with_each() {
     ] {
         assert_eq!(told(command), [words], "{command}");
     }
-    // What is done with each under a condition is not told apart.
-    let command = "for f in *.rs; do grep -q x $f && rm $f; done";
-    assert_eq!(told(command), [format!("Run `{command}`")]);
+}
+
+/// What runs only where a check passes, or fails, is told with it.
+#[test]
+fn a_command_that_a_check_lets_run_is_told_with_the_check() {
+    for (command, words) in [
+        (
+            "for f in *.rs; do grep -q x $f && rm $f; done",
+            "For each `$f` of `*.rs`: if `$f` has `x`, remove `$f`",
+        ),
+        (
+            "for f in *.rs; do ! grep -q x $f && echo \"no $f\"; done",
+            "For each `$f` of `*.rs`: unless `$f` has `x`, say `no $f`",
+        ),
+        (
+            "(cd a && [ -f x ] && rm x && make) | tail -3",
+            "In a: if `x` is there, remove `x`, then run `make` [last 3]",
+        ),
+        (
+            "for f in *; do ssh isis \"test -f $f\" && [ -s $f ] && rm $f; done",
+            "For each `$f` of `*`: if `$f` is there on isis and `$f` is not empty, remove `$f`",
+        ),
+    ] {
+        assert_eq!(told(command), [words], "{command}");
+    }
+    let unsure = "for f in *; do [ -f $f ] || rm $f; done";
+    assert_eq!(told(unsure), [format!("Run `{unsure}`")]);
 }
 
 /// A wait is told the same however it is spelled.
@@ -387,7 +408,11 @@ fn a_group_is_told_by_what_is_in_it() {
         ),
         (
             "(make && make test) | tail -3",
-            "Run `(make && make test) | tail -3`",
+            "Run `make`, then run `make test` [last 3]",
+        ),
+        (
+            "nix develop -c bash -c 'cd a && make 2>&1; b; c; d' | grep -c x",
+            "In a: run `make`, then run `b`, then 2 more, only how many lines with `x`",
         ),
     ] {
         assert_eq!(told(command), [words], "{command}");
@@ -433,6 +458,160 @@ fn a_loop_is_not_told_by_what_a_name_was() {
     );
 }
 
+/// What the phrase book says, each sentence with the command's own words in it.
+#[test]
+fn what_is_done_to_a_machine_a_phone_or_a_service_is_told_in_a_sentence() {
+    for (command, words) in [
+        ("systemctl restart a.service", "Restart `a.service`"),
+        ("sudo -n systemctl start a", "Start `a`, as root"),
+        ("systemctl is-active a b", "Show which of `a` and `b` run"),
+        ("systemctl daemon-reload", "Reload the units"),
+        (
+            "launchctl kickstart -k gui/$(id -u)/org.example.sync",
+            "Restart `sync`",
+        ),
+        ("launchctl list | grep x", "Show the jobs with `x`"),
+        ("kubectl -n a rollout restart deploy/a", "Restart `a`"),
+        (
+            "kubectl -n a rollout restart deploy/b deploy/c",
+            "Restart `b` and `c` in a",
+        ),
+        (
+            "kubectl -n a delete job x --ignore-not-found",
+            "Remove the job `x` in a",
+        ),
+        (
+            "kubectl -n a scale deploy b --replicas=0",
+            "Scale `b` in a to `0`",
+        ),
+        (
+            "kubectl -n a create job --from=cronjob/b b-now",
+            "Start `b` as the job `b-now` in a",
+        ),
+        (
+            "kubectl apply -f k8s/a.yaml -f b.yaml",
+            "Apply `a.yaml` and `b.yaml`",
+        ),
+        ("kubectl get pods -n a | wc -l", "Count the pods in a"),
+        (
+            "kubectl -n a get deploy/b -o jsonpath='{.status}'",
+            "Show `b` in a, `{.status}`",
+        ),
+        (
+            "helm upgrade a b/a --version 1.2 -n c -f v.yaml",
+            "Upgrade `a` to `1.2` in c",
+        ),
+        ("tofu apply -no-color x/dns.plan", "Apply `dns.plan`"),
+        (
+            "gh run rerun 7 --failed -R me/a",
+            "Rerun the CI run `7` in a",
+        ),
+        ("gh pr merge 3 --squash", "Merge pull request #3"),
+        (
+            "task add --priority P2 'a: b' --body -",
+            "File a task: “a: b”",
+        ),
+        ("task edit 7 --append x", "Edit task #7"),
+        ("task show 7 | grep x", "Search task #7 for `x`"),
+        ("adb devices | wc -l", "Count the phones"),
+        (
+            "fastboot flash boot_a out/boot.img",
+            "Flash `boot.img` to `boot_a`",
+        ),
+        (
+            "git push -q origin --delete wip/a",
+            "Remove the branch `wip/a` on origin",
+        ),
+        ("git push origin HEAD:refs/heads/wip/a", "Push `wip/a`"),
+        ("git push origin abcdef1:main", "Push"),
+        (
+            "git push origin --delete main",
+            "Remove the branch `main` on origin",
+        ),
+        ("git push --no-verify", "Push, without its checks"),
+        ("docker compose down -v", "Run `docker compose down -v`"),
+        (
+            "systemctl disable --now a",
+            "Run `systemctl disable --now a`",
+        ),
+        (
+            "gh repo create me/a --public --push",
+            "Make the public repository `a`",
+        ),
+        (
+            "tofu apply -target=dns.a",
+            "Apply the infrastructure's settings for `dns.a`",
+        ),
+        (
+            "kubectl -n a delete job -l b=c",
+            "Remove the job with `b=c` in a",
+        ),
+        (
+            "kubectl annotate ingress a x.io/b=c --overwrite",
+            "Annotate the ingress `a`",
+        ),
+        ("kill -9 71", "Stop a process, `71`"),
+        ("kill -0 71", "Show whether process `71` runs"),
+        ("kill -USR2 71", "Signal a process with `USR2`, `71`"),
+        ("pkill -f serve.mjs", "Stop the processes of `serve.mjs`"),
+        (
+            "curl -s -X POST -H 'a: b' -d '{}' https://a.org/x",
+            "Post to `a.org/x`",
+        ),
+        ("curl -G -d q=1 https://a.org/x", "Get `a.org/x`"),
+        (
+            "sqlite3 'file:a/x.db?mode=ro' 'SELECT b FROM c'",
+            "Read the table `c` in `x.db`",
+        ),
+        (
+            "sqlite3 x.db 'DELETE FROM c'",
+            "Delete from the table `c` in `x.db`",
+        ),
+        ("mariadb -e 'DROP DATABASE a'", "Remove the database `a`"),
+        ("bash -n a/x.sh", "Check the syntax of `x.sh`"),
+        ("cargo run -q --bin a -- b c", "Run `a b c`"),
+    ] {
+        assert_eq!(told(command), [words], "{command}");
+    }
+    assert_eq!(
+        told("adb -s 10.0.0.9:5555 shell 'input keyevent 26; input tap 1 2; am start -n a.b/.C'"),
+        [
+            "(ssh 10.0.0.9)",
+            "10.0.0.9: Press `POWER`",
+            "10.0.0.9: Tap the screen",
+            "10.0.0.9: Open `a.b`"
+        ]
+    );
+}
+
+/// A run that changes nothing is no act, and one that only names its program by the end of
+/// its path is told as that program.
+#[test]
+fn what_would_be_done_is_told_apart_from_what_is() {
+    for (command, words) in [
+        (
+            "plan-run deploy --app a --settings s.json",
+            "Show what a deploy of `a` would do",
+        ),
+        ("plan-run deploy --app a --apply", "Deploy `a`"),
+        (
+            "kubectl apply --dry-run=server -f a.yaml",
+            "Show what `kubectl apply -f a.yaml` would do",
+        ),
+        ("./sync.sh --dry-run", "Show what `sync.sh` would do"),
+        ("task done -h", "Run `task done -h`"),
+    ] {
+        assert_eq!(told(command), [words], "{command}");
+    }
+    assert_eq!(
+        told("exe=$(nix build .#p --print-out-paths)/bin/plan-run && $exe deploy --app a --apply"),
+        [
+            "(exe=$(nix build .#p --print-out-paths)/bin/plan-run)",
+            "Deploy `a`"
+        ]
+    );
+}
+
 /// One option that is not known, and it is the command itself.
 #[test]
 fn a_command_used_in_a_way_not_known_stands_for_itself() {
@@ -446,18 +625,16 @@ fn a_command_used_in_a_way_not_known_stands_for_itself() {
         "find . -name a -path b",
         "git log --walk-reflogs",
         "git diff --ignore-all-space",
-        "git push origin :old",
-        "git push --tags",
         "git stash",
-        "curl -X POST a.org",
+        "curl --weird a.org",
+        "kubectl get pods --weird",
         "date -d yesterday",
         "jq --arg a b .a f",
         "rsync -n a b",
-        "task list --to me",
+        "task show 1 2",
         "cat f | xargs rm",
         "cat $(find . -name x)",
         "diff <(sort a) <(sort b)",
-        "sudo rm f",
     ] {
         assert_eq!(told(command), [format!("Run `{command}`")], "{command}");
     }
@@ -506,7 +683,7 @@ fn a_script_run_elsewhere_is_told_there() {
         told("adb -s 10.0.0.9:5555 shell 'getprop a; ls'"),
         [
             "(ssh 10.0.0.9)",
-            "10.0.0.9: Run `getprop a`",
+            "10.0.0.9: Show `a`",
             "10.0.0.9: List this folder"
         ]
     );

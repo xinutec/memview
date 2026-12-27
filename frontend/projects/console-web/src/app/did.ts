@@ -1,4 +1,4 @@
-import type { Changed, Checked, Done, Ran, Timed, ToolCall } from './models';
+import type { Act, Changed, Checked, Done, Ran, Timed, ToolCall } from './models';
 import { change } from './session-store';
 import { type Block, fold } from './transcript';
 
@@ -9,10 +9,12 @@ export function many(count: number, thing: string): string {
 
 /** How many of a list are named before the rest are only counted. */
 const NAMED = 3;
+/** The longest thing a row has room to name, in characters. */
+const SHORT = 24;
 
 /**
  * What was done for a message, in the words its row has room for: `12 files · 8
- * checks passing · committed, pushed`. Empty when it only looked at things.
+ * checks passing · committed, pushed memview`. Empty when it only looked at things.
  */
 export function inShort(did: Done): string {
   const files = kept(did.changed).length;
@@ -23,12 +25,8 @@ export function inShort(did: Done): string {
     passing && `${many(passing, 'check')} passing`,
     failing && `${passing ? failing : many(failing, 'check')} failing`,
   ];
-  const acts = did.outside.filter((act) => act.calls.length > act.failed).map((act) => act.did);
-  const [first, rest] = [
-    acts.filter((act) => act === 'pushed'),
-    acts.filter((act) => act !== 'pushed'),
-  ];
-  const named = [...(did.commits.length ? ['committed'] : []), ...first, ...rest];
+  const acts = byWeight(did.outside).filter((act) => act.calls.length > act.failed);
+  const named = [...(did.commits.length ? ['committed'] : []), ...acts.map(briefly)];
   const more = named.length - NAMED;
   return [
     files && many(files, 'file'),
@@ -37,6 +35,35 @@ export function inShort(did: Done): string {
   ]
     .filter(Boolean)
     .join(' · ');
+}
+
+/** Pushes before the rest, and what a finger does to a screen after it. */
+export function byWeight(acts: readonly Act[]): Act[] {
+  const weight = ({ did }: Act): number => {
+    if (/^(Force-p|P)ushed/.test(did)) return 0;
+    return /^(Tapped|Swiped|Typed|Pressed|Opened|Stopped a process)/.test(did) ? 2 : 1;
+  };
+  return [...acts].sort((a, b) => weight(a) - weight(b));
+}
+
+/** An act within a line: `deployed music`, `pushed health and home`, `restarted recall +2`. */
+function briefly(act: Act): string {
+  const did = act.did.charAt(0).toLowerCase() + act.did.slice(1);
+  const [on = '', ...more] = act.on;
+  const both = `${on} and ${more[0] ?? ''}`;
+  if (more.length === 1 && both.length <= SHORT) return said(did, both);
+  if (on === '' || on.length > SHORT) return said(did, act.at);
+  return said(did, on, more.length ? `+${more.length}` : '');
+}
+
+/** What tells an act from the others, as the runner spells it: `Act::key`. */
+export function actKey(act: Act): string {
+  return said(act.did, act.at);
+}
+
+/** Words with a space between them, without those that are not there. */
+export function said(...words: readonly (string | undefined)[]): string {
+  return words.filter(Boolean).join(' ');
 }
 
 /**

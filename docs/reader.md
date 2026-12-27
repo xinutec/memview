@@ -319,8 +319,8 @@ only that reader decodes the marker — mixing the two silently loses every nest
 ## What a payload is
 
 **A payload is text only when a shell is on the far side.** `ssh host '…'` joins
-its words and hands them over, because ssh really does; `bash -c` and
-`nix-shell --run` take a script. `kubectl exec -- prog`, `docker exec`,
+its words and hands them over, because ssh really does, and `adb shell` hands
+them to a phone's; `bash -c` and `nix-shell --run` take a script. `kubectl exec -- prog`, `docker exec`,
 `subprocess.run([…])`, `spawnSync` and `execFileSync` reach `exec()` with no
 shell — nothing re-splits their words and nothing removes a quote — so their
 payload stays an **argv to classify**, never text to parse. That costs no second

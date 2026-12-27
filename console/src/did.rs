@@ -138,17 +138,29 @@ pub struct Commit {
     pub call: String,
 }
 
-/// One act outside the files, with everything it was done to.
+/// One act outside the files in one place, with everything it was done to: `Restarted`,
+/// `health` and `recall`, `on isis`.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[cfg_attr(feature = "ts", ts(export))]
 pub struct Act {
     pub did: String,
     pub on: Vec<String>,
+    /// The machine or the repository it was done in, as `on isis` or `in health`.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    #[cfg_attr(feature = "ts", ts(as = "Option<String>", optional))]
+    pub at: String,
     /// Each call that did it, as often as it did.
     pub calls: Vec<String>,
     /// How many of those calls failed: whether the act was done is not known.
     pub failed: usize,
+}
+
+impl Act {
+    /// What tells it from the message's other acts.
+    fn key(&self) -> String {
+        format!("{} {}", self.did, self.at).trim_end().to_string()
+    }
 }
 
 /// What was done for one message, and one row of it whole.
@@ -812,22 +824,31 @@ impl Fold {
                 checked[known].runs.push(ran);
                 last[known] = nth;
             }
-            let call = &self.messages[at].calls[nth];
-            for act in &call.outside {
-                let known = outside.iter().position(|known| known.did == act.did);
-                let known = known.unwrap_or_else(|| {
+            for act in self.messages[at].calls[nth].outside.clone() {
+                let repo = act.dir.as_deref().and_then(|dir| self.repo(Path::new(dir)));
+                let (on, place) = match (act.on, act.host, repo) {
+                    (on, Some(host), _) => (on, format!("on {host}")),
+                    // What is pushed is the repository.
+                    (None, None, Some(repo)) if !act.did.contains(' ') => {
+                        (Some(repo), String::new())
+                    }
+                    (on, None, Some(repo)) => (on, format!("in {repo}")),
+                    (on, None, None) => (on, String::new()),
+                };
+                let call = &self.messages[at].calls[nth];
+                let same = |known: &Act| known.did == act.did && known.at == place;
+                let known = outside.iter().position(same).unwrap_or_else(|| {
                     outside.push(Act {
                         did: act.did.clone(),
                         on: Vec::new(),
+                        at: place.clone(),
                         calls: Vec::new(),
                         failed: 0,
                     });
                     outside.len() - 1
                 });
                 let known = &mut outside[known];
-                known
-                    .on
-                    .extend(act.on.clone().filter(|on| !known.on.contains(on)));
+                known.on.extend(on.filter(|on| !known.on.contains(on)));
                 known.calls.push(call.id.clone());
                 known.failed += usize::from(call.ok == Some(false));
             }
@@ -1021,7 +1042,7 @@ impl Fold {
                 named.extend(commit.map(|commit| &commit.call));
             }
             Part::Outside => {
-                let act = did.outside.iter().find(|act| act.did == *key);
+                let act = did.outside.iter().find(|act| act.key() == *key);
                 named.extend(act.into_iter().flat_map(|act| &act.calls));
             }
         }

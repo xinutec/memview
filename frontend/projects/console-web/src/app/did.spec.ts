@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { byRepository, callsOf, inShort, keyOf, placed, standings, summed } from './did';
-import type { Changed, Checked, Done, Entry, Ran } from './models';
+import type { Act, Changed, Checked, Done, Entry, Ran } from './models';
 import { blocks } from './transcript';
 
 /** A file of the repository `memview`, or of none where its path does not say so. */
@@ -31,9 +31,10 @@ const check = (name: string, runs: Ran[], gated = false): Checked => ({ name, ru
 const passed: Ran = { call: 'c1', ok: true, says: '69 passed' };
 const failed: Ran = { call: 'c2', ok: false, says: '1 failed' };
 const unread: Ran = { call: 'c3' };
-const act = (name: string, calls = 1, lost = 0) => ({
+const act = (name: string, calls = 1, lost = 0, on: string[] = [], at?: string): Act => ({
   did: name,
-  on: [],
+  on,
+  ...(at !== undefined && { at }),
   calls: Array.from({ length: calls }, (_, at) => `c${at}`),
   failed: lost,
 });
@@ -55,10 +56,26 @@ describe('a message in short', () => {
             check('tsc', [unread]),
           ],
           commits: [commit],
-          outside: [act('task edit'), act('stopped a process'), act('pushed'), act('ran x.sh')],
+          outside: [
+            act('Tapped the screen'),
+            act('Edited task', 2, 0, ['#7', '#9']),
+            act('Pushed', 1, 0, ['memview']),
+            act('Restarted', 1, 0, ['health'], 'on isis'),
+          ],
         }),
       ),
-    ).toBe('2 files · 1 check passing, 1 failing · committed, pushed, task edit, 2 more');
+    ).toBe(
+      '2 files · 1 check passing, 1 failing · committed, pushed memview, edited task #7 and #9, 2 more',
+    );
+  });
+
+  it('names what an act was done to where that is short, and else where it was done', () => {
+    const long = act('Changed files', 1, 0, ['/etc/a/long/way/down/to/this.conf'], 'on isis');
+    expect(inShort(did({ outside: [long] }))).toBe('changed files on isis');
+    const all = act('Restarted', 1, 0, ['health', 'recall', 'home'], 'on isis');
+    expect(inShort(did({ outside: [all] }))).toBe('restarted health +2');
+    const settings = act("Applied the system's settings", 1, 0, [], 'on isis');
+    expect(inShort(did({ outside: [settings] }))).toBe("applied the system's settings on isis");
   });
 
   it('says one of a thing as one, and only what there is', () => {
@@ -68,7 +85,7 @@ describe('a message in short', () => {
 
   it('says nothing for a message whose calls only looked, or whose one act failed', () => {
     expect(inShort(did({ calls: 24 }))).toBe('');
-    expect(inShort(did({ outside: [act('pushed', 1, 1)] }))).toBe('');
+    expect(inShort(did({ outside: [act('Pushed', 1, 1)] }))).toBe('');
   });
 });
 

@@ -348,7 +348,7 @@ struct Run<'a> {
     home: &'a str,
     sight: &'a dyn Sight,
     /// Variables the text bound to a literal, still known to hold it.
-    vars: BTreeMap<String, String>,
+    vars: BTreeMap<String, Bound>,
     /// How many fresh paths `mktemp` has handed out, for [`FRESH`].
     fresh: usize,
     /// The functions the text defines anywhere. Calling one runs in this shell and
@@ -1287,7 +1287,7 @@ impl<'a> Run<'a> {
                     Some(values) if !controls_flow(&it.body) => {
                         let last = values.len();
                         for (at, value) in values.into_iter().enumerate() {
-                            self.vars.insert(it.name.clone(), value);
+                            self.vars.insert(it.name.clone(), Bound::To(value));
                             self.given(Reached::Always, at + 1 == last, |run| run.items(&it.body));
                         }
                     }
@@ -1514,14 +1514,13 @@ impl<'a> Run<'a> {
         // for that command alone and is not recorded.
         if simple.words.is_empty() {
             for assignment in &simple.assignments {
-                match self.literal(&assignment.value) {
-                    Some(value) if !assignment.append => {
-                        self.vars.insert(assignment.name.clone(), value);
-                    }
-                    _ => {
-                        self.vars.remove(&assignment.name);
-                    }
-                }
+                let value = &assignment.value;
+                let bound = self.literal(value).map(Bound::To);
+                let bound = bound.or_else(|| self.ending(value).map(Bound::Ending));
+                match bound.filter(|_| !assignment.append) {
+                    Some(bound) => self.vars.insert(assignment.name.clone(), bound),
+                    None => self.vars.remove(&assignment.name),
+                };
             }
         }
         // Its redirects are expanded before it runs: nothing it does or rebinds
@@ -3079,13 +3078,31 @@ impl<'a> Run<'a> {
     /// `PWD`, which the run itself carries.
     fn value(&self, name: &str) -> Option<String> {
         match self.vars.get(name) {
-            Some(bound) => Some(bound.clone()),
+            Some(Bound::To(value)) => Some(value.clone()),
+            Some(Bound::Ending(_)) => None,
             None => match name {
                 "HOME" => Some(self.home.to_string()),
                 "PWD" => self.cwd.clone(),
                 _ => None,
             },
         }
+    }
+
+    /// What a word ends in, from a slash, after the last of it that is not known.
+    fn ending(&self, word: &Word) -> Option<String> {
+        let mut end = String::new();
+        for segment in word.segments.iter().rev() {
+            let text = match &segment.kind {
+                SegmentKind::Literal(text) => Some(text.clone()),
+                SegmentKind::Parameter(parameter) => self.parameter(parameter),
+                _ => None,
+            };
+            match text {
+                Some(text) => end.insert_str(0, &text),
+                None => break,
+            }
+        }
+        end.starts_with('/').then_some(end)
     }
 
     /// A `$name` this run knows the value of, alone or under a prefix or
@@ -3107,6 +3124,15 @@ impl<'a> Run<'a> {
     fn resolve(&self, word: &str) -> Option<String> {
         resolve(word, self.cwd.as_deref(), self.home)
     }
+}
+
+/// What the text bound a name to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Bound {
+    To(String),
+    /// To a value that is not known and ends in this: `$(nix build)/bin/a`. It names what
+    /// is run, and no file.
+    Ending(String),
 }
 
 /// One piece of a shell pattern: a character, `*`, or `?`.

@@ -712,6 +712,19 @@ fn a_partly_known_value_still_names_the_command() {
     );
 }
 
+/// `$(nix build …)/bin/tool` is a path nobody here knows, and a program somebody does.
+#[test]
+fn the_end_of_a_value_after_what_must_be_run_names_the_command() {
+    let build = "T=$(nix path-info .#tool)/bin/tool";
+    assert_eq!(unread(&format!("{build}\n$T --list")), ["tool"]);
+    // The path before it is not known, so no file is named.
+    assert_eq!(uses(&format!("{build}\ncat $T")), []);
+    for unnamed in ["T=$(which tool)", "T=$(which a)/$X/tool"] {
+        let found = extracted(&format!("{unnamed}\n$T --list"));
+        assert_eq!(found.from_a_variable.get("$T"), Some(&1), "{unnamed}");
+    }
+}
+
 #[test]
 fn a_value_that_must_be_run_binds_nothing() {
     // The one shape where keeping the text is worse than keeping nothing: the

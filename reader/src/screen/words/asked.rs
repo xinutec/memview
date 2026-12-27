@@ -41,7 +41,7 @@ impl Asked {
 
     pub fn role(&self) -> Role {
         match self.kind {
-            Kind::Do => Role::Does,
+            Kind::Do | Kind::Act => Role::Does,
             _ => Role::Asks,
         }
     }
@@ -72,13 +72,13 @@ impl Asked {
     /// What is left of it after one more command of the pipe.
     fn through(mut self, program: &str, args: &[String]) -> Option<Self> {
         match program {
-            "head" | "tail" => match end(program, given(args, "nc", "ncq", "")?)? {
+            "head" | "tail" => match end(program, given(args, "qn:c:")?)? {
                 End::Lines(cut) => self.cut = Some(cut),
                 End::Part(_) => {}
             },
             "wc" if args == ["-l"] => (self.count, self.cut) = (Count::All, None),
             "uniq" => {
-                if given(args, "", "c", "")?.has("c") {
+                if given(args, "c")?.has("c") {
                     self.count = Count::Each;
                 }
             }
@@ -89,7 +89,7 @@ impl Asked {
                 }
                 match found.other {
                     // What is shown of its report is no part of what it did.
-                    _ if self.kind == Kind::Do => {}
+                    _ if self.role() == Role::Does => {}
                     true => self.without.push(found.sought),
                     false => self.with.push(found.sought),
                 }
@@ -98,7 +98,7 @@ impl Asked {
                 }
             }
             "sed" => {
-                let given = given(args, "e", "neE", "")?;
+                let given = given(args, "nEe:")?;
                 let script = given.value('e').or(given.operands.first().copied())?;
                 match (given.has("n"), lines(script)) {
                     (true, Some(Lines::First(count))) => self.cut = Some(Cut::First(count)),
@@ -109,7 +109,7 @@ impl Asked {
             }
             "awk" if args.last().is_some_and(|script| prints(script)) => {}
             "jq" => {
-                let given = given(args, "", "rcsSMC", "")?;
+                let given = given(args, "rcsSMC")?;
                 let [filter] = given.operands.as_slice() else {
                     return None;
                 };
@@ -149,7 +149,7 @@ impl Asked {
                 format!("Count the {things} in {what}{with}")
             }
             (Kind::List(_), Count::All) => format!("Count {what}{with}"),
-            (_, Count::All) => format!("{} {what}{with}, only how many lines", self.verb),
+            (_, Count::All) => format!("{} {what}, only how many lines{with}", self.verb),
             (Kind::Show, _) if !has.is_empty() => format!("{} {what}, lines{with}", self.verb),
             _ => format!("{} {what}{with}", self.verb),
         };
@@ -183,24 +183,33 @@ pub(super) enum Kind {
     Show,
     /// Something is done, and nothing asked.
     Do,
+    /// And it is done where no file here shows it: to another machine, a phone, a service,
+    /// a database, or a process that was running.
+    Act,
 }
 
-/// A command's arguments, where every option is one of those that are known: `letters`,
-/// of which `valued` take a value, and `long`, those ending in `=` with theirs.
-pub(super) fn given<'a>(
-    args: &'a [String],
-    valued: &str,
-    letters: &str,
-    long: &str,
-) -> Option<Given<'a>> {
-    let given = Given::read(args, valued);
-    let letter = |flag: char| letters.contains(flag) || flag.is_ascii_digit();
-    let known = |flag: &str| {
-        let is_it = |name: &&str| flag == *name || name.ends_with('=') && flag.starts_with(*name);
-        long.split(' ').any(|name| is_it(&name))
-    };
-    let letters = given.flags.iter().all(|(flag, _)| letter(*flag));
+/// A command's arguments, where every option is one of `options`, as [`Given::read`] has
+/// them, and every operand has a name.
+pub(super) fn given<'a>(args: &'a [String], options: &str) -> Option<Given<'a>> {
+    let given = Given::read(args, options);
     let run = |it: &&str| it.contains("$(") || it.contains("<(") || it.contains('`');
-    let known = letters && given.long.iter().all(|flag| known(flag));
-    (known && !given.operands.iter().any(run)).then_some(given)
+    (known(&given, options) && !given.operands.iter().any(run)).then_some(given)
+}
+
+/// Whether every option of a command is one of `options`.
+pub(super) fn known(given: &Given, options: &str) -> bool {
+    let (words, letters): (Vec<&str>, Vec<&str>) =
+        options.split(' ').partition(|it| it.starts_with("--"));
+    let letter = |(flag, _): &(char, &str)| {
+        flag.is_ascii_digit() || letters.iter().any(|some| some.contains(*flag))
+    };
+    let word = |(name, value): &(&str, Option<&str>)| {
+        words
+            .iter()
+            .any(|word| match word.strip_suffix(['=', '?']) {
+                Some(word) => word == *name,
+                None => word == name && value.is_none(),
+            })
+    };
+    given.flags.iter().all(letter) && given.long.iter().all(word)
 }

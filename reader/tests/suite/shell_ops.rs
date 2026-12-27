@@ -446,6 +446,58 @@ fn perl_without_the_flag_only_reads() {
 }
 
 #[test]
+fn a_phone_is_a_machine_whose_shell_is_given_the_words() {
+    let there = |command: &str| match one(command) {
+        Op::Remote { host, script } => (host, script),
+        op => panic!("{command}: {op:?}"),
+    };
+    let pair = |host: &str, script: &str| (host.to_string(), script.to_string());
+    assert_eq!(
+        there("adb -s 10.0.0.9:5555 shell input tap 1 2"),
+        pair("10.0.0.9", "input tap 1 2")
+    );
+    assert_eq!(
+        there("adb exec-out screencap -p"),
+        pair("the phone", "screencap -p")
+    );
+    // One no name is known of is still another machine.
+    assert_eq!(
+        there("adb -s \"$S\" shell 'rm a; ls b'"),
+        pair("the phone", "rm a; ls b")
+    );
+    assert_eq!(
+        there("ssh \"$h\" uptime"),
+        pair("another machine", "uptime")
+    );
+    assert_eq!(one("adb devices"), Op::Nothing);
+    assert_eq!(one("adb shell"), Op::Nothing);
+}
+
+#[test]
+fn the_statements_after_a_database_file_are_read() {
+    let read = |command: &str| match one(command) {
+        Op::Sql { source, database } => (source, database),
+        op => panic!("{command}: {op:?}"),
+    };
+    let file = vec!["/home/example/a.db".to_string()];
+    for command in [
+        "sqlite3 /home/example/a.db 'DELETE FROM b'",
+        "sqlite3 -header -separator '|' /home/example/a.db 'DELETE FROM b'",
+        "sqlite3 'file:/home/example/a.db?mode=ro' 'DELETE FROM b'",
+    ] {
+        assert_eq!(
+            read(command),
+            ("DELETE FROM b".to_string(), file.clone()),
+            "{command}"
+        );
+    }
+    assert_eq!(
+        read("sqlite3 -cmd '.timeout 5' /home/example/a.db 'DELETE FROM b'").0,
+        ".timeout 5\nDELETE FROM b"
+    );
+}
+
+#[test]
 fn a_container_payload_that_is_not_a_shell_stays_an_argv() {
     // memview#1028, and it was 700 of the 769 nested refusals. `kubectl
     // exec` hands its words to `exec()`; no shell re-splits them and no shell

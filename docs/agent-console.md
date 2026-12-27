@@ -1299,7 +1299,7 @@ they did.
 The unit a person asks about is the **instruction**: a message of theirs and
 everything done until the next one. A call answers "what did this do"; ten or
 sixty of them do not add up to an answer in anybody's head. So a line says what
-each message came to — `12 files · 8 checks passing · committed, pushed` — and opens
+each message came to — `12 files · 8 checks passing · committed, pushed memview` — and opens
 a page of three parts: what changed, what was checked and how each run came out,
 and what was done outside the files.
 
@@ -1328,6 +1328,9 @@ The console folds it (`console/src/did.rs`) and the client draws it.
   commit gate there has passed, which runs the repository's checks.
 - **Outside is what changes something**, `reader/src/outside.rs`: a rollout
   restarted, a message sent, a phone tapped. A look is not listed, wherever it ran.
+  Each is a sentence, `Restarted health, recall on isis`: one for all that the same was
+  done to in one place, a machine or a repository. Pushes come first, and what a finger
+  does to a screen last.
 - **A message is one somebody sent, and that is what its id says.** What the CLI
   writes in a person's place has none: a compaction's summary, a note to the model,
   another session's words. None of those ends the work on a message.

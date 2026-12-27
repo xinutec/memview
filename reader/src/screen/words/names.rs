@@ -2,7 +2,7 @@
 //! command itself, shorter.
 
 use super::{Stage, bare};
-use crate::shell_ops::basename;
+use crate::shell_ops::{basename, machine};
 
 /// Around what is code in a phrase under way.
 pub(super) const OPEN: char = '\u{1}';
@@ -78,8 +78,7 @@ fn name(path: &str, parts: usize) -> String {
         && !host.contains(['/', '$', '*'])
         && host.len() > 1
     {
-        let host = host.rsplit('@').next().unwrap_or(host);
-        return format!("{} on {host}", name(path, parts));
+        return format!("{} on {}", name(path, parts), machine(host));
     }
     let all: Vec<&str> = path.split('/').filter(|it| !it.is_empty()).collect();
     let last = all.last().copied().unwrap_or_default();
@@ -106,10 +105,43 @@ pub(super) fn by_name(text: &str) -> String {
     }
 }
 
+/// The words of a command that say what is run and with what, whatever runs it: of `python3
+/// a.py x` and of `cargo run --bin a -- x` the `a` and the `x`.
+pub(super) fn ran(argv: &[String]) -> Vec<usize> {
+    const RUNS: &[&str] = &["bash", "sh", "zsh", "python3", "python", "node"];
+    let whole = (0..argv.len()).collect();
+    let Some((program, args)) = argv.split_first() else {
+        return whole;
+    };
+    if basename(program) == "cargo" && args.first().is_some_and(|arg| arg == "run") {
+        let end = argv.iter().position(|word| word == "--");
+        let end = end.unwrap_or(argv.len());
+        let of = |flags: &[&str]| {
+            argv[..end]
+                .iter()
+                .position(|it| flags.contains(&it.as_str()))
+        };
+        let named = of(&["--bin", "--example"]).or_else(|| of(&["-p", "--package"]));
+        return match named.map(|at| at + 1).filter(|at| *at < end) {
+            Some(name) => std::iter::once(name).chain(end + 1..argv.len()).collect(),
+            None => whole,
+        };
+    }
+    let flags = args.iter().take_while(|arg| arg.starts_with('-'));
+    let own = flags.clone().count() + 1;
+    let node = basename(program) == "node";
+    let given =
+        |arg: &String| arg.ends_with('c') || arg == "-" || node && arg.ends_with(['e', 'p']);
+    let given = flags.clone().any(given);
+    match RUNS.contains(&basename(program)) && !given && own < argv.len() {
+        true => (own..argv.len()).collect(),
+        false => whole,
+    }
+}
+
 /// The command itself, without what only trims what is shown, and its files by name.
 pub(super) fn shorter(stages: &[Stage]) -> String {
     const TRIMS: &[&str] = &["head", "tail", "cut", "cat"];
-    const RUNS: &[&str] = &["bash", "sh", "zsh", "python3", "python", "node"];
     let mut out: Vec<String> = Vec::new();
     for (at, stage) in stages.iter().enumerate() {
         let argv = bare(&stage.argv);
@@ -120,15 +152,8 @@ pub(super) fn shorter(stages: &[Stage]) -> String {
         if at > 0 && TRIMS.contains(&program) {
             continue;
         }
-        // A script is run by its name, whatever reads it.
-        let flags = argv[1..].iter().take_while(|arg| arg.starts_with('-'));
-        let own = flags.clone().count() + 1;
-        let given = flags.clone().any(|arg| arg.ends_with('c') || arg == "-");
-        let from = match RUNS.contains(&program) && !given && own < argv.len() {
-            true => own,
-            false => 0,
-        };
-        let words: Vec<String> = words[from..].iter().map(|text| by_name(text)).collect();
+        let ran = ran(argv);
+        let words: Vec<String> = ran.iter().map(|at| by_name(&words[*at])).collect();
         out.push(words.join(" "));
     }
     out.join(" | ")

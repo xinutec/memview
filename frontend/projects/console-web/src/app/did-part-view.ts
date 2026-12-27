@@ -3,7 +3,7 @@ import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { Sheets, scaffoldTitle } from '@xinutec/ui-scaffold';
 
 import { ConsoleApi } from './console-api';
-import { callsOf, keyOf, many, placed, standings, words } from './did';
+import { actKey, callsOf, keyOf, many, placed, standings, words } from './did';
 import { toldOf } from './did-told';
 import { DiffSheet } from './diff-sheet';
 import { DiffView } from './diff-view';
@@ -128,8 +128,8 @@ function partOf(did: Done, { part, key }: Row): Part | undefined {
       );
     }
     case 'outside': {
-      const act = did.outside.find((act) => act.did === key);
-      return act && { title: act.did, about: act.on.join(', '), changes: [], calls: act.calls };
+      const act = did.outside.find((act) => actKey(act) === key);
+      return act && { title: key, about: act.on.join(', '), changes: [], calls: act.calls };
     }
     default:
       return undefined;

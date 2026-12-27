@@ -145,6 +145,8 @@ pub enum Remote {
     Kubectl,
     /// `docker exec [flags] <container> cmd…`.
     Docker,
+    /// `adb [-s phone] shell cmd…`, whose words the phone's shell is given as ssh's are.
+    Adb,
 }
 
 /// The git subcommands whose effect on files is unambiguous.
@@ -1399,6 +1401,7 @@ fn verb(name: &str) -> Option<Verb> {
         "ssh" => Verb::Remote(Remote::Ssh),
         "kubectl" => Verb::Remote(Remote::Kubectl),
         "docker" => Verb::Remote(Remote::Docker),
+        "adb" => Verb::Remote(Remote::Adb),
 
         // Output, timing and shell builtins. They can still carry a redirect,
         // which is collected separately and counts either way.
@@ -1414,7 +1417,7 @@ fn verb(name: &str) -> Option<Verb> {
         | "mkdir" | "rmdir" | "pushd" | "popd"
         // Another machine's filesystem, whatever the operands look like.
         | "sftp" | "podman" | "helm" | "systemctl"
-        | "launchctl" | "adb" | "xcrun" | "gh" | "aws" | "rclone"
+        | "launchctl" | "xcrun" | "gh" | "aws" | "rclone"
         | "restic" | "borg"
         // Build and package tooling: it reads whole trees by convention rather
         // than by argument, so its operands are targets, never paths.
@@ -1612,6 +1615,9 @@ fn act(
             "-r",
             "--require",
         ]),
+        Verb::Sql {
+            file_operand: true, ..
+        } => Flags::valued(&["-cmd", "-init", "-separator", "-newline", "-nullvalue"]),
         Verb::Sql { program, .. } => Flags::valued(program),
         _ => Flags::NONE,
     };
@@ -1770,25 +1776,29 @@ fn act(
             program,
             file_operand,
         } => {
-            let source = flag_values(argv, program)
-                .first()
-                .map(|code| (*code).to_string())
+            // Only sqlite3's first operand is a path, and its second is statements.
+            let operands = if file_operand { &words[..] } else { &[] };
+            let mut given = flag_values(argv, program);
+            given.extend(operands.get(1));
+            let source = match given.is_empty() {
+                false => given.join("\n"),
                 // `mariadb health < dump.sql` and `sqlite3 x.db <<'SQL'` — with
-                // no flag carrying them, the statements arrive on stdin.
-                .or_else(|| heredocs.first().cloned())
-                .unwrap_or_default();
-            // Only sqlite3's operand is a path. `looks_like_path` is what keeps
-            // `sqlite3 :memory:` and a bare name out of the index.
-            let database = if file_operand {
-                words
-                    .first()
-                    .filter(|word| looks_like_path(word))
-                    .and_then(|word| resolve(word, cwd, home))
-                    .into_iter()
-                    .collect()
-            } else {
-                Vec::new()
+                // nothing else carrying them, the statements arrive on stdin.
+                true => heredocs.first().cloned().unwrap_or_default(),
             };
+            // `looks_like_path` is what keeps `sqlite3 :memory:` and a bare name out of
+            // the index. An address, `file:x.db?mode=ro`, says after its path how the
+            // file is opened.
+            let path = |word: &&str| match word.strip_prefix("file:") {
+                Some(address) => address.split('?').next().unwrap_or(address).to_string(),
+                None => word.to_string(),
+            };
+            let database = operands.first().map(path);
+            let database = database
+                .filter(|word| looks_like_path(word))
+                .and_then(|word| resolve(&word, cwd, home))
+                .into_iter()
+                .collect::<Vec<_>>();
             if source.is_empty() && database.is_empty() {
                 return Op::Nothing;
             }
@@ -2069,6 +2079,14 @@ fn remote(kind: Remote, argv: &[String]) -> Op {
             let script = rest.cloned().collect::<Vec<_>>().join(" ");
             (host, Payload::Script(script))
         }
+        Remote::Adb => {
+            let shell = |word: &String| matches!(word.as_str(), "shell" | "exec-out");
+            let (flags, script) = argv.split_at(argv.iter().position(shell).unwrap_or(argv.len()));
+            let phone = flags.iter().skip_while(|word| *word != "-s").nth(1);
+            let phone = phone.map_or("$", |phone| phone.split(':').next().unwrap_or(phone));
+            let script = script.get(1..).unwrap_or_default().join(" ");
+            (Some(phone.to_string()), Payload::Script(script))
+        }
         Remote::Kubectl | Remote::Docker => {
             let mut words = argv.iter().skip(1).peekable();
             let mut target = None;
@@ -2143,26 +2161,32 @@ fn remote(kind: Remote, argv: &[String]) -> Op {
             (target, payload)
         }
     };
+    // One named by a variable, `ssh "$h" '…'`, has no name here: see [`is_named`].
+    let host = host.map(|host| match (host.contains('$'), kind) {
+        (false, _) => machine(&host),
+        (true, Remote::Ssh) => "another machine".to_string(),
+        (true, Remote::Kubectl) => "a pod".to_string(),
+        (true, Remote::Docker) => "a container".to_string(),
+        (true, Remote::Adb) => "the phone".to_string(),
+    });
     match (host, payload) {
-        // A host named by a variable — `ssh "$h" '…'` — cannot be resolved to a
-        // machine, and a use filed against `$h` is filed against nothing. The
-        // command is dropped rather than attributed to a name that is not one.
-        (Some(host), _) if host.contains('$') => Op::Nothing,
-        (Some(host), Payload::Script(script)) if !script.trim().is_empty() => Op::Remote {
-            host: machine(&host),
-            script,
-        },
-        (Some(host), Payload::Argv(argv)) if !argv.is_empty() => Op::RemoteRun {
-            host: machine(&host),
-            argv,
-        },
+        (Some(host), Payload::Script(script)) if !script.trim().is_empty() => {
+            Op::Remote { host, script }
+        }
+        (Some(host), Payload::Argv(argv)) if !argv.is_empty() => Op::RemoteRun { host, argv },
         _ => Op::Nothing,
     }
 }
 
+/// Whether a host is the name of one. What was done to `the phone` can be told, and a file
+/// there is filed against nothing.
+pub(crate) fn is_named(host: &str) -> bool {
+    !host.contains(' ')
+}
+
 /// The machine a target names: `root@isis.xinutec.org`, `root@isis` and `isis`
 /// are one host, and the corpus writes all three.
-fn machine(target: &str) -> String {
+pub(crate) fn machine(target: &str) -> String {
     let after_user = target.rsplit('@').next().unwrap_or(target);
     // An address is not a name with a domain on it: taking the first label of
     // `192.168.1.133` gives a host called `192`, and three machines share it.

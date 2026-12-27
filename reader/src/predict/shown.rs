@@ -316,8 +316,9 @@ impl<'a> Run<'a> {
     fn remote(&mut self, simple: &Simple, command: &Command) -> bool {
         static NOTHING: Files = Files::new();
         let words = self.split(simple).into_iter();
-        let argv: Option<Vec<String>> = words.map(|(word, _)| self.literal(&word)).collect();
-        let Some(argv) = argv else { return false };
+        let known = |word: &Word| self.literal(word).filter(|value| !made_up(value));
+        let word = |word: Word| known(&word).unwrap_or_else(|| self.as_written(&word));
+        let argv: Vec<String> = words.map(|(it, _)| word(it)).collect();
         let bodies = command
             .redirects
             .iter()
@@ -326,10 +327,9 @@ impl<'a> Run<'a> {
                 _ => None,
             });
         let bodies: Vec<String> = bodies.collect();
-        let op = classify(&argv, &bodies, self.cwd.as_deref(), self.home);
-        let (host, script) = match (op, screen::on_a_phone(&argv)) {
-            (Op::Remote { host, script }, _) | (_, Some((host, script))) => (host, script),
-            (Op::RemoteRun { host, argv }, _) => (host, screen::quoted(&argv)),
+        let (host, script) = match classify(&argv, &bodies, self.cwd.as_deref(), self.home) {
+            Op::Remote { host, script } => (host, script),
+            Op::RemoteRun { host, argv } => (host, screen::quoted(&argv)),
             _ => return false,
         };
         let (Ok(tree), Some(screen)) = (crate::syntax::parse(&script), &self.screen) else {

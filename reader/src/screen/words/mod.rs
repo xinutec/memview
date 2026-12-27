@@ -7,13 +7,17 @@
 
 use serde::Serialize;
 
+mod acts;
 mod asked;
+mod book;
 mod git;
 mod names;
 mod programs;
 
+use acts::done;
+pub(crate) use acts::{passing, past};
 use asked::{Asked, Count, Kind};
-use names::{CLOSE, OPEN, by_name, clipped, code, either, files, one_line, shorter};
+use names::{CLOSE, OPEN, by_name, clipped, code, either, files, one_line, ran, shorter};
 use programs::{Search, asks};
 
 use super::says::Given;
@@ -157,6 +161,17 @@ impl Phrase {
         self
     }
 
+    /// The same where it runs only if a check, which finds what is `held`, passes, or
+    /// only if it does not.
+    pub(crate) fn provided(self, held: &str, passes: bool) -> Self {
+        let word = if passes { "If" } else { "Unless" };
+        let told = beginning(&self.marked(), str::to_lowercase);
+        Self {
+            words: pieces(&format!("{word} {held}, {told}")),
+            ..self
+        }
+    }
+
     /// The same with its output in a file.
     fn into(mut self, to: Option<&(String, bool)>) -> Self {
         if let Some((file, _)) = to {
@@ -185,10 +200,9 @@ pub(crate) fn told(stages: &[Stage], always: bool) -> Phrase {
     {
         return Phrase::new(Role::Asks, &format!("Show where {} is", code(name)));
     }
-    let argv = match bare(&first.argv) {
-        [sudo, ..] if basename(sudo) == "sudo" => &first.argv,
-        _ => innermost(&first.argv),
-    };
+    let argv = innermost(&first.argv);
+    // What it does is the same as another, and what it may is not.
+    let sudo = matches!(bare(&first.argv), [sudo, ..] if basename(sudo) == "sudo");
     let Some((program, args)) = argv.split_first() else {
         return aside;
     };
@@ -205,9 +219,13 @@ pub(crate) fn told(stages: &[Stage], always: bool) -> Phrase {
         }
         _ => {}
     }
-    let help = |arg: &String| arg == "--help" || arg == "--version";
-    let asked = asks(program, args, first).filter(|_| !args.iter().any(help));
-    let asked = asked.and_then(|asked| asked.through_all(rest));
+    let asked = meant(argv, first).map(|asked| match sudo {
+        true => asked.also(", as root"),
+        false => asked,
+    });
+    // One nobody knows is run, and what is shown of it may still be known.
+    let run = || Asked::of(Kind::Show, "Run", code(&itself(first)));
+    let asked = asked.unwrap_or_else(run).through_all(rest);
     let cut = asked.as_ref().and_then(|asked| asked.cut);
     let told = match asked {
         Some(asked) => Phrase {
@@ -222,12 +240,98 @@ pub(crate) fn told(stages: &[Stage], always: bool) -> Phrase {
     }
 }
 
+/// What one command asks for or does. `None` where nothing better is known of it than
+/// itself.
+fn meant(argv: &[String], stage: &Stage) -> Option<Asked> {
+    let (program, args) = argv.split_first()?;
+    let asked = asks(basename(program), args, stage).or_else(|| {
+        let ran: Vec<String> = ran(argv).iter().map(|at| argv[*at].clone()).collect();
+        let (program, args) = ran.split_first()?;
+        asks(basename(program), args, stage).or_else(|| done(&ran, stage))
+    });
+    let acts = asked.as_ref().is_none_or(|asked| asked.kind == Kind::Act);
+    let about = |word: &String| word == "--version" || acts && word == "-h";
+    if args.iter().any(|arg| arg == "--help") || args.last().is_some_and(about) {
+        return None;
+    }
+    let dry = |word: &String| word.starts_with("--dry-run") && word != "--dry-run=none";
+    if acts && args.iter().any(dry) {
+        let mut plain = stage.clone();
+        plain.argv.retain(|word| !dry(word));
+        plain.words.retain(|word| !dry(word));
+        let of = format!("what {} would do", code(&itself(&plain)));
+        return Some(Asked::of(Kind::Show, "Show", of));
+    }
+    asked
+}
+
+/// A command as it is, shorter.
+fn itself(stage: &Stage) -> String {
+    clipped(&shorter(std::slice::from_ref(stage)), 80)
+}
+
+/// What a command did that no file here shows: a verb as of something done and what kind of
+/// thing it was done to, and which.
+pub(crate) struct Acted {
+    pub did: String,
+    pub on: Option<String>,
+    /// The machine or the phone, where its words name one.
+    pub host: Option<String>,
+    /// It is about the repository it ran in, which its words do not name.
+    pub here: bool,
+}
+
+/// `None` for a look, and for what is done to files. `text` is what the command was given
+/// to read, where that is a program.
+pub(crate) fn acted(argv: &[String], text: Option<&str>) -> Option<Acted> {
+    let word = |word: &String| match word.contains(char::is_whitespace) {
+        true => quoted(std::slice::from_ref(word)),
+        false => word.clone(),
+    };
+    let stage = Stage {
+        words: argv.iter().map(word).collect(),
+        argv: argv.to_vec(),
+        text: text.map(str::to_string),
+        known: true,
+        ..Stage::default()
+    };
+    let asked = meant(argv, &stage).filter(|asked| asked.kind == Kind::Act)?;
+    let of = asked.of + &asked.also;
+    let (noun, name) = of.split_at(of.find([OPEN, '“', '#']).unwrap_or(of.len()));
+    let plain = |text: &str| text.replace([OPEN, CLOSE], "");
+    let (name, host) = match name.rsplit_once(" on ") {
+        // Not one in a title or a name.
+        Some((name, host)) if !host.contains([OPEN, CLOSE, '”']) => {
+            (name, Some(host.to_string()))
+        }
+        _ => (name, None),
+    };
+    let (noun, name) = match (asked.verb, plain(name)) {
+        // Each script is an act of its own.
+        ("Run", name) if noun.is_empty() => match name.split_once(' ') {
+            Some((script, rest)) => (script.to_string(), rest.replace("--apply", "")),
+            None => (name, String::new()),
+        },
+        // `Push in x`: the repository is what is pushed.
+        (_, name) if noun == "in " => (String::new(), name),
+        (_, name) => (noun.trim().trim_end_matches(':').to_string(), name),
+    };
+    Some(Acted {
+        did: format!("{} {noun}", past(asked.verb)).trim().to_string(),
+        here: matches!(asked.verb, "Push" | "Force-push" | "Run"),
+        on: Some(one_line(&name)).filter(|name| !name.is_empty()),
+        host,
+    })
+}
+
 /// One of the commands of a loop or a group, whose lines are not shown apart: what an
-/// `echo` there works out is said.
-pub(crate) fn within(stages: &[Stage]) -> Phrase {
+/// `echo` there works out is said, and all of it where it is `checked` whether it runs.
+pub(crate) fn within(stages: &[Stage], checked: bool) -> Phrase {
+    let works_out = |argv: &[String]| argv.iter().any(|word| word.contains("$("));
     match (told(stages, true), stages) {
         (told, [Stage { argv, .. }])
-            if told.role == Role::Says && argv.iter().any(|word| word.contains("$(")) =>
+            if told.role == Role::Says && works_out(argv)
+                || checked && matches!(told.role, Role::Says | Role::Heading) =>
         {
             let text = clipped(&one_line(&argv[1..].join(" ")), 80);
             Phrase::new(Role::Asks, &format!("Say {}", code(&text)))
@@ -264,12 +368,15 @@ pub(crate) fn together(
                 &format!("Write {}", files(&[&to?.0])),
             ));
         }
-        [_, _, _, _, ..] => return None,
-        steps => steps
-            .iter()
-            .map(|(text, _)| text.as_str())
-            .collect::<Vec<_>>()
-            .join(", then "),
+        steps => {
+            let told = steps.iter().map(|(text, _)| text.as_str());
+            let most = if steps.len() > 3 { 2 } else { 3 };
+            let first: Vec<&str> = told.take(most).collect();
+            match steps.len() - first.len() {
+                0 => first.join(", then "),
+                more => format!("{}, then {more} more", first.join(", then ")),
+            }
+        }
     };
     let looped = over.is_some();
     let of = match over {
@@ -336,6 +443,13 @@ pub(crate) fn holds(stages: &[Stage]) -> String {
     found().unwrap_or_else(|| code(&shorter(stages)))
 }
 
+/// Whether a command only checks something, for what comes after it.
+pub(crate) fn checks(stages: &[Stage]) -> bool {
+    let first = stages.last().and_then(|stage| stage.argv.first());
+    let checks = |program: &String| matches!(basename(program), "[" | "[[" | "test" | "grep");
+    first.is_some_and(checks) && told(stages, true).role == Role::Aside
+}
+
 /// Whether a test only compares a count with a number: `[ $n -ge 9 ]`.
 pub(crate) fn counts(stages: &[Stage]) -> bool {
     let [Stage { argv, .. }] = stages else {
@@ -360,17 +474,17 @@ fn bare(argv: &[String]) -> &[String] {
     }
 }
 
-/// The machine or the phone the first command of a pipeline runs a script on, and the
-/// pipeline as it is there.
-pub(crate) fn elsewhere(stages: &[Stage]) -> Option<(String, Vec<Stage>)> {
+/// The script the first command of a pipeline gives another shell, and the pipeline as it
+/// is there: on another machine, or here.
+pub(crate) fn elsewhere(stages: &[Stage]) -> Option<(Option<String>, Vec<Stage>)> {
     let (first, rest) = stages.split_first()?;
-    let (host, script) =
-        on_a_phone(&first.argv).or_else(|| match classify(&first.argv, &[], None, "~") {
-            Op::Remote { host, script } => Some((host, script)),
-            Op::RemoteRun { host, argv } => Some((host, quoted(&argv))),
-            _ => None,
-        })?;
-    let plain = !script.contains(['|', ';', '&', '<', '>', '(', '$', '\'', '"', '`']);
+    let (host, script) = match classify(&first.argv, &[], None, "~") {
+        Op::Remote { host, script } => (Some(host), script),
+        Op::RemoteRun { host, argv } => (Some(host), quoted(&argv)),
+        Op::Nested { script } => (None, script),
+        _ => return None,
+    };
+    let plain = !script.contains(['|', ';', '&', '<', '>', '(', '$', '\'', '"', '`', '\n']);
     let argv: Vec<String> = match plain {
         true => script.split_whitespace().map(str::to_string).collect(),
         false => vec![script],
@@ -381,19 +495,6 @@ pub(crate) fn elsewhere(stages: &[Stage]) -> Option<(String, Vec<Stage>)> {
         ..first.clone()
     };
     Some((host, [&[there], rest].concat()))
-}
-
-/// `adb shell`: the phone, by its address, and what is run there.
-pub(crate) fn on_a_phone(argv: &[String]) -> Option<(String, String)> {
-    let argv = innermost(argv);
-    let shell = argv.iter().position(|word| word == "shell")?;
-    let script = argv[shell + 1..].join(" ");
-    let named = argv[..shell].iter().skip_while(|word| *word != "-s").nth(1);
-    let host = named.map_or("the phone", |name| name.split(':').next().unwrap_or(name));
-    let adb = argv
-        .first()
-        .is_some_and(|program| basename(program) == "adb");
-    (adb && !script.is_empty() && !host.contains('$')).then(|| (host.to_string(), script))
 }
 
 /// `echo`: a heading where the script has all of it, and what it says where a value is
@@ -421,7 +522,7 @@ fn serves(argv: &[String]) -> bool {
         | "ulimit" | "wait" | "source" | "." | "shift" | "read" | "hash" => true,
         "chmod" => args.first().is_some_and(|mode| mode == "+x"),
         "mkdir" => args.iter().any(|arg| arg == "-p"),
-        "grep" => Given::read(args, "efmABC").has("q"),
+        "grep" => Given::read(args, "e:f:m:A:B:C:").has("q"),
         _ => false,
     }
 }

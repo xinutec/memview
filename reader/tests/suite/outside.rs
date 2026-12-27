@@ -2,80 +2,124 @@
 
 use reader::outside::{commit, of, of_tool};
 
+/// Each act as it is said, with the machine it was done on in brackets.
 fn done(command: &str) -> Vec<String> {
     let ran = reader::project::read(command).expect("reads");
-    reader::shell_files::trace(&ran, Some("/home/example/Code/r"), "/home/example")
-        .steps
-        .iter()
-        .flat_map(of)
-        .map(|act| match act.on {
-            Some(on) => format!("{} · {on}", act.did),
-            None => act.did,
-        })
-        .collect()
+    let steps =
+        reader::shell_files::trace(&ran, Some("/home/example/Code/r"), "/home/example").steps;
+    let said = steps.iter().flat_map(of).map(|act| {
+        let host = act.host.map(|host| format!("[{host}]"));
+        let words = [Some(act.did), act.on, host];
+        words.into_iter().flatten().collect::<Vec<_>>().join(" · ")
+    });
+    said.collect()
 }
 
 #[test]
-fn what_changes_something_elsewhere_is_said_in_the_commands_own_words() {
-    assert_eq!(
-        done("git add a && git commit -q -m x && git push -q origin main"),
-        ["pushed"]
-    );
-    assert_eq!(
-        done("ssh root@isis.example.org 'kubectl -n health rollout restart deployment/health'"),
-        ["kubectl rollout restart · deployment/health"]
-    );
-    assert_eq!(
-        done("adb -s 10.0.0.2:5555 shell am start -n org.example/.Main"),
-        ["adb shell am start · org.example/.Main"]
-    );
-    assert_eq!(done("adb shell 'input tap 540 960'"), ["adb shell input"]);
-    assert_eq!(done("task done 2179; task show 2002"), ["task done · 2179"]);
-    assert_eq!(
-        done("task add --priority P2 'the list: open on groups' --body x"),
-        ["task add · the list: open on groups"]
-    );
-    assert_eq!(
-        done("kubectl -n x patch secret pull --type merge -p '{}'"),
-        ["kubectl patch · secret pull"]
-    );
-    assert_eq!(
-        done("launchctl kickstart -k gui/$(id -u)/org.example.console"),
-        ["launchctl kickstart · gui/$(id -u)/org.example.console"]
-    );
-    assert_eq!(
-        done("./scripts/console-upgrade.sh"),
-        ["ran console-upgrade.sh"]
-    );
-    assert_eq!(
-        done("plan-run android-pixel9 --settings s.json --apply"),
-        ["ran plan-run · android-pixel9"]
-    );
-    assert_eq!(
-        done("nix develop -c pnpm run publish:console"),
-        ["pnpm run publish:console"]
-    );
-    assert_eq!(done("kill 123"), ["stopped a process"]);
-    assert_eq!(
-        done("scp a.txt root@isis.example.org:/etc/b.txt"),
-        ["copied to isis · /etc/b.txt"]
-    );
-    assert_eq!(
-        done("curl -s -d '{}' 'http://127.0.0.1:8095/api/x?a=1'"),
-        ["POST · 127.0.0.1:8095/api/x"]
-    );
+fn what_changes_something_elsewhere_is_said_as_done() {
+    for (command, said) in [
+        (
+            "git add a && git commit -q -m x && git push -q origin main",
+            "Pushed",
+        ),
+        ("git push -f origin wip/a", "Force-pushed · wip/a"),
+        (
+            "git push origin :wip/a",
+            "Removed the branch · wip/a · [origin]",
+        ),
+        (
+            "ssh root@isis.example.org 'kubectl -n a rollout restart deployment/b'",
+            "Restarted · b in a · [isis]",
+        ),
+        (
+            "adb -s 10.0.0.2:5555 shell am start -n org.example/.Main",
+            "Opened · org.example · [10.0.0.2]",
+        ),
+        (
+            "adb -s $S shell 'input tap 540 960'",
+            "Tapped the screen · [the phone]",
+        ),
+        (
+            "adb -s 10.0.0.2:5555 install a/b.apk",
+            "Installed · b.apk · [10.0.0.2]",
+        ),
+        ("task done 2179; task show 2002", "Closed task · #2179"),
+        (
+            "task add --priority P2 'the list: open on groups' --body x",
+            "Filed a task · “the list: open on groups”",
+        ),
+        (
+            "kubectl -n x patch secret pull --type merge -p '{}'",
+            "Changed the secret · pull in x",
+        ),
+        (
+            "launchctl kickstart -k gui/$(id -u)/org.example.console",
+            "Restarted · console",
+        ),
+        ("./scripts/upgrade.sh fast", "Ran upgrade.sh · fast"),
+        (
+            "plan-run a --settings s.json --apply",
+            "Applied the plan · a",
+        ),
+        ("prog a --apply", "Ran prog · a"),
+        ("python3 tools/import.py a --apply", "Ran import.py · a"),
+        (
+            "nix develop -c pnpm run publish:console",
+            "Ran publish:console",
+        ),
+        ("kill 123", "Stopped a process"),
+        (
+            "scp a.txt root@isis.example.org:/etc/b.txt",
+            "Copied · a.txt to b.txt · [isis]",
+        ),
+        (
+            "curl -s -d '{}' 'http://127.0.0.1:8095/api/x?a=1'",
+            "Posted to · 127.0.0.1:8095/api/x?a=1",
+        ),
+        // Said with an option nobody here knows, it is still done.
+        (
+            "kubectl apply --weird -f a.yaml",
+            "Ran kubectl · apply --weird -f a.yaml",
+        ),
+    ] {
+        assert_eq!(done(command), [said], "{command}");
+    }
 }
 
 #[test]
 fn a_file_or_a_table_changed_elsewhere_is_named() {
     assert_eq!(
         done("ssh isis 'echo a > /etc/b; echo c > /tmp/d; cat /etc/e'"),
-        ["changed files on isis · /etc/b"]
+        ["Changed files · /etc/b · [isis]"]
     );
     assert_eq!(
         done("ssh isis \"mariadb health -e 'DELETE FROM foo'\""),
-        ["changed a database · foo"]
+        ["Deleted from the table · foo · [isis]"]
     );
+    assert_eq!(
+        done("ssh isis 'kubectl exec $P -- cat a' > /tmp/x; ssh isis 'cat a > /root/b'"),
+        ["Changed files · /root/b · [isis]"]
+    );
+}
+
+/// The repository is told by where it ran.
+#[test]
+fn a_push_and_a_script_say_where_they_ran() {
+    let dir = |command: &str| {
+        let ran = reader::project::read(command).expect("reads");
+        let steps = reader::shell_files::trace(&ran, Some("/home/example/Code"), "/home/example");
+        steps.steps.iter().flat_map(of).find_map(|act| act.dir)
+    };
+    assert_eq!(
+        dir("cd r && git push -q").as_deref(),
+        Some("/home/example/Code/r")
+    );
+    assert_eq!(
+        dir("cd r && ./deploy.sh").as_deref(),
+        Some("/home/example/Code/r")
+    );
+    assert_eq!(dir("cd r && systemctl restart a"), None);
+    assert_eq!(dir("ssh isis 'cd /srv && ./deploy.sh'"), None);
 }
 
 /// A harmless look over `ssh` was once drawn as something done to the machine.
@@ -99,6 +143,11 @@ fn a_look_is_not_an_act_wherever_it_ran() {
         "task list; task show 12",
         "adb shell rm /sdcard/ui.xml; scp a.txt isis:/tmp/a.txt",
         "nix eval --raw .#x --apply 'x: x.y'",
+        "kubectl apply --dry-run=client -f a.yaml; helm upgrade a b --dry-run",
+        "rsync -a --dry-run a isis:/srv; ./deploy.sh --dry-run",
+        "task done -h; gh run rerun --help; bash -n deploy.sh",
+        "adb shell 'uiautomator dump /sdcard/ui.xml; cat /sdcard/ui.xml'",
+        "ssh isis 'grep -F -- --apply x'",
     ] {
         assert_eq!(done(look), [""; 0], "{look}");
     }
@@ -146,9 +195,9 @@ fn a_connector_is_an_act_unless_it_only_looked() {
     let did = |name: &str| of_tool(name).map(|act| act.did);
     assert_eq!(
         did("mcp__claude_ai_Gmail__create_draft").as_deref(),
-        Some("Gmail: create draft")
+        Some("Created draft in Gmail")
     );
     assert_eq!(did("mcp__claude_ai_Gmail__get_thread"), None);
-    assert_eq!(did("SendMessage").as_deref(), Some("sent a message"));
+    assert_eq!(did("SendMessage").as_deref(), Some("Sent a message"));
     assert_eq!(did("Read"), None);
 }

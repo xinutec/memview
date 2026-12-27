@@ -5,11 +5,13 @@ import { RouterLink } from '@angular/router';
 import { scaffoldTitle } from '@xinutec/ui-scaffold';
 
 import { Clock } from './clock';
-import { byRepository, kept, keyOf, many, placed, standings } from './did';
+import { actKey, byRepository, byWeight, kept, keyOf, many, placed, said, standings } from './did';
 import { toldOf } from './did-told';
 
 /** How many rows a part shows before the rest are asked for. */
 const ROWS = 5;
+/** How many of the things one act was done to a row names. */
+const NAMED = 4;
 
 const ICON = { passed: 'check', failed: 'close', unread: 'question_mark' } as const;
 const SAID = { passed: 'passed', failed: 'failed', unread: 'not read' } as const;
@@ -58,11 +60,17 @@ export class DidView {
   );
   protected readonly commits = computed(() => this.did()?.commits ?? []);
   protected readonly acts = computed(() =>
-    (this.did()?.outside ?? []).map((act) => {
+    byWeight(this.did()?.outside ?? []).map((act) => {
       const times = act.calls.length - act.failed;
       const did = times > Math.max(1, act.on.length) ? `${times} times` : '';
       const lost = act.failed ? `${act.failed} ${act.failed === 1 ? 'try' : 'tries'} failed` : '';
-      return { act, on: act.on.join(', '), times: [did, lost].filter(Boolean).join(', ') };
+      const more = act.on.length - NAMED;
+      const on = said(act.on.slice(0, NAMED).join(', '), more > 0 ? `and ${more} more` : '');
+      return {
+        key: actKey(act),
+        said: said(act.did, on, act.at),
+        times: [did, lost].filter(Boolean).join(', '),
+      };
     }),
   );
   protected readonly nothing = computed(

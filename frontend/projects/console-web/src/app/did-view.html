@@ -94,14 +94,11 @@
           </span>
         </a>
       }
-      @for (row of shown('outside', acts()); track row.act.did) {
-        <a class="row" routerLink="outside" [queryParams]="{ key: row.act.did }">
+      @for (row of shown('outside', acts()); track row.key) {
+        <a class="row" routerLink="outside" [queryParams]="{ key: row.key }">
           <mat-icon aria-hidden="true">north_east</mat-icon>
           <span class="what">
-            <span class="name">{{ row.act.did }}</span>
-            @if (row.on) {
-              <span class="about">{{ row.on }}</span>
-            }
+            <span class="name">{{ row.said }}</span>
             @if (row.times) {
               <span class="about">{{ row.times }}</span>
             }

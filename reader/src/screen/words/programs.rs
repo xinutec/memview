@@ -1,12 +1,14 @@
 //! What the programs that are known here are asked.
 
 use super::super::says::Given;
+use super::acts::{is_far, passing};
 use super::asked::{Asked, Count, Kind, given};
+use super::book;
 use super::git::git;
 use super::names::{
     How, Lines, clipped, code, either, files, lines, names, one_line, pattern_of, rewrites,
 };
-use super::{Cut, Stage};
+use super::{Cut, Stage, itself};
 use crate::program::Program;
 use crate::shell_ops::basename;
 
@@ -29,9 +31,9 @@ pub(super) fn asks(program: &str, args: &[String], stage: &Stage) -> Option<Aske
         return Some(told).filter(|told| stage.script.is_none() || told.kind == Kind::Do);
     }
     Some(match program {
-        "cat" => Asked::read(named(&given(args, "", "n", "")?.operands))?,
+        "cat" => Asked::read(named(&given(args, "n")?.operands))?,
         "head" | "tail" => {
-            let given = given(args, "nc", "ncq", "")?;
+            let given = given(args, "qn:c:")?;
             let asked = Asked::read(named(&given.operands))?;
             match end(program, given)? {
                 End::Lines(cut) => Asked {
@@ -42,7 +44,7 @@ pub(super) fn asks(program: &str, args: &[String], stage: &Stage) -> Option<Aske
             }
         }
         "perl" => {
-            let given = given(args, "e", "pie", "").filter(|given| given.has("i"))?;
+            let given = given(args, "pie:").filter(|given| given.has("i"))?;
             let script = code(&clipped(&one_line(given.value('e')?), 60));
             Asked::of(Kind::Do, "Change", files(&given.operands)).part(script)
         }
@@ -52,14 +54,14 @@ pub(super) fn asks(program: &str, args: &[String], stage: &Stage) -> Option<Aske
                 .iter()
                 .filter(|arg| !arg.is_empty() && !arg.starts_with("-i"));
             let rest: Vec<String> = rest.cloned().collect();
-            let given = given(&rest, "e", "eEr", "")?;
+            let given = given(&rest, "Ere:")?;
             let mut operands = given.operands.clone();
             let script = given.value('e').or_else(|| first_of(&mut operands))?;
             let script = code(&clipped(&one_line(script), 60));
             Asked::of(Kind::Do, "Change", files(&operands)).part(script)
         }
         "sed" => {
-            let given = given(args, "e", "neEr", "")?;
+            let given = given(args, "nEre:")?;
             let mut operands = given.operands.clone();
             let script = given.value('e').or_else(|| first_of(&mut operands))?;
             let asked = Asked::read(named(&operands))?;
@@ -75,8 +77,8 @@ pub(super) fn asks(program: &str, args: &[String], stage: &Stage) -> Option<Aske
         }
         "grep" | "egrep" | "fgrep" => Search::read(program, args)?.asked(&stage.from, None)?,
         "ls" => {
-            let long = "--time-style= --color= --full-time";
-            let given = given(args, "", "lahtrSFGpdioAgnsTk", long)?;
+            let long = "--time-style= --color? --full-time";
+            let given = given(args, &format!("lahtrSFGpdioAgnsTk {long}"))?;
             let of = match given.operands.as_slice() {
                 [] => "this folder".to_string(),
                 operands => files(operands),
@@ -85,7 +87,7 @@ pub(super) fn asks(program: &str, args: &[String], stage: &Stage) -> Option<Aske
             Asked::of(Kind::List("files"), "List", of + order)
         }
         "wc" => {
-            let given = given(args, "", "lcwm", "")?;
+            let given = given(args, "lcwm")?;
             let of = Some(named(&given.operands)).filter(|of| !of.is_empty())?;
             let name = |(flag, _): &(char, &str)| match flag {
                 'c' => "bytes".to_string(),
@@ -106,30 +108,19 @@ pub(super) fn asks(program: &str, args: &[String], stage: &Stage) -> Option<Aske
         },
         "find" => find(args)?,
         "git" => git(args)?,
-        "curl" => {
-            let given = given(args, "owmHAbeu", "sSfLkiIgNo#wmHAbeu", "")?;
-            let [address] = given.operands.as_slice() else {
-                return None;
-            };
-            let address = address.split_once("://").map_or(*address, |(_, rest)| rest);
-            let asked = Asked::of(Kind::Show, "Get", page(address));
-            match given.value('o').filter(|file| *file != "/dev/null") {
-                Some(file) => asked.also(&format!(", into {}", files(&[file]))),
-                None => asked,
-            }
-        }
+        "curl" => curl(args)?,
         "date" if args.iter().all(|arg| arg == "-u" || arg.starts_with('+')) => show("the time"),
         "uptime" if args.is_empty() => show("the load"),
         "df" => show("the free space"),
         "du" => {
-            let given = given(args, "d", "shkmcxdga", "--max-depth=")?;
+            let given = given(args, "shkmcxgad: --max-depth=")?;
             match given.operands.as_slice() {
                 [] => show("the size of this folder"),
                 some => show(&format!("the size of {}", files(some))),
             }
         }
         "ps" => {
-            let given = given(args, "po", "axuwefolpAcrjmM", "")?;
+            let given = given(args, "axuweflAcrjmMp:o:")?;
             let style = |it: &&str| it.chars().all(|c| "axuwefolj".contains(c));
             match (given.value('p'), given.operands.as_slice()) {
                 (Some(id), []) if !id.contains("$(") => show(&format!("process {}", code(id))),
@@ -141,25 +132,25 @@ pub(super) fn asks(program: &str, args: &[String], stage: &Stage) -> Option<Aske
             }
         }
         "pgrep" => {
-            let given = given(args, "", "flaxn", "")?;
+            let given = given(args, "flaxn")?;
             let of = format!("the processes of {}", code(given.operands.first()?));
             Asked::of(Kind::List("processes"), "Show", of)
         }
         "which" => {
-            let given = given(args, "", "a", "")?;
+            let given = given(args, "a")?;
             let several = given.operands.len() > 1;
             let is = if several { "are" } else { "is" };
             show(&format!("where {} {is}", files(&given.operands)))
         }
         "diff" | "cmp" => {
-            let given = given(args, "U", "rquwbBNsU", "--brief --color=")?;
+            let given = given(args, "rquwbBNsU: --brief --color?")?;
             let [a, b] = given.operands.as_slice() else {
                 return None;
             };
             Asked::of(Kind::Show, "Compare", names(&[a, b]).join(" with "))
         }
         "jq" => {
-            let given = given(args, "", "rcsSMC", "")?;
+            let given = given(args, "rcsSMC")?;
             let (filter, operands) = given.operands.split_first()?;
             let filter = clipped(&one_line(filter), 60);
             Asked::read(named(operands))?.part(code(&filter))
@@ -171,13 +162,12 @@ pub(super) fn asks(program: &str, args: &[String], stage: &Stage) -> Option<Aske
             Asked::of(Kind::Do, "Wait", format!("{time}{unit}"))
         }
         "rm" | "rmdir" => {
-            let given = given(args, "", "rRfdv", "--")?;
+            let given = given(args, "rRfdv")?;
             Asked::of(Kind::Do, "Remove", files(&given.operands))
         }
         "cp" | "mv" | "rsync" | "scp" => copy(program, args)?,
-        "adb" => adb(args)?,
-        "task" => task(args)?,
-        _ => return None,
+        "adb" => adb(args, stage)?,
+        _ => book::said(program, args, || itself(stage))?,
     })
 }
 
@@ -261,67 +251,125 @@ pub(super) fn end(program: &str, given: Given) -> Option<End> {
     })
 }
 
-/// An address, and a long one by its last part and its site.
-fn page(address: &str) -> String {
+/// A page `curl` gets, or what it sends to one.
+fn curl(args: &[String]) -> Option<Asked> {
+    let options = "sSfLkiIgNGvO#o:w:m:H:A:b:c:D:e:u:X:d:F:T:x: --request= --header= --data= \
+                   --data-raw= --data-binary= --data-urlencode= --json= --form= --form-string= \
+                   --upload-file= --max-time= --connect-timeout= --retry= --retry-delay= \
+                   --resolve= --output= --write-out= --user= --cookie= --user-agent= --get --head \
+                   --compressed --fail --silent --show-error --location --insecure --include \
+                   --no-buffer --http1.1 --http2";
+    let given = given(args, options)?;
+    let [address] = given.operands.as_slice() else {
+        return None;
+    };
+    let address = address.split_once("://").map_or(*address, |(_, rest)| rest);
+    let sent = "--data --data-raw --data-binary --data-urlencode --json --form --form-string \
+                --upload-file";
+    let sends = (given.has("dFT") || given.has(sent)) && !given.has("G") && !given.has("--get");
+    let method = [given.values("-X"), given.values("--request")].concat();
+    let (kind, verb, of) = match method.first().copied() {
+        Some("POST") => (Kind::Act, "Post", format!("to {}", page(address, "at"))),
+        None if sends => (Kind::Act, "Post", format!("to {}", page(address, "at"))),
+        Some("PUT") => (Kind::Act, "Put", page(address, "at")),
+        Some("PATCH") => (Kind::Act, "Change", page(address, "at")),
+        Some("DELETE") => (Kind::Act, "Delete", page(address, "at")),
+        None | Some("GET" | "HEAD" | "OPTIONS") => (Kind::Show, "Get", page(address, "from")),
+        _ => return None,
+    };
+    let asked = Asked::of(kind, verb, of);
+    Some(match given.value('o').filter(|file| *file != "/dev/null") {
+        Some(file) => asked.also(&format!(", into {}", files(&[file]))),
+        None => asked,
+    })
+}
+
+/// An address, and a long one by its last part and its site, `from` it.
+fn page(address: &str, from: &str) -> String {
     let (path, query) = address.split_at(address.find('?').unwrap_or(address.len()));
     match (path.split_once('/'), path.rsplit('/').next()) {
         (Some((site, _)), Some(last)) if address.len() > 48 => {
             let what = clipped(&format!("{last}{query}"), 60);
-            format!("{} from {site}", code(&what))
+            format!("{} {from} {site}", code(&what))
         }
         _ => code(address),
     }
 }
 
-/// What is done to a phone from here.
-fn adb(args: &[String]) -> Option<Asked> {
-    let (phone, args) = match args {
-        [flag, phone, rest @ ..] if flag == "-s" => (phone.split(':').next()?, rest),
-        args => ("the phone", args),
+/// What is done to a phone from here, which goes by its address without a port.
+fn adb(args: &[String], stage: &Stage) -> Option<Asked> {
+    let named = |arg: &String| match arg.split_once(':') {
+        Some((phone, port)) if port.parse::<u16>().is_ok() => phone.to_string(),
+        _ => arg.clone(),
     };
-    let (command, args) = args.split_first()?;
-    let given = Given::read(args, "");
-    let on = |of: String| format!("{of} on {phone}");
-    Some(match (command.as_str(), given.operands.as_slice()) {
-        ("devices", []) => Asked::of(Kind::List("phones"), "Show", "the phones"),
-        ("install", [app]) => Asked::of(Kind::Do, "Install", on(files(&[app]))),
-        ("push", [from, to]) => Asked::of(Kind::Do, "Copy", on(names(&[from, to]).join(" to "))),
-        ("pull", [from, to]) => {
+    let args: Vec<String> = args.iter().map(named).collect();
+    let (phone, rest) = match args.as_slice() {
+        [flag, phone, rest @ ..] if flag == "-s" && !phone.contains('$') => (phone.as_str(), rest),
+        [flag, _, rest @ ..] if flag == "-s" => ("the phone", rest),
+        rest => ("the phone", rest),
+    };
+    match rest {
+        [push, from @ .., to] if push == "push" => {
+            let kind = if passing(to) { Kind::Do } else { Kind::Act };
+            let from = Given::read(from, "").operands;
+            let of = from_to(&from, &format!("{phone}:{to}"));
+            Some(Asked::of(kind, "Copy", of))
+        }
+        [pull, from, to] if pull == "pull" => {
             let names = names(&[from, to]).join(&format!(" on {phone} to "));
-            Asked::of(Kind::Do, "Copy", names)
+            Some(Asked::of(Kind::Do, "Copy", names))
         }
-        ("exec-out", ["screencap", ..]) => {
-            Asked::of(Kind::Show, "Photograph", on("the screen".to_string()))
+        [reboot, into @ ..] if reboot == "reboot" => {
+            let into = into.first().map(|into| format!(" into {}", code(into)));
+            let of = phone.to_string() + &into.unwrap_or_default();
+            Some(Asked::of(Kind::Act, "Restart", of))
         }
-        _ => return None,
-    })
+        _ => book::said("adb", rest, || itself(stage)).map(|asked| match asked.kind {
+            Kind::Act => asked.also(&format!(" on {phone}")),
+            _ => asked,
+        }),
+    }
+}
+
+/// Files and where they go: to another machine, where each keeps its name, that alone.
+fn from_to(from: &[&str], to: &str) -> String {
+    let mut names = names(&[from, &[to]].concat());
+    let to = names.pop().unwrap_or_default();
+    let to = match names.as_slice() {
+        [one] => to.strip_prefix(&format!("{one} on ")).unwrap_or(&to),
+        _ => &to,
+    };
+    format!("{} to {to}", either(&names, "and"))
 }
 
 /// `cp`, `mv` and those that reach another machine.
 fn copy(program: &str, args: &[String]) -> Option<Asked> {
     let given = match program {
-        "cp" => given(args, "", "apRrfvPLc", "")?,
-        "mv" => given(args, "", "fv", "")?,
-        "scp" => given(args, "iPoFcJlS", "iPoFcJlSqCrpBv", "")?,
+        "cp" => given(args, "apRrfvPLc")?,
+        "mv" => given(args, "fv")?,
+        "scp" => given(args, "qCrpBvi:P:o:F:c:J:l:S:")?,
         _ => {
-            let long = "--delete --exclude= --progress --partial --stats";
-            given(args, "e", "avzhPrltpgoDqeuHxcW", long)?
+            let long = "--delete --exclude= --progress --partial --stats --info= \
+                        --timeout= --numeric-ids --one-file-system --itemize-changes --archive \
+                        --compress --hard-links --max-delete= --checksum --chown= \
+                        --chmod= --rsync-path= --omit-dir-times --delete-excluded --no-owner \
+                        --no-group --no-times --rsh=";
+            given(args, &format!("avzhPrltpgoDquHxcWLOAXKSJise: {long}"))?
         }
     };
     let (to, from) = given.operands.split_last()?;
     if from.is_empty() {
         return None;
     }
-    let mut names = names(&[from, &[to]].concat());
-    let to = names.pop()?;
+    let kind = if is_far(to) { Kind::Act } else { Kind::Do };
     let verb = if program == "mv" { "Move" } else { "Copy" };
-    let mut asked = Asked::of(Kind::Do, verb, format!("{} to {to}", either(&names, "and")));
-    for flag in &given.long {
-        if let Some(name) = flag.strip_prefix("--exclude=") {
-            asked.without.push(code(name));
-        }
-    }
-    Some(match given.long.contains(&"--delete") {
+    let mut asked = Asked::of(kind, verb, from_to(from, to));
+    asked.without = given
+        .values("--exclude")
+        .iter()
+        .map(|it| code(it))
+        .collect();
+    Some(match given.has("--delete --delete-excluded") {
         true => asked.also(", removing what else is there"),
         false => asked,
     })
@@ -345,15 +393,10 @@ pub(super) struct Search<'a> {
 
 impl<'a> Search<'a> {
     pub fn read(program: &str, args: &'a [String]) -> Option<Self> {
-        let long = "--include= --exclude= --exclude-dir= --color=";
-        let given = given(args, "efmABC", "enEiwFrRHhcvlLosaIABCmqP", long)?;
+        let long = "--include= --exclude= --exclude-dir= --color?";
+        let given = given(args, &format!("nEiwFrRHhcvlLosaIqPe:m:A:B:C: {long}"))?;
         let mut operands = given.operands.clone();
         let pattern = given.value('e').or_else(|| first_of(&mut operands))?;
-        let valued = |start: &str| -> Vec<&'a str> {
-            let flags = given.long.iter().filter_map(|flag| flag.split_once('='));
-            let named = flags.filter(|(name, _)| name.starts_with(start));
-            named.map(|(_, value)| value).collect()
-        };
         let how = match program {
             "fgrep" => How::Literal,
             _ if given.has("F") => How::Literal,
@@ -363,8 +406,8 @@ impl<'a> Search<'a> {
         Some(Self {
             sought: pattern_of(pattern, how),
             files: operands,
-            only: valued("--include"),
-            not: valued("--exclude"),
+            only: given.values("--include"),
+            not: given.values("--exclude --exclude-dir"),
             other: given.has("v"),
             counted: given.has("c"),
             names: match (given.has("l"), given.has("L")) {
@@ -457,28 +500,6 @@ fn find(args: &[String]) -> Option<Asked> {
     let dirs = if dirs.is_empty() { vec!["."] } else { dirs };
     let of = format!("{what}{also} in {}", files(&dirs));
     Some(Asked::of(Kind::List(things), "Find", of))
-}
-
-/// The task tracker's own command.
-fn task(args: &[String]) -> Option<Asked> {
-    let (command, rest) = args.split_first()?;
-    let id = || rest.first().filter(|id| id.parse::<u32>().is_ok());
-    let id = || Some(format!("task #{}", id()?));
-    Some(match (command.as_str(), rest) {
-        ("show", [_] | [_, _]) => Asked::read(id()?)?,
-        ("list", []) => Asked::of(Kind::List("tasks"), "Show", "the tasks"),
-        ("list", [mine]) if mine == "--mine" => {
-            Asked::of(Kind::List("tasks"), "Show", "the tasks of this session")
-        }
-        ("edit", _) => Asked::of(Kind::Do, "Edit", id()?),
-        ("done", _) => Asked::of(Kind::Do, "Close", id()?),
-        ("add", [title, ..]) if !title.starts_with('-') => Asked::of(
-            Kind::Do,
-            "File",
-            format!("a task: “{}”", clipped(title, 90)),
-        ),
-        _ => return None,
-    })
 }
 
 fn first_of<'a>(operands: &mut Vec<&'a str>) -> Option<&'a str> {

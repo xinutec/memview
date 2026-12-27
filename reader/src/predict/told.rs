@@ -2,8 +2,8 @@
 //! names bound when it runs.
 
 use super::shown::{Screen, made_up};
-use super::{Held, Run, bound_names};
-use crate::screen::{self, Phrase, Role, Stage};
+use super::{Bound, Held, Run, bound_names};
+use crate::screen::{self, Phrase, Stage};
 use crate::shell::Reached;
 use crate::shell_ops::{Op, classify};
 use crate::syntax::ast::{
@@ -28,7 +28,7 @@ impl Run<'_> {
             Some((host, there)) => {
                 let told = self.script_of(&there);
                 let told = told.unwrap_or_else(|| screen::told(&there, always));
-                (told, Some(host))
+                (told, host)
             }
             None => (screen::told(&stages, always), None),
         }
@@ -90,24 +90,40 @@ impl Run<'_> {
             if list.background || links.clone().any(|link| link.connector == Connector::Or) {
                 return None;
             }
+            // What the next one runs only on.
+            let mut check: Option<(String, bool)> = None;
             for pipeline in std::iter::once(&list.first).chain(links.map(|link| &link.pipeline)) {
-                let Some(stages) = inside.stages(&pipeline.commands) else {
-                    let (first, rest) = pipeline.commands.split_first()?;
-                    does.push(inside.made_of(first, inside.stages(rest)?)?);
+                if inside.checks(pipeline) {
+                    let (held, passes) = (inside.held(pipeline)?, !pipeline.negated);
+                    check = Some(match check {
+                        None => (held, passes),
+                        Some((before, true)) if passes => (format!("{before} and {held}"), true),
+                        Some(_) => return None,
+                    });
                     continue;
-                };
-                does.push(match screen::elsewhere(&stages) {
-                    Some((host, there)) => {
-                        let told = inside.script_of(&there);
-                        told.unwrap_or_else(|| screen::within(&there)).on(&host)
+                }
+                let told = match inside.stages(&pipeline.commands) {
+                    None => {
+                        let (first, rest) = pipeline.commands.split_first()?;
+                        inside.made_of(first, inside.stages(rest)?)?
                     }
-                    None => screen::within(&stages),
+                    Some(stages) => match screen::elsewhere(&stages) {
+                        Some((host, there)) => {
+                            let told = inside.script_of(&there);
+                            let checked = check.is_some();
+                            let told = told.unwrap_or_else(|| screen::within(&there, checked));
+                            match host {
+                                Some(host) => told.on(&host),
+                                None => told,
+                            }
+                        }
+                        None => screen::within(&stages, check.is_some()),
+                    },
+                };
+                does.push(match check.take() {
+                    Some((held, passes)) => told.provided(&held, passes),
+                    None => told,
                 });
-            }
-            // What runs only if something else worked is not told apart.
-            let sure = &does[..does.len() - 1];
-            if !list.rest.is_empty() && sure.iter().any(|told| told.role != Role::Place) {
-                return None;
             }
         }
         let mut itself = Stage::default();
@@ -153,25 +169,59 @@ impl Run<'_> {
             (_, true) => " or ",
             _ => " and ",
         };
-        let held = |it: &Pipeline| {
-            let stages = self.stages(&it.commands).filter(|_| !it.negated)?;
-            let Some((host, there)) = screen::elsewhere(&stages) else {
-                return Some(screen::holds(&stages));
-            };
-            let held = match there.as_slice() {
-                [only] => {
-                    let script = only.argv.join(" ");
-                    let mut far = self.clone();
-                    far.screen = Some(Screen::new(&script));
-                    far.checked(&crate::syntax::parse(&script).ok()?.items)?
-                }
-                there => screen::holds(there),
-            };
-            Some(format!("{held} on {host}"))
-        };
+        let held = |it: &Pipeline| self.held(it).filter(|_| !it.negated);
         let pipelines = std::iter::once(first).chain(rest.iter().map(|link| &link.pipeline));
         let held: Option<Vec<String>> = pipelines.map(held).collect();
         Some(held?.join(word))
+    }
+
+    /// What a pipeline finds when it passes.
+    fn held(&self, it: &Pipeline) -> Option<String> {
+        let stages = self.stages(&it.commands)?;
+        let Some((host, there)) = screen::elsewhere(&stages) else {
+            return Some(screen::holds(&stages));
+        };
+        let held = match there.as_slice() {
+            [only] => {
+                let (far, items) = self.far(only)?;
+                far.checked(&items)?
+            }
+            there => screen::holds(there),
+        };
+        Some(match host {
+            Some(host) => format!("{held} on {host}"),
+            None => held,
+        })
+    }
+
+    /// Whether a pipeline only checks something, here or in another shell.
+    fn checks(&self, it: &Pipeline) -> bool {
+        let Some(stages) = self.stages(&it.commands) else {
+            return false;
+        };
+        let Some((_, there)) = screen::elsewhere(&stages) else {
+            return screen::checks(&stages);
+        };
+        let [only] = there.as_slice() else {
+            return false;
+        };
+        self.far(only).is_some_and(|(far, items)| {
+            items.iter().all(|item| match item {
+                Item::List(AndOr { first, rest, .. }) => {
+                    far.checks(first) && rest.iter().all(|link| far.checks(&link.pipeline))
+                }
+                _ => false,
+            })
+        })
+    }
+
+    /// A script that another shell is given, and this run as it is there.
+    fn far(&self, given: &Stage) -> Option<(Self, Vec<Item>)> {
+        let script = given.argv.join(" ");
+        let items = crate::syntax::parse(&script).ok()?.items;
+        let mut far = self.clone();
+        far.screen = Some(Screen::new(&script));
+        Some((far, items))
     }
 
     /// `None` where one of the commands is made of others.
@@ -191,6 +241,12 @@ impl Run<'_> {
             known: words.iter().all(|word| self.literal(word).is_some()),
             ..Stage::default()
         };
+        // A program goes by its name, where that is known and the rest of its path is not.
+        if let ([program, ..], [spelled, ..]) = (stage.argv.as_slice(), stage.words.as_mut_slice())
+            && program.starts_with("$…")
+        {
+            spelled.clone_from(program);
+        }
         self.streams_of(command, &mut stage);
         // A script that the call wrote is a program in it.
         if let Op::Run { script } = classify(&stage.argv, &[], self.cwd.as_deref(), self.home) {
@@ -226,13 +282,16 @@ impl Run<'_> {
 
     /// A word as it is in the script, without its quotes, each name whose value is
     /// known replaced by it.
-    fn as_written(&self, word: &Word) -> String {
+    pub(super) fn as_written(&self, word: &Word) -> String {
         let text = self.screen.as_ref().map_or("", |screen| &screen.text);
         let part = |segment: &Segment| match &segment.kind {
             SegmentKind::Literal(text) => text.clone(),
             SegmentKind::Parameter(parameter) => match self.parameter(parameter) {
                 Some(value) if !made_up(&value) => value,
-                _ => segment.span.of(text).to_string(),
+                _ => match self.vars.get(&parameter.name) {
+                    Some(Bound::Ending(end)) if parameter.op.is_none() => format!("$…{end}"),
+                    _ => segment.span.of(text).to_string(),
+                },
             },
             _ => segment.span.of(text).to_string(),
         };

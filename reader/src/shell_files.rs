@@ -17,8 +17,8 @@ use std::collections::BTreeMap;
 use crate::project::Ran;
 use crate::shell::Simple;
 use crate::shell_ops::{
-    GitOp, Op, assignment, basename, classify_naming, expand, expand_marking, looks_like_path,
-    resolve, unwrap_command,
+    GitOp, Op, assignment, basename, classify_naming, expand, expand_marking, is_named,
+    looks_like_path, resolve, unwrap_command,
 };
 
 /// A file another machine's command used.
@@ -58,7 +58,7 @@ pub struct FileUse {
 /// not be followed; reusing it here would collapse the one distinction this census
 /// exists to make — whether the value comes from outside the script at all.
 ///
-/// `bind()` returns one `None` for *not keepable* and *bound twice differently*, so
+/// `bind()` returns one `None` for *not known* and *bound twice differently*, so
 /// both land in [`Refused::BoundInScript`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Refused {
@@ -321,6 +321,9 @@ impl Extract {
         write: bool,
         reached: crate::shell::Reached,
     ) {
+        if host.is_some_and(|host| !is_named(host)) {
+            return;
+        }
         self.note(command, write);
         match host {
             Some(host) => self.remote.push(RemoteUse {
@@ -932,7 +935,7 @@ fn extract_nested(
             let mut prefixed = env.clone();
             for word in &argv[..assignments] {
                 if let Some((name, value)) = assignment(word)
-                    && keepable(value)
+                    && known(value).is_some_and(|kept| kept == *value)
                 {
                     prefixed.insert(name.to_string(), value.to_string());
                 }
@@ -1472,17 +1475,22 @@ fn locus_of(word: &str, cwd: Option<&str>, home: &str) -> Option<String> {
     resolve(&literal[..cut], cwd, home)
 }
 
-/// Whether a value is worth keeping at all, as opposed to being kept as a partial
-/// one.
-///
-/// A value the shell would have had to *run* to know — `$(which adb)`, `` `date` ``
-/// — is worth nothing, and keeping its text does active harm: the substitution
-/// becomes the command's own name, and the index grows an entry called
-/// `$(which adb)`. Almost no use in the corpus is this shape.
+/// A value without what the shell would have had to *run* to know: `None` for `$(which
+/// adb)`, whose text would become the command's own name and an entry in the index. What
+/// follows the last of it is kept, since `$(nix build)/bin/plan-run` still names the
+/// program: as `$…/bin/plan-run`, which [`resolve`] refuses as it does any `$`.
 ///
 /// Everything else is kept exactly as written, `$NAME` and all — see [`bind`].
-fn keepable(value: &str) -> bool {
-    !value.contains("$(") && !value.contains('`')
+fn known(value: &str) -> Option<String> {
+    if value.contains('`') {
+        return None;
+    }
+    let Some(at) = value.find("$(") else {
+        return Some(value.to_string());
+    };
+    let end = value.rfind(')').filter(|end| *end > at)?;
+    let after = &value[end + 1..];
+    (after.starts_with('/') && !after.contains('$')).then(|| format!("$…{after}"))
 }
 
 /// Record what a name was bound to, or that it can no longer be trusted.
@@ -1502,17 +1510,17 @@ fn keepable(value: &str) -> bool {
 /// Bound to the same value twice is not a rebinding — the corpus does it often, and
 /// calling it ambiguous would lose the commonest shape there is.
 fn bind(scope: &mut BTreeMap<String, Option<String>>, name: &str, value: &str) {
-    if !keepable(value) {
+    let Some(value) = known(value) else {
         scope.insert(name.to_string(), None);
         return;
-    }
+    };
     match scope.get(name) {
-        Some(Some(already)) if already == value => {}
+        Some(Some(already)) if *already == value => {}
         Some(_) => {
             scope.insert(name.to_string(), None);
         }
         None => {
-            scope.insert(name.to_string(), Some(value.to_string()));
+            scope.insert(name.to_string(), Some(value));
         }
     }
 }

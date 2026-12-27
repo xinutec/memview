@@ -110,9 +110,16 @@ const DID = {
     },
   ],
   outside: [
-    { did: 'pushed', on: [], calls: ['c2'], failed: 0 },
-    { did: 'task edit', on: ['1364', '2098'], calls: ['c1', 'c2'], failed: 0 },
-    { did: 'adb shell input', on: [], calls: ['c1', 'c1', 'c2'], failed: 1 },
+    { did: 'Pushed', on: ['memview'], calls: ['c2'], failed: 0 },
+    { did: 'Edited task', on: ['#1364', '#2098'], calls: ['c1', 'c2'], failed: 0 },
+    {
+      did: 'Restarted',
+      on: ['health', 'recall', 'home', 'life', 'music'],
+      at: 'on isis',
+      calls: ['c1', 'c1', 'c1', 'c2', 'c2'],
+      failed: 0,
+    },
+    { did: 'Tapped the screen', on: [], at: 'on 10.0.0.9', calls: ['c1', 'c1', 'c2'], failed: 1 },
   ],
 } satisfies Done;
 
@@ -224,7 +231,7 @@ test('a message says what was done for it, and opens the page of it @ phone widt
     '1 file · committed',
     DID.said,
     'Both are in, and pushed.',
-    '5 files · 1 check passing, 1 failing · committed, pushed, task edit, 1 more',
+    '5 files · 1 check passing, 1 failing · committed, pushed memview, edited task #1364 and #2098, 2 more',
     'Thanks',
   ]);
   const done = page.locator('.entry.done').last();
@@ -256,6 +263,9 @@ test('a message says what was done for it, and opens the page of it @ phone widt
     'result not read',
   ]);
   await expect(view.locator('.outside .row').first()).toContainText('0ec1697 · memview · 12 files');
+  await expect(view.locator('.outside .name').nth(3)).toHaveText(
+    'Restarted health, recall, home, life and 1 more on isis',
+  );
   await expect(view.locator('.outside .row').last()).toContainText('2 times, 1 try failed');
   await expectCleanLayout(page, testInfo);
   await expectNoClippedText(page, testInfo, 'app-did-view');
@@ -296,6 +306,12 @@ test('a file and a check open on the calls behind them @ phone width', async ({
   await expect(sheet).toHaveCount(0);
   await page.goBack();
   await expect(view.locator('.checked .row')).toHaveCount(3);
+
+  // An act is known by what was done and where.
+  await view.locator('.outside .row').nth(3).click();
+  await expect(part.locator('h2')).toHaveText('Restarted on isis');
+  await expect(part.locator('.about')).toHaveText('health, recall, home, life, music');
+  await expect(part.locator('.entry')).toHaveCount(2);
 });
 
 test('the page keeps up while the session is at work on it @ phone width', async ({ page }) => {

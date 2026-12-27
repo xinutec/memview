@@ -546,13 +546,27 @@ it is taken of small ones only, which nearly always are.
 something (`grep x f`), narrows it (`| grep -v y`) and trims what is shown of it
 (`| cut -c1-80 | head`). The first two are said; the last shows in the lines.
 
-- **A phrase stands only where every option is known.** One that nobody here knows, and the
-  command stands for itself: without what only trims it, and its files by name.
+- **Most of it is a phrase book** (`words/book.rs`): a line for each command of a program,
+  with the sentence as it is read and slots for the command's own words, as `("rollout
+  restart", "Restart {@}[ in {-n}]!")`. Teaching it a command is adding its line. What needs
+  more than slots is code beside it: `grep`, `sed`, `git log`, `curl`.
+- **A phrase stands only where it accounts for every word.** With an option or an operand
+  that nobody here knows, the command stands for itself, its files by name; and what a
+  `grep` after it lets through is still said.
+- **What is done outside the files is an act**, marked `!` in the book: to another machine, a
+  phone, a service, a database, a process. `reader/src/outside.rs` takes the acts of a call
+  from these same words and says them as done, `Restarted health on isis`, so a command has
+  one reading wherever it is shown. An act that cannot be said is still one: `Ran kubectl
+  apply …`. A `--dry-run` is none, and is told by what it would do.
+- **A script given to another shell is told by what is in it**, `bash -c` and `ssh` alike,
+  and a phone is a machine as any other. A program reached by a path that has to be worked
+  out, `$(nix build)/bin/plan-run`, goes by the end of it, and no file is named by that.
 - **A name is as short as it can be**: a file without its folders, unless another one of the
   same name is beside it. What stands behind the phrase is the command as it ran.
 - **A loop is told by what it waits for, or by what it does with each of its things**, and a
-  group by what is in it. What runs only if something else held is not said to have run: one
-  with a condition inside stands for itself.
+  group by what is in it: the first steps, and how many more. What runs only where a check
+  passes is told with the check: `if x is there, remove x`. One with another condition
+  inside stands for itself.
 - **A program is told by the files its text writes, or reads.** Where it also uses some that
   it does not name, the phrase says no more than that it writes these.
 

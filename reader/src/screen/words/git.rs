@@ -7,7 +7,7 @@ use super::programs::Search;
 
 const HOW_MUCH: &str = "--stat --shortstat --numstat";
 const WHICH: &str = "--name-only --name-status";
-const LOOKS: &str = "--no-color --color= --date= --format= --pretty=";
+const LOOKS: &str = "--no-color --color? --date= --format= --pretty?";
 
 pub(super) fn git(args: &[String]) -> Option<Asked> {
     // Before its command only where it runs.
@@ -35,12 +35,11 @@ pub(super) fn git(args: &[String]) -> Option<Asked> {
 fn command_of(command: &str, args: &[String]) -> Option<Asked> {
     let show = |of: String| Asked::of(Kind::Show, "Show", of);
     let does = |verb, of: String| Asked::of(Kind::Do, verb, of);
-    let has = |given: &Given, flags: &str| given.long.iter().any(|it| among(it, flags));
     let of_paths = |word: &str, paths: &[&str]| match paths {
         [] => String::new(),
         paths => format!(" {word} {}", files(paths)),
     };
-    let changed = |given: &Given, verb: &str| match (has(given, HOW_MUCH), has(given, WHICH)) {
+    let changed = |given: &Given, verb: &str| match (given.has(HOW_MUCH), given.has(WHICH)) {
         (true, _) => format!("how much {verb}"),
         (_, true) if verb == "is staged" => "which files are staged".to_string(),
         (_, true) => format!("which files {verb}"),
@@ -49,7 +48,7 @@ fn command_of(command: &str, args: &[String]) -> Option<Asked> {
     Some(match command {
         "grep" => Search::read("grep", args)?.asked(&[], Some("the repository"))?,
         "status" => {
-            let given = given(args, "", "sb", "--short --porcelain --branch")?;
+            let given = given(args, "sb --short --porcelain --branch")?;
             let of = format!("what is not committed{}", of_paths("in", &given.operands));
             Asked::of(Kind::List("uncommitted files"), "Show", of)
         }
@@ -57,7 +56,7 @@ fn command_of(command: &str, args: &[String]) -> Option<Asked> {
             let more = "--oneline --decorate --no-decorate --reverse --follow --graph --patch \
                         --grep= --since= --until= --author= --all --no-merges";
             let long = [HOW_MUCH, WHICH, LOOKS, more].join(" ");
-            let given = given(args, "nSG", "nSGp", &long)?;
+            let given = given(args, &format!("pn:S:G: {long}"))?;
             let (spans, commits, paths) = sorted(&given);
             let mut of = match given.count() {
                 Some(1) => "the last commit".to_string(),
@@ -72,8 +71,8 @@ fn command_of(command: &str, args: &[String]) -> Option<Asked> {
                 _ => return None,
             }
             let mut whole = false;
-            for flag in &given.long {
-                match flag.split_once('=').unwrap_or((flag, "")) {
+            for (flag, value) in &given.long {
+                match (*flag, value.unwrap_or_default()) {
                     ("--grep", about) => of += &format!(" about {}", code(about)),
                     ("--since", time) => of += &format!(" since {time}"),
                     ("--until", time) => of += &format!(" until {time}"),
@@ -90,16 +89,16 @@ fn command_of(command: &str, args: &[String]) -> Option<Asked> {
             let things = if whole { "lines" } else { "commits" };
             let asked = Asked::of(Kind::List(things), "Show", of);
             let detail = [HOW_MUCH, WHICH, "--patch"].join(" ");
-            match given.has("p") || has(&given, &detail) {
+            match given.has("p") || given.has(&detail) {
                 true => asked.also(", with what changed"),
                 false => asked,
             }
         }
         "diff" => {
             let long = [HOW_MUCH, WHICH, LOOKS, "--cached --staged"].join(" ");
-            let given = given(args, "U", "pwbUM", &long)?;
+            let given = given(args, &format!("pwbMU: {long}"))?;
             let (spans, commits, paths) = sorted(&given);
-            let staged = has(&given, "--cached --staged");
+            let staged = given.has("--cached --staged");
             let mut of = changed(&given, if staged { "is staged" } else { "changed" });
             match (spans.as_slice(), commits.as_slice()) {
                 ([], []) => {}
@@ -112,7 +111,7 @@ fn command_of(command: &str, args: &[String]) -> Option<Asked> {
         }
         "show" => {
             let long = [HOW_MUCH, WHICH, LOOKS, "--no-patch --oneline"].join(" ");
-            let given = given(args, "", "sp", &long)?;
+            let given = given(args, &format!("sp {long}"))?;
             let (_, commits, paths) = sorted(&given);
             if let [only] = given.operands.as_slice()
                 && let Some((commit, path)) = only.split_once(':')
@@ -124,35 +123,27 @@ fn command_of(command: &str, args: &[String]) -> Option<Asked> {
                 [] => code("HEAD"),
                 some => either(some, "and"),
             };
-            match given.has("s") || has(&given, "--no-patch") {
+            match given.has("s") || given.has("--no-patch") {
                 true => show(format!("commit {of}")),
                 false => show(changed(&given, &format!("{of} changed")) + &of_paths("in", &paths)),
             }
         }
         "ls-files" => {
-            let given = given(args, "", "z", "")?;
+            let given = given(args, "z")?;
             let of = format!("the tracked files{}", of_paths("of", &given.operands));
             Asked::of(Kind::List("files"), "Show", of)
         }
         "fetch" => {
-            given(args, "", "qpt", "--quiet --prune --tags --all")?;
+            given(args, "qpt --quiet --prune --tags --all")?;
             does("Fetch", String::new())
         }
         "pull" => {
-            given(args, "", "q", "--quiet --ff-only --rebase")?;
+            given(args, "q --quiet --ff-only --rebase")?;
             does("Pull", String::new())
         }
-        "push" => {
-            let force = "--force --force-with-lease";
-            let given = given(args, "", "quf", &format!("--quiet {force}"))?;
-            if given.operands.iter().any(|it| it.starts_with([':', '+'])) {
-                return None;
-            }
-            let forced = given.has("f") || has(&given, force);
-            does("Push", if forced { "by force" } else { "" }.to_string())
-        }
+        "push" => push(args)?,
         "add" => {
-            let given = given(args, "", "Af", "--all")?;
+            let given = given(args, "Af --all")?;
             does(
                 "Stage",
                 match given.operands.as_slice() {
@@ -163,18 +154,20 @@ fn command_of(command: &str, args: &[String]) -> Option<Asked> {
         }
         "commit" => {
             let long = "--quiet --amend --no-edit --no-verify --allow-empty";
-            let given = given(args, "mF", "qmFa", long)?;
+            let given = given(args, &format!("qam:F: {long}"))?;
             let about = given.value('m').and_then(|message| message.lines().next());
             let about = about.map(|about| format!("“{}”", clipped(about, 90)));
             let paths = (!given.operands.is_empty()).then(|| files(&given.operands));
-            let last = has(&given, "--amend").then(|| "to the last commit".to_string());
+            let last = given
+                .has("--amend")
+                .then(|| "to the last commit".to_string());
             let verb = if last.is_some() { "Add" } else { "Commit" };
             let of: Vec<String> = [paths, last, about].into_iter().flatten().collect();
             let mut asked = does(verb, of.join(", "));
             if given.has("a") {
                 asked = asked.also(", with every change");
             }
-            if has(&given, "--no-verify") {
+            if given.has("--no-verify") {
                 asked = asked.also(", without its checks");
             }
             asked
@@ -183,8 +176,44 @@ fn command_of(command: &str, args: &[String]) -> Option<Asked> {
     })
 }
 
-fn among(flag: &str, flags: &str) -> bool {
-    flags.split_whitespace().any(|it| it == flag)
+/// A push, and which branches it is of where that is not the main one.
+fn push(args: &[String]) -> Option<Asked> {
+    let force = "--force --force-with-lease?";
+    let long = "--quiet --set-upstream --no-verify --tags --delete";
+    let given = given(args, &format!("quf {long} {force}"))?;
+    let (at, refs) = match given.operands.split_first() {
+        Some((at, refs)) => (*at, refs),
+        None => ("", [].as_slice()),
+    };
+    // Of `a:b` what it is there.
+    let branch = |it: &&&str| {
+        let name = it.rsplit(':').next().unwrap_or(it).trim_start_matches('+');
+        name.strip_prefix("refs/heads/").unwrap_or(name).to_string()
+    };
+    let names = |refs: Vec<String>| {
+        let names: Vec<String> = refs.iter().map(|it| code(it)).collect();
+        either(&names, "and")
+    };
+    let all: Vec<String> = refs.iter().map(|it| branch(&it)).collect();
+    let act = |verb, of: String| Asked::of(Kind::Act, verb, of);
+    let is_gone = |it: &&str| it.starts_with(':');
+    let asked = match refs {
+        [_, ..] if given.has("--delete") || refs.iter().all(is_gone) => {
+            act("Remove", format!("the branch {} on {at}", names(all)))
+        }
+        _ if refs.iter().any(is_gone) => return None,
+        _ if given.has("--tags") => act("Push", "the tags".to_string()),
+        _ => {
+            let forced = given.has("f") || given.has(force);
+            let forced = forced || refs.iter().any(|it| it.starts_with('+'));
+            let others = all.into_iter().filter(|it| !is_commit(it)).collect();
+            act(if forced { "Force-push" } else { "Push" }, names(others))
+        }
+    };
+    Some(match given.has("--no-verify") {
+        true => asked.also(", without its checks"),
+        false => asked,
+    })
 }
 
 /// What a command is asked about: spans of commits, single ones, files.

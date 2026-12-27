@@ -212,10 +212,11 @@ fn drawn(did: &Done) -> String {
         );
     }
     for one in &did.outside {
+        let at = if one.at.is_empty() { "" } else { " " };
         let _ = writeln!(
             out,
-            "{} {:?} by {:?}, {} failed",
-            one.did, one.on, one.calls, one.failed
+            "{}{at}{} {:?} by {:?}, {} failed",
+            one.did, one.at, one.on, one.calls, one.failed
         );
     }
     out
@@ -257,7 +258,7 @@ fn a_message_holds_what_was_done_until_the_next() {
         "Fix the list and the rest: 2 calls, 1 failed\n\
          did-whole a.rs +1 -1 [\"c1\"]\n\
          tests of console: ✗ 1 failed, 3 passed, ✓ 4 passed\n\
-         pushed [] by [\"c2\"], 0 failed\n"
+         Pushed [\"did-whole\"] by [\"c2\"], 0 failed\n"
     );
     assert_eq!((all[1].calls, all[1].running), (1, 1));
 }
@@ -333,6 +334,37 @@ fn a_file_is_its_change_over_every_call() {
     assert!(told.did.changed[0].hunks.is_empty());
 }
 
+/// What is done in one place is one act there, whatever it was done to.
+#[test]
+fn an_act_says_where_it_was_done() {
+    let mut s = Session::new("where");
+    s.says("m1", "Go");
+    for (call, command) in [
+        ("c1", "ssh isis 'systemctl restart a'"),
+        ("c2", "ssh isis 'systemctl restart b'; systemctl restart c"),
+        ("c3", "./deploy.sh home && ./deploy.sh life"),
+        ("c4", "adb -s 10.0.0.9:5555 shell input tap 1 2"),
+    ] {
+        s.runs(call, command);
+        s.returns(call, call != "c4", "", json!({}));
+    }
+    let all = s.since(&Dids::default(), 0, None);
+    assert_eq!(
+        drawn(&all[0]),
+        "Go: 4 calls, 1 failed\n\
+         Restarted on isis [\"a\", \"b\"] by [\"c1\", \"c2\"], 0 failed\n\
+         Restarted [\"c\"] by [\"c2\"], 0 failed\n\
+         Ran deploy.sh in did-where [\"home\", \"life\"] by [\"c3\", \"c3\"], 0 failed\n\
+         Tapped the screen on 10.0.0.9 [] by [\"c4\"], 1 failed\n"
+    );
+    let told = s.told(
+        &Dids::default(),
+        0,
+        Some((Part::Outside, "Restarted on isis")),
+    );
+    assert_eq!(told.expect("told").events.len(), 4);
+}
+
 /// One row of a page is opened at a time, and the others may be hundreds.
 #[test]
 fn a_row_comes_with_its_own_calls_and_no_others() {
@@ -360,7 +392,7 @@ fn a_row_comes_with_its_own_calls_and_no_others() {
     let c2 = s.path("c2.rs");
     assert_eq!(calls(Part::Changed, &c2), (1, "c2".to_string()));
     assert_eq!(calls(Part::Checked, "did-row:tests"), (0, "c4".to_string()));
-    assert_eq!(calls(Part::Outside, "pushed"), (0, "c3".to_string()));
+    assert_eq!(calls(Part::Outside, "Pushed"), (0, "c3".to_string()));
     assert_eq!(calls(Part::Outside, "no such act"), (0, String::new()));
 }
 
@@ -415,7 +447,7 @@ fn an_edit_tool_says_what_it_changed_itself() {
         "Go: 4 calls, 1 failed\n\
          did-tools new.md +2 -0 [\"c1\"]\n\
          did-tools old.md +1 -1 [\"c2\"]\n\
-         Gmail: create draft [] by [\"c4\"], 0 failed\n"
+         Created draft in Gmail [] by [\"c4\"], 0 failed\n"
     );
 }
 
