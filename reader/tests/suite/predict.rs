@@ -358,6 +358,94 @@ fn an_undecided_python_if_leaves_a_file_one_of_its_arms_texts() {
     assert!(raised.alternatives.is_empty(), "{:?}", raised.alternatives);
 }
 
+/// `x if test else y`, `a and b`, a chain of comparisons, and a block that is not
+/// followed: a part that may not have run changes what it calls changes, a name its
+/// function declares `global` too. Each was called certain, the file unchanged.
+#[test]
+fn what_a_part_that_may_not_run_changes_is_not_known() {
+    let files = known(&[
+        ("/repo/a.md", Some("one two\n")),
+        ("/repo/b.md", Some("b\n")),
+    ]);
+    let program = |line: &str| {
+        format!(
+            "python3 - <<'E'\nimport os, sys\ns = open('a.md').read()\nlines = ['x']\n\
+             def rep(a, b):\n    global s\n    s = s.replace(a, b)\n    return 1\n\
+             def save():\n    open('b.md', 'w').write('saved')\nagain = lambda: rep('one', '1')\n\
+             {line}\nopen('a.md', 'w').write(s + lines[0])\nE"
+        )
+    };
+    for line in [
+        "rep('one', '1') if os.environ.get('X') else rep('one', 'eins')",
+        "again() if os.environ.get('X') else None",
+        "os.environ.get('X') and rep('one', '1')",
+        "os.environ.get('X') or rep('one', '1')",
+        "0 < len(os.environ.get('X')) < rep('one', '1')",
+        "lines.insert(0, 'y') if os.environ.get('X') else None",
+        "if os.environ.get('X'):\n    rep('one', '1')\nelse:\n    sys.exit(0)",
+        "for at in os.environ.get('X'):\n    rep('one', '1')",
+    ] {
+        let found = run(&program(line), &files);
+        assert!(found.written.is_empty(), "{line}: {:?}", found.written);
+        assert!(
+            found
+                .unfollowed
+                .iter()
+                .any(|it| it.path.as_deref() == Some("/repo/a.md")),
+            "{line}: {:?}",
+            found.unfollowed
+        );
+    }
+    // What it may write is refused, and what it cannot change stays known.
+    let found = run(
+        &program("os.environ.get('X') and save(); lines = ['x']"),
+        &files,
+    );
+    assert_eq!(found.written, vec![written("/repo/a.md", "one two\nx")]);
+    assert_eq!(found.unfollowed.len(), 1);
+    assert_eq!(found.unfollowed[0].path.as_deref(), Some("/repo/b.md"));
+    for harmless in [
+        "n = len(lines) if os.environ.get('X') else str(s)",
+        // A text's `replace` and a date's are no path's, which would rename a file.
+        "n = os.environ.get('X').replace('a', 'b') if os.environ.get('X') else ''",
+        "n = os.environ.get('X').replace(year=1) if os.environ.get('X') else ''",
+        "own = lambda q: q.startswith('/tmp/x.md')\nn = own('a') if os.environ.get('X') else ''; lines = ['x']",
+    ] {
+        let found = run(&program(harmless), &files);
+        assert_eq!(
+            found.written,
+            vec![written("/repo/a.md", "one two\nx")],
+            "{harmless}"
+        );
+        assert!(found.unfollowed.is_empty(), "{:?}", found.unfollowed);
+    }
+}
+
+/// `exec` runs a program nobody has read: it may write any file, as one the shell
+/// starts may, and bind any name.
+#[test]
+fn a_text_run_by_exec_is_a_program_not_known() {
+    let files = known(&[("/repo/fix.py", Some("open('b.md', 'w').write('its')\n"))]);
+    for runs in [
+        "exec(open('fix.py').read())",
+        "import runpy; runpy.run_path('fix.py')",
+    ] {
+        let found = run(
+            &format!("python3 - <<'E'\nopen('b.md', 'w').write('mine')\n{runs}\nE"),
+            &files,
+        );
+        assert!(found.written.is_empty(), "{runs}: {:?}", found.written);
+        assert_eq!(found.conditional.len(), 1, "{runs}");
+        assert_eq!(found.conditional[0].written, written("/repo/b.md", "mine"));
+        assert_eq!(found.conditional[0].assumed.after.len(), 1, "{runs}");
+    }
+    let found = run(
+        "python3 - <<'E'\np = 'a.md'\nexec(open('fix.py').read())\nopen(p, 'w').write('x')\nE",
+        &files,
+    );
+    assert!(found.written.is_empty() && found.conditional.is_empty());
+}
+
 /// A jump in a Python block not followed makes what follows only sometimes
 /// run, until the loop or the function it leaves ends; an exit that fails the
 /// call, or a raise, is excluded by the success the prediction assumes.

@@ -125,6 +125,8 @@ enum Function {
     Delete,
     /// Deletes its first argument and everything under it.
     DeleteTree,
+    /// Runs Python it is handed as a text or a file: `exec`.
+    Runs,
     /// Reads its first argument and writes its second.
     Transfer,
     /// `re.sub` and `re.subn`: a substitution, and with `subn` its count too.
@@ -212,6 +214,7 @@ impl Function {
             "os.remove" | "os.unlink" => Function::Delete,
             "shutil.rmtree" => Function::DeleteTree,
             "Image.open" | "PIL.Image.open" | "wave.open" => Function::Reads,
+            "exec" | "eval" | "runpy.run_path" | "runpy.run_module" => Function::Runs,
             "glob.glob" | "glob.iglob" => Function::Glob,
             "os.listdir" => Function::ListDir,
             "os.mkdir" | "os.makedirs" | "os.rmdir" | "os.removedirs" | "os.symlink"
@@ -1816,14 +1819,17 @@ impl<'r, 'a, 'm> Eval<'r, 'a, 'm> {
             },
             Expr::BoolOp { op, values } => {
                 let mut last = Value::Bool(matches!(op, BoolOp::And));
-                for value in values {
+                for (at, value) in values.iter().enumerate() {
                     last = self.expr(value)?;
                     match (op, truth(last.clone())) {
                         (BoolOp::And, Value::Bool(false)) | (BoolOp::Or, Value::Bool(true)) => {
                             break;
                         }
                         (_, Value::Bool(_)) => {}
-                        (_, other) => return Ok(other),
+                        (_, other) => {
+                            self.may_have_run(&values[at + 1..], &other);
+                            return Ok(other);
+                        }
                     }
                 }
                 last
@@ -1831,11 +1837,15 @@ impl<'r, 'a, 'm> Eval<'r, 'a, 'm> {
             Expr::Compare { left, rest } => {
                 let mut left = self.expr(left)?;
                 let mut out = Value::Bool(true);
-                for (op, right) in rest {
+                for (at, (op, right)) in rest.iter().enumerate() {
                     let right = self.expr(right)?;
                     match compare(&left, *op, &right) {
                         Value::Bool(true) => {}
                         other => {
+                            if let Value::Unknown(_) = other {
+                                let after = rest[at + 1..].iter().map(|(_, right)| right);
+                                self.may_have_run(after, &other);
+                            }
                             out = other;
                             break;
                         }
@@ -1847,7 +1857,10 @@ impl<'r, 'a, 'm> Eval<'r, 'a, 'm> {
             Expr::IfExp { test, body, orelse } => match truth(self.expr(test)?) {
                 Value::Bool(true) => self.expr(body)?,
                 Value::Bool(false) => self.expr(orelse)?,
-                other => other,
+                other => {
+                    self.may_have_run([&**body, &**orelse], &other);
+                    other
+                }
             },
             Expr::NamedExpr { target, value } => {
                 let value = self.expr(value)?;
@@ -2543,6 +2556,10 @@ impl<'r, 'a, 'm> Eval<'r, 'a, 'm> {
             Some(Function::DeleteTree) => {
                 self.forget_tree(first.as_ref().unwrap_or(&Value::None), &Why::Python(name));
                 Value::None
+            }
+            Some(Function::Runs) => {
+                self.runs_another(&name);
+                Value::Unknown(Why::Python(name))
             }
             Some(Function::Reads | Function::Pure) => {
                 Value::Unknown(Why::Python(format!("call {name}")))
@@ -3557,13 +3574,29 @@ impl<'r, 'a, 'm> Eval<'r, 'a, 'm> {
                 }
                 (vec![], vec![])
             }
+            // What a function called here binds outside itself.
+            StmtKind::Global(names) => {
+                for name in names {
+                    self.unalias(name);
+                    self.names.insert(name.clone(), Value::Unknown(why.clone()));
+                }
+                (vec![], vec![])
+            }
+            StmtKind::Nonlocal(names) => {
+                for frame in &mut self.frames {
+                    for name in names {
+                        if let Some(held) = frame.locals.get_mut(name) {
+                            *held = Value::Unknown(why.clone());
+                        }
+                    }
+                }
+                (vec![], vec![])
+            }
             StmtKind::Delete(_)
             | StmtKind::Import(_)
             | StmtKind::ImportFrom { .. }
             | StmtKind::Comment(_)
             | StmtKind::Pass
-            | StmtKind::Global(_)
-            | StmtKind::Nonlocal(_)
             | StmtKind::Break
             | StmtKind::Continue => (vec![], vec![]),
         };
@@ -3588,6 +3621,40 @@ impl<'r, 'a, 'm> Eval<'r, 'a, 'm> {
         }
     }
 
+    /// Parts of an expression that may not have run, on a value this cannot decide:
+    /// what they call is forgotten, as in a block that is not followed.
+    fn may_have_run(&mut self, parts: impl IntoIterator<Item = &'m Expr>, on: &Value) {
+        let why = construct(&format!("if on {}", cause(on)));
+        for part in parts {
+            let mut calls = Vec::new();
+            calls_in(part, &mut calls);
+            // A method that changes a list, or code of the program's own, which may.
+            let changes = calls.into_iter().any(|(func, _)| match func {
+                Expr::Attribute { attr, .. } => CHANGES_IN_PLACE.contains(&attr.as_str()),
+                func => !matches!(self.static_value(func), Value::Name(_)),
+            });
+            if changes {
+                self.forget_lists(&why);
+            }
+            self.forget_expr(part, &why, 0);
+        }
+    }
+
+    /// A program nobody has read runs in this one: it may write any file, as one the
+    /// shell starts may, and bind any name but a module's.
+    fn runs_another(&mut self, name: &str) {
+        self.shell.unknown_program(name.to_string(), &[], &[]);
+        let why = Why::Python(name.to_string());
+        let frames = self.frames.iter_mut().map(|frame| &mut frame.locals);
+        for bindings in std::iter::once(&mut self.names).chain(frames) {
+            for held in bindings.values_mut() {
+                if !matches!(held, Value::Name(_)) {
+                    *held = Value::Unknown(why.clone());
+                }
+            }
+        }
+    }
+
     /// Every write a call inside `expr` could make, refused for `why`.
     fn forget_expr(&mut self, expr: &'m Expr, why: &Why, depth: usize) {
         // `while (line := f.readline()):` binds where it is not followed.
@@ -3603,6 +3670,9 @@ impl<'r, 'a, 'm> Eval<'r, 'a, 'm> {
                 Expr::Attribute { value, attr } => {
                     let receiver = self.static_value(value);
                     match (&receiver, attr.as_str()) {
+                        // A path's `replace` takes its target; a text's takes two, and a
+                        // date's takes them by name.
+                        (_, "replace") if !matches!(args, [Arg::Positional(_)]) => {}
                         (Value::Name(module), _) => {
                             self.forget_function(&format!("{module}.{attr}"), args, why);
                         }
@@ -3643,6 +3713,17 @@ impl<'r, 'a, 'm> Eval<'r, 'a, 'm> {
                                 self.forget_stmt(stmt, why, depth + 1);
                             }
                         }
+                    }
+                    Value::Lambda(at) if depth < DEPTH => {
+                        let (params, body) = self.lambdas[at];
+                        let mut frame = Frame::default();
+                        for param in &params.args {
+                            let value = Value::Unknown(why.clone());
+                            frame.locals.insert(param.name.clone(), value);
+                        }
+                        self.frames.push(frame);
+                        self.forget_expr(body, why, depth + 1);
+                        self.frames.pop();
                     }
                     Value::Name(dotted) => self.forget_function(&dotted, args, why),
                     _ => {}
@@ -3689,6 +3770,10 @@ impl<'r, 'a, 'm> Eval<'r, 'a, 'm> {
                 vec![]
             }
             Some(Function::Transfer) => positional.iter().take(2).copied().collect(),
+            Some(Function::Runs) => {
+                self.runs_another(name);
+                vec![]
+            }
             Some(function @ (Function::Shell | Function::Spawn | Function::Concurrent)) => {
                 let first = positional
                     .first()

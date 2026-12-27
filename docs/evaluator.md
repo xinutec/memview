@@ -654,3 +654,10 @@ off this list.
   before its commit's gate ended. Replayed, 3 of 22 findings still diverge:
   the two overtaken ones, which the check now leaves unchecked, and the `cp`,
   whose row was kept before directories were listed.
+- **2026-12-27, a part that may not run.** Found while comparing designs, not live:
+  `rep(a, b) if x else rep(a, c)` with `x` undecided left the file certain and unchanged.
+  So did `x and rep(a, b)`, a name that a function declares `global` where a call to it is
+  not followed, and `exec` of another file's text, which is an unknown program now. The
+  replay over history then showed a refusal too many: `text.replace(a, b)` in a block not
+  followed was taken for a path's `replace`, which renames a file to a place nobody can
+  name. 1,361 of 383,376 calls no longer withdraw what came before for it.
