@@ -95,7 +95,7 @@ interface Pinned {
 }
 
 function rowsOf(box: HTMLElement): Element[] {
-  return [...box.querySelectorAll(':scope > li:not(.earlier)')];
+  return [...box.querySelectorAll(':scope > :is([app-entry], [app-run], [app-done])')];
 }
 
 /**
@@ -549,6 +549,11 @@ export class SessionView implements OnDestroy {
 
   protected rejoin(): void {
     this.held.set(this.store.rejoin(this.id()));
+  }
+
+  /** From an older part, the end is now, not where that part stops. */
+  protected toEnd(): void {
+    if (this.held()?.adrift()) this.rejoin();
   }
 
   private loadEarlier(): void {

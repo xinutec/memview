@@ -1,4 +1,16 @@
-import { Component, ElementRef, inject, input, output } from '@angular/core';
+import {
+  Component,
+  DestroyRef,
+  ElementRef,
+  afterNextRender,
+  inject,
+  input,
+  output,
+  signal,
+  viewChild,
+} from '@angular/core';
+import { MatMiniFabButton } from '@angular/material/button';
+import { MatIconModule } from '@angular/material/icon';
 
 import { DoneRow } from './done-row';
 import { EntryRow } from './entry-row';
@@ -15,7 +27,8 @@ import { type Block } from './transcript';
 @Component({
   selector: 'ol[app-transcript]',
   templateUrl: './transcript-list.html',
-  imports: [DoneRow, EntryRow, RunRow],
+  styleUrl: './transcript-list.scss',
+  imports: [DoneRow, EntryRow, MatIconModule, MatMiniFabButton, RunRow],
 })
 export class TranscriptList {
   readonly blocks = input.required<readonly Block[]>();
@@ -35,6 +48,33 @@ export class TranscriptList {
   readonly diff = output<Change>();
   readonly enlarge = output<string>();
   readonly takeBack = output<Asked>();
+  /** The reader asked for the end, and is at the end of what is here. */
+  readonly toEnd = output();
+
+  private readonly end = viewChild.required<ElementRef<HTMLElement>>('end');
+  /** The end is out of sight, by more than a glance down. */
+  protected readonly away = signal(false);
+
+  constructor() {
+    const until = inject(DestroyRef);
+    afterNextRender(() => {
+      if (typeof IntersectionObserver === 'undefined') return;
+      // Told by where the end is, not by scrolling: what arrives moves it too.
+      const watch = new IntersectionObserver(
+        (seen) => this.away.set(!seen.at(-1)?.isIntersecting),
+        { root: this.host.nativeElement, rootMargin: '0px 0px 50% 0px' },
+      );
+      watch.observe(this.end().nativeElement);
+      until.onDestroy(() => watch.disconnect());
+    });
+  }
+
+  /** As a finger would: at the end, the page follows what arrives again. */
+  protected down(): void {
+    const box = this.host.nativeElement;
+    box.scrollTop = box.scrollHeight;
+    this.toEnd.emit();
+  }
 
   protected shown(block: Block): readonly Entry[] {
     if (block.kind === 'one') return [block.entry];

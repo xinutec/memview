@@ -1360,6 +1360,39 @@ test('one event does not rebuild the rows already on screen @ phone width', asyn
   expect(survived).toBe(true);
 });
 
+test('a button leads back down to the end @ phone width', async ({ page }, testInfo) => {
+  await handControlOfTheStream(page);
+  await mockRunner(page);
+  await page.goto(`/s/${RUNNING.id}`);
+  const list = page.locator('.transcript');
+  await list.waitFor();
+  await say(page, { kind: 'text', text: LONG_ANSWER }, 1);
+  const down = page.getByRole('button', { name: 'to the end' });
+  await expect(down, 'nothing to go down to').toHaveCount(0);
+
+  // A line up is no place to be led back from.
+  await list.evaluate((box) => (box.scrollTop -= 40));
+  await expect(down).toHaveCount(0);
+  await list.evaluate((box) => (box.scrollTop = 0));
+  await expect(down).toBeVisible();
+  const box = await down.boundingBox();
+  expect(Math.min(box?.width ?? 0, box?.height ?? 0)).toBeGreaterThanOrEqual(48);
+  await expectCleanLayout(page, testInfo);
+  await page.screenshot({ path: testInfo.outputPath('down.png') });
+
+  await down.click();
+  expect(await distanceFromTheEnd(page)).toBeLessThan(4);
+  await expect(down).toHaveCount(0);
+  // And what comes next is followed.
+  await say(page, { kind: 'text', text: LONG_ANSWER }, 2);
+  expect(await distanceFromTheEnd(page)).toBeLessThan(4);
+
+  // The end moves away under a reader who does not move.
+  await list.evaluate((box) => (box.scrollTop -= 60));
+  await say(page, { kind: 'text', text: LONG_ANSWER }, 3);
+  await expect(down).toBeVisible();
+});
+
 test('scrolling up by a line stops it following @ phone width', async ({ page }) => {
   // A line is what stops a terminal, a messages app and a chat client
   // following, and a small scroll up must not be pulled back down.

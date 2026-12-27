@@ -1,0 +1,24 @@
+// The end of the list, for the observer, and the button that stays over the bottom of it:
+// neither takes room, nor the gap the list puts before each row.
+.end,
+.down {
+  height: 0;
+  margin-top: -0.6rem;
+  list-style: none;
+}
+
+.down {
+  position: sticky;
+  bottom: 0.25rem;
+  align-self: flex-end;
+
+  button {
+    width: 3rem;
+    height: 3rem;
+    transform: translateY(-100%);
+    border-radius: 50%;
+    // Quiet: it lies over what is being read.
+    background: var(--mat-sys-surface-container-highest);
+    color: var(--mat-sys-on-surface-variant);
+  }
+}

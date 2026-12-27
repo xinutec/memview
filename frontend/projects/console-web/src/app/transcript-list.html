@@ -21,3 +21,11 @@
     ></li>
   }
 }
+<li class="end" #end aria-hidden="true"></li>
+@if (away()) {
+  <li class="down">
+    <button matMiniFab type="button" aria-label="to the end" (click)="down()">
+      <mat-icon>arrow_downward</mat-icon>
+    </button>
+  </li>
+}
