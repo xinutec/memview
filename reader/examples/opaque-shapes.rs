@@ -264,11 +264,8 @@ fn main() -> anyhow::Result<()> {
     // "first by name", not "sample" (memview#1445). `read.by_word` is a
     // `BTreeMap`, so these four are the alphabetically first members of the
     // bucket and `$(` sorts ahead of `$A`. Read as a sample they said the
-    // dominant bucket was command substitutions — which would meet
-    // concept-model.md's stated condition for REOPENING the `$(…)` decision, off
-    // four rows chosen by the alphabet. `concept-report` takes the first witness
-    // deliberately, and that is right for a hash-ordered queue; here the order
-    // is a sort. The COUNTS are what any conclusion rests on.
+    // dominant bucket was command substitutions, off four rows chosen by the
+    // alphabet. The COUNTS are what any conclusion rests on.
     println!("\n(witnesses are the first FOUR BY NAME in each bucket, not a sample)");
     for (shape, (uses, distinct)) in &ranked {
         println!("  {uses:>6}  {:>4} distinct  {}", distinct, shape.label());

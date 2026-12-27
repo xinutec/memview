@@ -1,8 +1,7 @@
 //! What the author said a command was for, read off a transcript line.
 //!
-//! The first instrument of `docs/concept-model.md`: a parallel corpus of
-//! (command, stated intent) pairs, mined so a lifted concept has something that
-//! is not this code to be checked against.
+//! A parallel corpus of (command, stated intent) pairs, mined so that a reading has
+//! something that is not this code to be checked against (`docs/understanding.md`).
 //!
 //! The boundary these tests exist to hold is that a description is a CLAIM,
 //! not evidence. It is prose by the same author at the same moment, and the

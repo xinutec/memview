@@ -296,10 +296,6 @@ pub struct Step {
     /// The command's redirections, targets expanded and not resolved — which way
     /// each went, beside [`Self::files`], which says only where.
     pub redirects: Vec<crate::shell::Redirect>,
-    /// The heredoc bodies it opened, and whether each arrived as written — see
-    /// [`crate::shell::Simple::literal`].
-    pub heredocs: Vec<String>,
-    pub literal: Vec<bool>,
     /// Its places in the pipes of its own script — [`crate::shell::Simple::pipes`].
     pub pipes: Vec<crate::shell::Place>,
 }
@@ -374,8 +370,6 @@ impl Extract {
             bounded: Vec::new(),
             located: Vec::new(),
             redirects: cmd.redirects.clone(),
-            heredocs: cmd.heredocs.clone(),
-            literal: cmd.literal.clone(),
             // Given by `extract_nested` once the command's whole shell is read.
             pipes: cmd.pipes.clone(),
         });
@@ -808,7 +802,6 @@ fn carried(
                         scope: Vec::new(),
                         redirects: Vec::new(),
                         heredocs: Vec::new(),
-                        literal: Vec::new(),
                         pipes: Vec::new(),
                     }],
                     unrolled: 0,
@@ -963,11 +956,9 @@ fn extract_nested(
                 .map(|redirect| crate::shell::Redirect {
                     target: expand(&redirect.target, &env),
                     write: redirect.write,
-                    stdout: redirect.stdout,
                 })
                 .collect(),
             heredocs: cmd.heredocs.clone(),
-            literal: cmd.literal.clone(),
             pipes: cmd.pipes.clone(),
         };
         // Where this command's own uses begin, so the step below can claim
@@ -1197,7 +1188,6 @@ fn extract_nested(
                             scope: cmd.scope.clone(),
                             redirects: Vec::new(),
                             heredocs: Vec::new(),
-                            literal: Vec::new(),
                             pipes: Vec::new(),
                         }],
                         unrolled: 0,

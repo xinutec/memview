@@ -9,8 +9,7 @@
 //! it was part of: `session` is the transcript, `turn` the count of distinct
 //! prompts above the call, so the calls one instruction produced share a pair.
 //! That is the episode as `doing.rs` observes it — bracketed by the user's
-//! turns, never inferred from a gap — and `episode-report` groups on it. A
-//! subagent's transcript is a session of its own, as it is a file of its own.
+//! turns, never inferred from a gap. A subagent's transcript is a session of its own, as it is a file of its own.
 //! With `--said <path>` a second artefact holds what the author said each
 //! command was for; see [`said_row`]. The one report tool still in the viewer,
 //! because it reads transcripts.

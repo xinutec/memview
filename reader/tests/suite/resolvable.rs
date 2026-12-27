@@ -1,9 +1,9 @@
 //! Which unnamed subjects a live world could answer, and which are holes by
-//! decision — the census behind the dynamic resolver in `docs/concept-model.md`.
+//! decision: a reader reads and never runs (`docs/evaluator.md`, *Sight*).
 //!
-//! The distinction this pins is the one *Reading is not running* draws: a
-//! `readdir`, an environment lookup and a `stat` read state that already
-//! exists, and running a command is the thing prediction exists to precede. So
+//! The distinction this pins: a `readdir`, an environment lookup and a `stat` read
+//! state that already exists, and running a command is the thing prediction exists
+//! to precede. So
 //! `$TMPDIR` is answerable at ask time and `$(git rev-parse HEAD)` is not, and
 //! no amount of wanting the second changes which side of that line it is on.
 //!
@@ -11,8 +11,7 @@
 //! is public. The substitution witness below was lifted verbatim from
 //! `resolve-report`'s own output and arrived holding a home directory;
 //! `DL-TEST-REAL-PATH` caught it at the gate. The corpus is the test suite here
-//! by design, so this will recur — sanitise to `/home/example` on the way in,
-//! which is the constant `reader/tests/suite/concept.rs` already uses.
+//! by design, so this will recur — sanitise to `/home/example` on the way in.
 //!
 //! Every test here is a guard against ONE classifier, in ONE order. The
 //! defect it exists to prevent was not a missing rule — it was a
@@ -201,6 +200,6 @@ fn every_shape_takes_a_side() {
         Unnamed::ALL.iter().filter(|s| s.answerable()).count(),
         1,
         "only an environment name is answerable by reading, and adding a second \
-         is a doctrine change — see `Reading is not running`"
+         would have to run something"
     );
 }

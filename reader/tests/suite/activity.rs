@@ -55,7 +55,7 @@ fn a_redirect_is_an_edit_however_the_command_is_named() {
 /// recorded nothing while this layer called it work — two dimensions
 /// disagreeing about one command.
 ///
-/// Found by the description corpus (`docs/concept-model.md`): the `edit` kind's
+/// Found by the description corpus (`--bin said-report`): the `edit` kind's
 /// commonest stated intents were *read*, *find* and *list*. Measured over the
 /// corpus, `edit` went 229,492 → 41,113, every one of the 188,379
 /// reappearing under another kind or on the worklist.

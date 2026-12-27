@@ -13,12 +13,10 @@
 mod activity;
 mod aliases;
 mod checks;
-mod concept;
 mod depth;
 mod doing;
 mod effects;
 mod embed;
-mod episode;
 mod floats;
 mod grep;
 mod home;

@@ -1,5 +1,5 @@
-//! Which unnamed subjects a live world could answer at time `t` — which side of
-//! *Reading is not running* (`docs/concept-model.md`) each one falls on.
+//! Which unnamed subjects a live world could answer at time `t`, by a reader that
+//! reads and never runs (`docs/evaluator.md`, *Sight*).
 //!
 //! ```text
 //! $TMPDIR/x            an environment lookup      → answerable
@@ -18,8 +18,8 @@
 /// What a subject the text could not name would take to answer.
 ///
 /// Exactly one variant is answerable, by decision rather than by corpus. A
-/// second means reopening *Reading is not running*; [`Unnamed::ALL`] and the
-/// invariant test make that impossible by accident.
+/// second would have to run something; [`Unnamed::ALL`] and the invariant test make
+/// that impossible by accident.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Unnamed {
     /// `$TMPDIR`, `$HOME`, `$AMUN_DIR/photos` — a name the session's environment

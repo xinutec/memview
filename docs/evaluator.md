@@ -10,8 +10,8 @@ It is the third of the reader's questions, beside the two the other documents
 answer: [execution-model.md](execution-model.md) says *what is this text*,
 [reader.md](reader.md) *what did it touch*, and this *what will the files
 hold afterwards*. [reader.md](reader.md#three-questions-three-layers) lays the
-three side by side. [concept-model.md](concept-model.md) is the layer above
-all of them.
+three side by side. [understanding.md](understanding.md) holds the ways tried to say
+more than these three do.
 
 ## Two settings, one evaluator
 

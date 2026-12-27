@@ -3,7 +3,6 @@
 
 use super::shown::{Screen, made_up};
 use super::{Held, Run, bound_names};
-use crate::concept::{self, Wait};
 use crate::screen::{self, Phrase, Role, Stage};
 use crate::shell::Reached;
 use crate::shell_ops::{Op, classify};
@@ -11,6 +10,7 @@ use crate::syntax::ast::{
     AndOr, Command, CommandKind, Connector, Item, Pipeline, RedirectOp, RedirectTarget, Segment,
     SegmentKind, Word,
 };
+use crate::waiting::{Wait, wait};
 
 impl Run<'_> {
     /// A pipeline in words, by the names bound now, and the machine it runs on where that
@@ -136,12 +136,10 @@ impl Run<'_> {
                 }
                 it.body.retain(|item| !binds(item));
             }
-            CommandKind::For(it) if concept::wait(command).is_none_or(|it| it.is_err()) => {
-                it.body.reverse();
-            }
+            CommandKind::For(it) if wait(command).is_none() => it.body.reverse(),
             _ => {}
         }
-        Some((concept::wait(&plain)?.ok()?, counted))
+        Some((wait(&plain)?, counted))
     }
 
     /// What a check finds when it passes.

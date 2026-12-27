@@ -314,6 +314,55 @@ fn a_loop_is_told_by_what_it_waits_for_or_does_with_each() {
     assert_eq!(told(command), [format!("Run `{command}`")]);
 }
 
+/// A wait is told the same however it is spelled.
+#[test]
+fn every_spelling_of_a_wait_is_one() {
+    for (words, spellings) in [
+        (
+            "Wait until `log` has `done`, at most 60 times",
+            &[
+                "for i in $(seq 1 60); do grep -q done log && break; sleep 5; done",
+                "for i in $(seq 1 60); do if grep -q done log; then break; fi; sleep 5; done",
+                "for n in $(seq 60); do grep -q done log && break; /bin/sleep 5; done",
+                "for i in {1..60}; do ! grep -q done log || break; command sleep 5; done",
+            ][..],
+        ),
+        (
+            "Wait while process `42` runs, at most 30 times",
+            &[
+                "for i in $(seq 1 30); do ! kill -0 42 && break; sleep 5; done",
+                "for i in $(seq 1 30); do if ! kill -0 42; then break; fi; sleep 5; done",
+                "for i in $(seq 1 30); do kill -0 42 2>/dev/null || break; sleep 5; done",
+            ],
+        ),
+    ] {
+        for spelling in spellings {
+            assert_eq!(told(spelling), [words], "{spelling}");
+        }
+    }
+}
+
+/// A loop that acts, uses its counter or steps through its input is no wait.
+#[test]
+fn a_loop_that_does_more_is_no_wait() {
+    for command in [
+        "until grep -q done log; do make; sleep 5; done",
+        "until grep -q done log; do ./sleep 5; done",
+        "until test -f x; do :; done",
+        "while read -r line; do sleep 1; done < list.txt",
+        "for i in $(seq 1 60); do grep -q \"$i\" log && break; sleep 5; done",
+        "for i in $(seq 1 60); do grep -q x log; sleep 5; done",
+        "for i in $(seq 2 60); do grep -q x log && break; sleep 5; done",
+        "for i in $(seq 1 30); do test -f a && test -f b || break; sleep 5; done",
+    ] {
+        let words = told(command);
+        assert!(
+            words.iter().all(|it| !it.starts_with("Wait")),
+            "{command}: {words:?}"
+        );
+    }
+}
+
 /// A group is told by what is in it.
 #[test]
 fn a_group_is_told_by_what_is_in_it() {

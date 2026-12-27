@@ -36,9 +36,8 @@ document:
   what the tree gets wrong the prediction gets wrong, which is what the gates
   below are for.
 
-A fourth question — what the command was *for* — belongs to the layer above
-all three: [concept-model.md](concept-model.md) designs it, and the round-trip
-law below is the shape it generalises.
+A fourth question — what the command was *for* — is not answered by its text:
+[understanding.md](understanding.md).
 
 ### What the flat reader knows
 

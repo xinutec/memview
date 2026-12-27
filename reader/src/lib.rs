@@ -48,10 +48,8 @@
 
 pub mod activity;
 pub mod checks;
-pub mod concept;
 pub mod doing;
 pub mod effects;
-pub mod episode;
 pub mod home;
 pub mod javascript;
 pub mod outside;
@@ -69,4 +67,5 @@ pub mod sniff;
 pub mod sql;
 pub mod syntax;
 pub mod transcript;
+mod waiting;
 pub mod watermark;

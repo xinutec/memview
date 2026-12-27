@@ -2,23 +2,20 @@
 //!
 //!     cargo run --release -p reader --bin said-report -- <corpus.jsonl> <said.jsonl> [--show <n>] [--sample KIND]
 //!
-//! The first instrument of `docs/concept-model.md`. Every `Bash` call carries a
+//! Every `Bash` call carries a
 //! `description` its author wrote at the same moment as the command, and
 //! `bash-corpus --said` mines them into a parallel corpus of (command, stated
 //! intent) pairs. This is what reads it.
 //!
 //! The description is a CLAIM about the command, never evidence about what
 //! ran. Nothing here treats it as truth: it is a second, independent reading
-//! of the same text — to the concept layer what `declare -f` is to the syntax
-//! tree — and the useful output is where it AGREES and where it does not.
+//! of the same text, and the useful output is where it AGREES and where it does
+//! not.
 //!
-//! **The zeroth lift-check.** `reader::activity::Activity` already names what kind of work a
-//! command is, from the command alone. Tallying the words a description uses
-//! against the kind the reader assigned is the cheapest possible test of whether
-//! a concept vocabulary can be mined at all: where one kind is called the same
-//! handful of things, the corpus has an idiom to lift; where its words scatter,
-//! either the kind is mis-cut or the vocabulary below it is richer than
-//! `Activity` — and telling those two apart is the next question, not this one.
+//! `reader::activity::Activity` names what kind of work a command is, from the
+//! command alone. This tallies the words a description uses against that kind:
+//! where one kind is called the same handful of things, it is one; where its words
+//! scatter, either the kind is mis-cut or it holds several.
 //!
 //! A high agreement figure is not a result. `Activity` and the description
 //! are both about the same command and both written in ordinary English, so
@@ -174,9 +171,7 @@ fn main() -> anyhow::Result<()> {
 /// A description is a sentence — *"Run the reader tests"* — and its first word
 /// is nearly always the verb, so this is enough to ask whether one kind of work
 /// is called the same thing twice. It is NOT a reading of the sentence, and
-/// nothing downstream may treat it as one: a concept vocabulary mined from first
-/// words would be a vocabulary of English verbs, which is not what
-/// `docs/concept-model.md` is asking for.
+/// nothing downstream may treat it as one.
 fn leading_word(said: &str) -> String {
     said.split_whitespace()
         .next()

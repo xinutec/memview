@@ -17,8 +17,8 @@ use names::{CLOSE, OPEN, by_name, clipped, code, either, files, one_line, shorte
 use programs::{Search, asks};
 
 use super::says::Given;
-use crate::concept::Wait;
 use crate::shell_ops::{Op, basename, classify, innermost};
+use crate::waiting::Wait;
 
 /// One part of a phrase.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

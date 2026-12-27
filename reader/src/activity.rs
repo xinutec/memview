@@ -95,10 +95,10 @@ pub fn of(op: &Op, cmd: &Simple) -> Activity {
     // the two dimensions disagreed: no file was recorded, and the work was still called
     // editing.
     //
-    // Found by the description corpus (`docs/concept-model.md`, the zeroth
-    // lift-check): the `edit` kind's commonest stated intents were *read*, *find*,
-    // *list* and *inspect*, and sampling them showed `ls`. The authors were right and
-    // the reader was wrong, which is what that instrument exists to catch.
+    // Found by the description corpus (`--bin said-report`): the `edit` kind's
+    // commonest stated intents were *read*, *find*, *list* and *inspect*, and sampling
+    // them showed `ls`. The authors were right and the reader was wrong, which is what
+    // that instrument exists to catch.
     if cmd.redirects.iter().any(writes_a_file) {
         return Activity::Edit;
     }

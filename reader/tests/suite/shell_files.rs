@@ -2076,26 +2076,16 @@ fn every_refusal_has_exactly_one_reason() {
 /// `scope` marks SUBSHELLS and nothing else — a loop body is invisible to
 /// it.
 ///
-/// The multi-step concept seeds (`Poll`, `Glance`, `Probe`) rested on a written
-/// hypothesis: *"`Step.scope` is the chain of subshells a node sits in, so a
-/// loop body's steps share a prefix and unrolled iterations share it too — per
-/// NODE, not per iteration. If it holds, `Poll` and `Glance` need no new
-/// plumbing."*
+/// The prefix a loop body's steps share is the EMPTY one, which every top-level command
+/// shares as well. Two consequences, and they are why this is pinned:
 ///
-/// **It does not hold.** The prefix a loop body shares is the EMPTY one, which
-/// every top-level command shares as well, so the property is true and says
-/// nothing. Only `( … )` moves the scope.
-///
-/// Two consequences, and they are why this is pinned rather than noted:
-///
-/// - A `Poll`'s CONDITION and its BODY are indistinguishable here. `until curl;
+/// - A loop's CONDITION and its BODY are indistinguishable here. `until curl;
 ///   do sleep; done` gives two steps that look exactly like `curl; sleep`.
 /// - Unrolled iterations are indistinguishable from siblings by scope. `for f in
 ///   a b; do wc -l $f; done` gives two `wc` steps whose scopes match two separately
 ///   written commands.
 ///
-/// So a multi-step key needs a NODE identity. Anyone reaching for `scope` to build one
-/// should fail this test first.
+/// What a loop is for is read off its node instead.
 #[test]
 fn scope_cannot_tell_a_loop_body_from_a_top_level_command() {
     let scopes = |script: &str| -> Vec<Vec<usize>> {

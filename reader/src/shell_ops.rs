@@ -518,7 +518,7 @@ fn paired_files<'a>(argv: &'a [String], pair_file: &[&str]) -> Vec<&'a str> {
 ///
 /// `perl -Itest/lib -e '…'` was in-place to a `contains('i')` test — the `i`
 /// in `lib` — and `in_place` decides the operands' direction, so a file the command
-/// read was recorded as one it rewrote. Surfaced by the concept census.
+/// read was recorded as one it rewrote.
 ///
 /// A cluster's letters end where a value-taking flag starts — `valued` is the verb's
 /// own list, so `-I` ends perl's cluster and does not end sed's `-Ei`. Digits pass:

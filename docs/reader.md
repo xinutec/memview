@@ -18,10 +18,8 @@ a number rather than a silence.
 `reader/src/syntax/`, and the three gates that govern it;
 [evaluator.md](evaluator.md) the evaluator beside this chain, which says what
 the files will hold rather than which were touched; and
-[concept-model.md](concept-model.md) designs the layer above — lifting these
-effects into the concepts they served, and lowering a concept back to a
-command. **The chain below reads
-through it** — `reader/src/project.rs` puts that tree into the flat shape the
+[understanding.md](understanding.md) what was tried above them. **The chain below
+reads through the tree** — `reader/src/project.rs` puts it into the flat shape the
 rest of the chain consumes, and `project::read` is the entry point every artefact
 is built from.
 
@@ -43,7 +41,6 @@ interchangeable.
 | syntax — [execution-model.md](execution-model.md) | what is this text                    | a tree                                                        | construct                | the round-trip law; bash's own printer; `bash -n`                 |
 | reading — this document                           | what did it touch, read from history | a named path; a described set `S ⊆ L`; a counted remainder    | reason (`Why`)           | the PATH-shim oracle on fixtures; the second reader               |
 | evaluator — [evaluator.md](evaluator.md)          | what will the files hold             | a file's exact text, or a finite set of texts, or its absence | construct (`Unfollowed`) | the file after the call, on every live call                       |
-| concepts — [concept-model.md](concept-model.md)   | what was it for                      | a typed, invertible concept with holes                        | reason (`Why`)           | `lift ∘ lower = id`; the effect reading; the author's description |
 
 The reading is an abstract interpretation in one sense only: it evaluates as far
 as the text determines and stops, and _Why this is not sound abstract
@@ -72,8 +69,6 @@ Each stage's authoritative explanation is its module doc-comment.
 | `reader/src/activity.rs`                       | what kind of work — test, build, edit, deploy?                                                                                                                     |
 | `reader/src/checks.rs`                         | which checks a call runs, and what its output, its status or its silence says of each ([what the phone draws of it](agent-console.md#what-was-done-for-a-message)) |
 | `reader/src/outside.rs`                        | what a step did that no file here shows                                                                                                                            |
-| `reader/src/concept.rs`                        | what was it FOR — and back to a command again ([concept-model.md](concept-model.md))                                                                               |
-| `reader/src/episode.rs`                        | which sequences of acts recur across an instruction's calls ([concept-model.md](concept-model.md#the-instruments), instrument 5)                                   |
 | `reader/src/doing.rs`                          | timeline: agent · minute · repo · kind · count · verdict                                                                                                           |
 | `src/commits.rs`                               | what the repositories recorded, renames followed                                                                                                                   |
 | `src/agents.rs`                                | who works where — the roster behind `/agents`                                                                                                                      |
@@ -268,8 +263,6 @@ cargo run --release -p reader --bin python-embed-report -- <corpus> [--show tree
 cargo run --release -p bash-oracle --bin python-gate -- <corpus> [--show VERDICT N]
 # every distinct Python program the corpus runs, one JSON string a line — to measure with CPython
 cargo run --release -p reader --example python-sources -- <corpus> > programs.jsonl
-# which sequences of acts recur across the calls of one instruction, with the author's verb beside each
-cargo run --release -p reader --bin episode-report -- <corpus> <said.jsonl> [--n 3] [--show 25]
 ```
 
 `--why <substring>` prints the commands behind every use of a matching path, and
@@ -1395,7 +1388,7 @@ while the work was still called editing. A defect visible only from outside
 both.
 
 ⚠ **What found it was the description corpus, on its first run**
-([concept-model.md](concept-model.md)). The `edit` kind's commonest stated
+(`--bin said-report`). The `edit` kind's commonest stated
 intents were _read_, _check_, _find_ and _list_; sampling them showed `ls`. The
 authors were right and the reader was wrong — which is what an independent
 second reading is for.

@@ -13,12 +13,21 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use crate::doing::refused_dirs;
-use crate::episode::CONTEXT;
 use crate::predict::{Files, predict};
 use crate::shell::{Place, Reached};
 use crate::shell_files::Step;
 use crate::shell_ops::{Op, basename, flag_values, innermost, is_python, verb_kind};
 use crate::syntax::ast::{Item, Script};
+
+/// The shell's own words, which are no work of their own: a check is looked for past them.
+/// A program that touches no file is not one of them, whatever [`Op::Nothing`] says.
+const CONTEXT: &[&str] = &[
+    "cd", "pushd", "popd", "echo", "printf", "sleep", "true", "false", ":", "export", "set",
+    "unset", "shift", "wait", "exit", "return", "break", "continue", "pwd", "type", "which",
+    "command", "test", "[", "read", "local", "declare", "typeset", "let", "source", ".", "eval",
+    "hash", "trap", "ulimit", "umask", "alias", "unalias", "date", "time", "times", "getopts",
+    "for", "while", "until", "if", "case", "select", "seq", "basename", "dirname",
+];
 
 /// One check a call runs.
 #[derive(Debug, Clone, PartialEq, Eq)]

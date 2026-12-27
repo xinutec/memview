@@ -3,12 +3,9 @@
 //!
 //!     cargo run --release -p reader --bin resolve-report -- <corpus.jsonl> [--show <n>]
 //!
-//! This is the instrument `docs/concept-model.md`'s dynamic half was missing.
-//! The concept census sized the *static* lens by counting what lifts; nothing
-//! sized the *dynamic* one, and the number that does is not a lift rate at all
-//! — it is the share of unnamed subjects a `readdir` or an environment lookup
-//! would resolve, against the share that *Reading is not running* keeps as
-//! holes whatever the world says.
+//! The share of unnamed subjects a `readdir` or an environment lookup would
+//! resolve, against the share that stays a hole whatever the world says, because
+//! a reader reads and never runs (`docs/evaluator.md`, *Sight*).
 //!
 //! It reads the same population as `--example opaque-shapes`, on purpose.
 //! Same corpus, same [`Reading`] accounts, so the two are comparable line for
@@ -223,19 +220,14 @@ fn main() -> anyhow::Result<()> {
     );
     println!("\n⚠ {excluded} were never a path subject and are excluded above.");
 
-    // The one number `docs/concept-model.md` names as able to reopen a
-    // decision. *Reading is not running* says `$(…)` stays a hole, revisable
-    // "only by a measurement, not by convenience", and the measurement it names
-    // is substitution holes DOMINATING real predictions. So it is printed as
-    // its own line, against the hole side rather than the whole population,
-    // because that is the comparison the clause asks for.
+    // A `$(…)` stays a hole here, and this is the number that could change that:
+    // against the holes and not the whole population.
     let substitution = by_class
         .get(&Unnamed::Substitution)
         .map(|(uses, _)| *uses)
         .unwrap_or(0);
     println!(
-        "\nsubstitutions are {:.1}% of the holes ({substitution} of {holes}) — the figure\n\
-         `Reading is not running` names as the one that may reopen it.",
+        "\nsubstitutions are {:.1}% of the holes ({substitution} of {holes})",
         100.0 * substitution as f64 / holes.max(1) as f64
     );
     Ok(())

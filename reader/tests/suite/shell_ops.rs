@@ -409,8 +409,7 @@ fn perl_with_an_in_place_flag_rewrites_its_operands() {
 
 #[test]
 fn a_value_carrying_an_i_is_not_an_in_place_flag() {
-    // The concept census surfaced `perl -Itest/lib -e '…'` lifted as a
-    // Rewrite: the `i` in `lib` — a character of
+    // Found in `perl -Itest/lib -e '…'`: the `i` in `lib` — a character of
     // `-I`'s attached VALUE — read as the in-place flag. `in_place` decides
     // the operands' direction, so the file this command read was recorded as
     // one it rewrote. A cluster's letters end where a value-taking flag
@@ -861,8 +860,7 @@ fn a_command_name_has_a_kind_without_exposing_its_flag_table() {
 }
 
 /// `None` is "not taught yet", the same answer [`verb`] gives — never a
-/// bucket a stranger falls into. A concept layer reading this must be able to
-/// tell a command the table knows from one it does not.
+/// bucket a stranger falls into.
 #[test]
 fn a_name_nobody_taught_it_has_no_kind_rather_than_a_default() {
     assert_eq!(verb_kind("frobnicate"), None);
