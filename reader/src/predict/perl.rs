@@ -189,6 +189,21 @@ pub fn apply(code: &[&str], slurp: bool, text: &str) -> Result<String, Refused> 
     Ok(out)
 }
 
+/// What each statement of plain characters finds and puts there: `None` where the code
+/// does anything else.
+pub(super) fn passages(argv: &[String]) -> Option<Vec<(String, String)>> {
+    let it = invocation(argv).ok()?;
+    let mut out = Vec::new();
+    for code in &it.code {
+        for statement in parse(code, it.slurp).ok()? {
+            let found = super::made::plain(&statement.regex)?;
+            let put = statement.run(&found).ok()?;
+            out.push((found, put));
+        }
+    }
+    Some(out)
+}
+
 fn run(statements: &[Substitute], record: &str) -> Result<String, Refused> {
     let mut now = record.to_string();
     for statement in statements {

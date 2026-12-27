@@ -10,6 +10,7 @@ import { DiffView } from './diff-view';
 import { reason } from './errors';
 import type { Assumed, Change, Printed, ToolCall } from './models';
 import { PrintedView } from './printed-view';
+import { change } from './session-store';
 import { StepsView } from './steps-view';
 
 /** What the sheet is opened with. */
@@ -83,12 +84,15 @@ export class CommandSheet {
     });
   }
 
-  /**
-   * What the reader predicted the command would change, as diffs, each file named
-   * once above its first.
-   */
+  /** What it changed, as the runner has it; where that has nothing, as the command says. */
+  private readonly changes = computed<readonly Change[]>(
+    () => this.about.hunks ?? this.printed()?.edits.map(change) ?? [],
+  );
+  protected readonly unseen = computed(() => !this.about.hunks && this.changes().length > 0);
+
+  /** The changes as diffs, each file named once above its first. */
   protected readonly edits = computed(() => {
-    const changes: readonly Change[] = this.about.hunks ?? [];
+    const changes = this.changes();
     return changes.map((change, at) => {
       const file = change.path.split('/').at(-1) ?? change.path;
       const before = changes[at - 1];

@@ -14,6 +14,7 @@ mod activity;
 mod aliases;
 mod checks;
 mod depth;
+mod described;
 mod doing;
 mod effects;
 mod embed;

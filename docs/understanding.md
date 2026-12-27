@@ -16,12 +16,13 @@ command alone. What was improved on the way was chosen from November.
 | ------------------------------------------------------------------------------------------------------- | ------------------------- | ----------------------------------------- |
 | **lenses**: a command matched to one of eleven hand-made concepts, each one writable back as a command   | 13.9%                     | 6.5%                                      |
 | the [evaluator](evaluator.md), refusing what depends on a file it is not shown                          | 5.4%                      | 4.4%                                      |
-| the evaluator with that file kept as a placeholder (a prototype)                                        | 63.9%                     | 35.8%                                     |
+| the evaluator [describing it](evaluator.md#a-file-it-is-not-shown) by what is done to its old text       | 63.9%                     | 35.8%                                     |
 
-- The third was right in 4,508 of 4,510 changes held against the evaluator that is shown
-  the file, and in 4,352 of 4,374 held against the disk. 3,194 of them, written back as
-  steps and run by the real Python, sed and perl, gave the same text each time.
-- Fourteen operations say all of those changes, whatever language made them. In 72% the
+- The third, measured as a prototype and built since, was right in 4,508 of 4,510 changes
+  held against the evaluator that is shown the file, and in 4,352 of 4,374 held against the
+  disk. 3,194 of them, written back as steps and run by the real Python, sed and perl, gave
+  the same text each time.
+- A dozen operations say all of those changes, whatever language made them. In 72% the
   only kind of edit is one passage replaced by another.
 
 So the lenses (2026-09-03 to 2026-12-27) are gone. They read the form of one command.

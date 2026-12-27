@@ -481,6 +481,31 @@ often it was: one that often was not is what to model next. It also predicts
 each conditional divergence again under today's evaluator, as it does a
 finding, so a fix shows on the rows that called for it.
 
+## A file it is not shown
+
+A file nobody shows it stands for the text it held, and its new text is steps over that one
+([`Described`], in `reader/src/predict/made.rs`). They are the same steps whatever language
+took them: `sed -i 's/a/b/g' f`, `perl -pi` and a Python program that reads `f`, replaces and
+writes it back are each one replacement. The others are one text after another, what a
+pattern finds, a cut between two places, a place that a passage is found at, the blanks at
+an end, and a `sed` or `perl` program as it stands.
+
+- **It is refused all the same**, as not read: what the text comes to is not known. So
+  nothing that goes by a prediction changes, and what is not described is as it was.
+- **What is said can be done.** Written back as a program it does the same, which is the law
+  the tests hold (`reader/tests/suite/described.rs`). Of 4,001 real edits of December 2026
+  done so by the real Python, `sed` and `perl` on the text that was there, 3,999 came out
+  as the evaluator has them; in the other two the text was not the one that was edited.
+- **A text used twice is one step**, not two copies of all that led up to it: ten edits that
+  each cut their text at a place in it would be a thousand steps.
+- **It stops where the text decides**: an `if` on it, a loop over its lines, its length. A
+  list holds none, and neither does a copy to another file; both are rare.
+
+[`Described::passages`] are the passages it puts in place of others, where the command says
+them all: not one that a pattern finds, or that lies between two places. A command's sheet
+draws them where the runner has no record of what it changed
+([agent-console.md](agent-console.md#what-a-command-did)).
+
 ## Who printed what
 
 A call returns one text for everything its script ran. The evaluator runs the script

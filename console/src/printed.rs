@@ -8,10 +8,12 @@
 use std::path::Path;
 use std::time::{Duration, Instant, SystemTime};
 
-use reader::predict::{Sight, acts};
+use reader::predict::{Sight, acts, predict};
 use reader::screen::{Act, Block, Phrase, split};
 use serde::Serialize;
 use serde_json::Value;
+
+use crate::edits::{Hunk, throwaway};
 
 /// What a call printed.
 #[derive(Debug, Serialize)]
@@ -23,6 +25,9 @@ pub struct Printed {
     pub running: bool,
     /// What it printed is not there to read any more.
     pub gone: bool,
+    /// The passages the command puts in place of others, as it says so itself: for a call
+    /// whose files nobody saw change.
+    pub edits: Vec<Hunk>,
 }
 
 /// Some commands, one after another, and the lines they printed between them: more
@@ -81,15 +86,20 @@ pub fn printed(transcript: &Path, call: &str, home: &str) -> Option<Printed> {
         more: lines.len().saturating_sub(MOST),
         sure,
     };
-    let of = |parts| Printed {
+    let of = |parts, edits| Printed {
         parts,
         running: made.running,
         gone: !made.running && made.printed.is_none(),
+        edits,
     };
     let script = reader::syntax::parse(&made.command).ok();
     let script = script.filter(|_| made.ran);
     let Some(script) = script else {
-        return Some(of(vec![told(Vec::new(), &lines, true)]));
+        return Some(of(vec![told(Vec::new(), &lines, true)], Vec::new()));
+    };
+    let edits = match made.ok {
+        Some(true) => said(&predict(&script, &made.cwd, home, &then)),
+        _ => Vec::new(),
     };
     let acts = acts(&script, &made.command, &made.cwd, home, &then);
     let blocks = match &made.printed {
@@ -109,7 +119,24 @@ pub fn printed(transcript: &Path, call: &str, home: &str) -> Option<Printed> {
         told(by.collect(), &lines[block.lines.clone()], block.sure)
     });
     let parts = parts.filter(|part| !part.by.is_empty() || !part.lines.is_empty());
-    Some(of(parts.collect()))
+    Some(of(parts.collect(), edits))
+}
+
+/// What a command says it does to the files nobody has shown.
+fn said(predicted: &reader::predict::Prediction) -> Vec<Hunk> {
+    let shown = predicted.described.iter().filter(|it| !throwaway(&it.path));
+    let hunks = shown.flat_map(|it| {
+        let passages = it.passages().unwrap_or_default().into_iter();
+        let unsure = !it.assumed.before.is_empty() || !it.assumed.after.is_empty();
+        passages.map(move |(before, after)| Hunk {
+            path: it.path.clone(),
+            before,
+            after,
+            assumed: unsure.then(|| (&it.assumed).into()),
+            alternative: None,
+        })
+    });
+    hunks.collect()
 }
 
 /// The words with the file of a call left running, `b1a2c3d4e.output`, by what that call

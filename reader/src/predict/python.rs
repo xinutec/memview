@@ -14,7 +14,7 @@ mod float;
 mod json;
 
 use super::python_re;
-use super::{Held, Run, Unfollowed, Why};
+use super::{Held, Made, Run, Step, Unfollowed, Why};
 use crate::syntax::python::ast::{
     Arg, BinOp, BoolOp, CmpOp, Comprehension, Expr, FPart, Module, Params, Singleton, Stmt,
     StmtKind, UnaryOp,
@@ -94,6 +94,11 @@ enum Value {
         spans: python_re::Spans,
         names: Vec<Option<String>>,
     },
+    /// Made of a file's text that nobody has shown: that text changed, or a place in it.
+    /// Only a name and an expression hold one, and the pair `re.subn` gives. Any other
+    /// list, and whatever does not read one itself, has it as [`Self::Unknown`], not read:
+    /// [`unread`].
+    Made(Made),
     /// Not determined by the text, and why.
     Unknown(Why),
 }
@@ -539,13 +544,13 @@ impl<'r, 'a, 'm> Eval<'r, 'a, 'm> {
                 targets,
                 value: from,
             } => {
-                let value = self.expr(from)?;
+                let value = self.eval(from)?;
                 for target in targets {
                     match target {
                         Expr::Subscript {
                             value: container,
                             index,
-                        } => self.store(container, index, value.clone(), fresh(from))?,
+                        } => self.store(container, index, unread(value.clone()), fresh(from))?,
                         // A name for a container another name holds is one
                         // object under two names.
                         Expr::Name(name) if container(&value) => {
@@ -563,7 +568,7 @@ impl<'r, 'a, 'm> Eval<'r, 'a, 'm> {
                 }
             }
             StmtKind::AugAssign { target, op, value } => {
-                let right = self.expr(value)?;
+                let right = self.eval(value)?;
                 match target {
                     Expr::Name(name) => {
                         let left = self.name(name);
@@ -576,7 +581,8 @@ impl<'r, 'a, 'm> Eval<'r, 'a, 'm> {
                         } else {
                             // An unknown name given a container may be a list
                             // another name holds, extended in place.
-                            if matches!(left, Value::Unknown(_)) && given_container {
+                            let unknown = matches!(left, Value::Unknown(_) | Value::Made(_));
+                            if unknown && given_container {
                                 self.forget_lists(&construct("list +="));
                             }
                             self.set(name, joined);
@@ -822,7 +828,7 @@ impl<'r, 'a, 'm> Eval<'r, 'a, 'm> {
             }
             StmtKind::Return(value) => {
                 let value = match value {
-                    Some(value) => self.expr(value)?,
+                    Some(value) => self.eval(value)?,
                     None => Value::None,
                 };
                 return Err(Stop::Return(value));
@@ -1784,7 +1790,13 @@ impl<'r, 'a, 'm> Eval<'r, 'a, 'm> {
         self.set(name, Value::Defined(name.to_string()));
     }
 
+    /// What an expression comes to, for what does not read a [`Value::Made`] itself.
     fn expr(&mut self, expr: &'m Expr) -> Result<Value, Stop> {
+        self.eval(expr).map(unread)
+    }
+
+    /// What an expression comes to.
+    fn eval(&mut self, expr: &'m Expr) -> Result<Value, Stop> {
         if self.shell.sight.late() {
             return Err(Stop::Late);
         }
@@ -1806,8 +1818,8 @@ impl<'r, 'a, 'm> Eval<'r, 'a, 'm> {
             }
             Expr::Call { func, args } => self.call(func, args)?,
             Expr::BinOp { left, op, right } => {
-                let left = self.expr(left)?;
-                let right = self.expr(right)?;
+                let left = self.eval(left)?;
+                let right = self.eval(right)?;
                 binary(left, *op, right)
             }
             Expr::UnaryOp {
@@ -1855,15 +1867,15 @@ impl<'r, 'a, 'm> Eval<'r, 'a, 'm> {
                 out
             }
             Expr::IfExp { test, body, orelse } => match truth(self.expr(test)?) {
-                Value::Bool(true) => self.expr(body)?,
-                Value::Bool(false) => self.expr(orelse)?,
+                Value::Bool(true) => self.eval(body)?,
+                Value::Bool(false) => self.eval(orelse)?,
                 other => {
                     self.may_have_run([&**body, &**orelse], &other);
                     other
                 }
             },
             Expr::NamedExpr { target, value } => {
-                let value = self.expr(value)?;
+                let value = self.eval(value)?;
                 self.set(target, value.clone());
                 value
             }
@@ -1880,7 +1892,7 @@ impl<'r, 'a, 'm> Eval<'r, 'a, 'm> {
                 Value::Tuple(values)
             }
             Expr::Subscript { value, index } => {
-                let value = self.expr(value)?;
+                let value = self.eval(value)?;
                 match &**index {
                     Expr::Slice {
                         lower,
@@ -1889,14 +1901,17 @@ impl<'r, 'a, 'm> Eval<'r, 'a, 'm> {
                     } => {
                         let mut side =
                             |part: &'m Option<Box<Expr>>| -> Result<Option<Value>, Stop> {
-                                part.as_deref().map(|part| self.expr(part)).transpose()
+                                part.as_deref().map(|part| self.eval(part)).transpose()
                             };
                         let (lower, upper) = (side(lower)?, side(upper)?);
-                        slice(value, lower, upper)
+                        match cut(&value, lower.as_ref(), upper.as_ref()) {
+                            Some(made) => Value::Made(made),
+                            None => slice(unread(value), lower.map(unread), upper.map(unread)),
+                        }
                     }
                     index => {
                         let index = self.expr(index)?;
-                        item(value, index)?
+                        item(unread(value), index)?
                     }
                 }
             }
@@ -2016,6 +2031,8 @@ impl<'r, 'a, 'm> Eval<'r, 'a, 'm> {
     }
 
     fn fstring(&mut self, parts: &'m [FPart]) -> Result<Value, Stop> {
+        // What is before the last text that nobody has shown, and after it.
+        let mut before: Option<Made> = None;
         let mut out = String::new();
         for part in parts {
             match part {
@@ -2024,11 +2041,23 @@ impl<'r, 'a, 'm> Eval<'r, 'a, 'm> {
                     value,
                     conversion: None,
                     spec: None,
-                } => match self.expr(value)? {
+                } => match self.eval(value)? {
+                    Value::Made(made) if !made.is_place() => {
+                        let text = Made::Text(std::mem::take(&mut out));
+                        let so_far = match before.take() {
+                            Some(before) => before.then(text),
+                            None => Some(text),
+                        };
+                        before = so_far.and_then(|text| text.then(made));
+                        if before.is_none() {
+                            return Ok(Value::Unknown(Why::NotRead));
+                        }
+                    }
                     Value::Str(text) | Value::Path(text) => out.push_str(&text),
                     Value::Int(n) => out.push_str(&n.to_string()),
                     Value::Float(x) => out.push_str(&float::repr(x)),
                     Value::Unknown(why) => return Ok(Value::Unknown(why)),
+                    Value::Made(_) => return Ok(Value::Unknown(Why::NotRead)),
                     _ => return Ok(Value::Unknown(construct("f-string"))),
                 },
                 // `.Nf`, the one spec followed: fixed places, half to even.
@@ -2051,7 +2080,10 @@ impl<'r, 'a, 'm> Eval<'r, 'a, 'm> {
                 FPart::Field { .. } => return Ok(Value::Unknown(construct("f-string"))),
             }
         }
-        Ok(Value::Str(out))
+        Ok(match before {
+            Some(before) => made_or(before.then(Made::Text(out))),
+            None => Value::Str(out),
+        })
     }
 
     fn attribute(&self, value: Value, attr: &str) -> Value {
@@ -2087,9 +2119,9 @@ impl<'r, 'a, 'm> Eval<'r, 'a, 'm> {
                 Arg::Positional(expr @ Expr::GeneratorExp { .. }) if whole => {
                     positional.push(self.generator(expr, Consumed::Whole)?);
                 }
-                Arg::Positional(expr) => positional.push(self.expr(expr)?),
+                Arg::Positional(expr) => positional.push(self.eval(expr)?),
                 Arg::Keyword(name, expr) => {
-                    keyword.insert(name.as_str(), self.expr(expr)?);
+                    keyword.insert(name.as_str(), self.eval(expr)?);
                 }
                 Arg::Starred(expr) | Arg::DoubleStarred(expr) => {
                     self.expr(expr)?;
@@ -2109,20 +2141,24 @@ impl<'r, 'a, 'm> Eval<'r, 'a, 'm> {
             && matches!(attr.as_str(), "append" | "extend" | "insert")
             && matches!(self.reads(name), Some(Value::Tuple(_)))
         {
-            let (positional, keyword) = self.args(args, attr == "extend")?;
+            let (positional, keyword) = not_made(self.args(args, attr == "extend")?);
             if let Some(items) = self.take_list(name) {
                 return Ok(self.list_method(value, items, attr, positional, &keyword));
             }
         }
         if let Expr::Attribute { value, attr } = func {
-            let receiver = self.expr(value)?;
+            let receiver = self.eval(value)?;
             if !matches!(receiver, Value::Name(_)) {
                 // `''.join(g)` and `xs.extend(g)` run a generator to its end.
                 let whole = matches!(
                     (&receiver, attr.as_str()),
                     (Value::Str(_), "join") | (Value::Tuple(_), "extend")
                 );
-                let (positional, keyword) = self.args(args, whole)?;
+                let given = self.args(args, whole)?;
+                if let Some(value) = self.of_a_text(&receiver, attr, &given) {
+                    return Ok(value);
+                }
+                let (receiver, (positional, keyword)) = (unread(receiver), not_made(given));
                 if let Value::Tuple(items) = receiver {
                     return Ok(self.list_method(value, items, attr, positional, &keyword));
                 }
@@ -2209,15 +2245,16 @@ impl<'r, 'a, 'm> Eval<'r, 'a, 'm> {
                 Function::List | Function::Sorted | Function::Dict | Function::Any | Function::All
             )
         );
-        let (positional, keyword) = self.args(args, whole)?;
+        let given = self.args(args, whole)?;
         let name = match callee {
             Value::Name(name) => name,
-            Value::Defined(defined) => return self.call_defined(&defined, positional, keyword),
-            Value::Lambda(at) => return self.call_lambda(at, positional, &keyword),
+            Value::Defined(defined) => return self.call_defined(&defined, given.0, given.1),
+            Value::Lambda(at) => return self.call_lambda(at, given.0, &given.1),
             // A function reached through an expression this does not follow
             // (`handlers[k](f)`, a lambda) may write a file handed to it, and a
             // lambda may change a list it closes over.
             callee => {
+                let (positional, keyword) = given;
                 let why = construct("call");
                 if let Value::Callable = callee {
                     self.forget_lists(&why);
@@ -2229,8 +2266,14 @@ impl<'r, 'a, 'm> Eval<'r, 'a, 'm> {
                 return Ok(Value::Unknown(why));
             }
         };
-        let first = positional.first().cloned();
         let function = Function::of(&name);
+        if let Some(Function::Substitute { counted }) = function
+            && let Some(value) = pattern_over(&given, counted)
+        {
+            return Ok(value);
+        }
+        let (positional, keyword) = not_made(given);
+        let first = positional.first().cloned();
         Ok(match function {
             Some(Function::Open) => {
                 let mode = positional.get(1).or_else(|| keyword.get("mode")).cloned();
@@ -2794,6 +2837,51 @@ impl<'r, 'a, 'm> Eval<'r, 'a, 'm> {
             _ if possibly => Ok(Value::Unknown(construct("an early return"))),
             Ok(()) | Err(Stop::Break | Stop::Continue) => Ok(Value::None),
             Err(Stop::Return(value)) => Ok(value),
+        }
+    }
+
+    /// What a method comes to that reads a text nobody has shown, its own or one it is
+    /// given. `None` for any other.
+    fn of_a_text(
+        &mut self,
+        receiver: &Value,
+        method: &str,
+        (positional, keyword): &Given<'_>,
+    ) -> Option<Value> {
+        match (receiver, method, positional.as_slice()) {
+            (
+                Value::File {
+                    path,
+                    mode: Mode::Write,
+                },
+                "write",
+                [Value::Made(more)],
+            ) if !more.is_place() => {
+                self.shell.write_more(path, more.clone());
+                Some(Value::Unknown(Why::NotRead))
+            }
+            (Value::Path(path), "write_text", [Value::Made(text)])
+                if !text.is_place() && plain_text(keyword, false).is_ok() =>
+            {
+                match self.resolve(path) {
+                    Some(path) => self.shell.write_made(&path, Some(text.clone())),
+                    None => self.unnamed(construct("path")),
+                }
+                Some(Value::None)
+            }
+            (Value::Pattern { source, flags }, "sub" | "subn", _) => {
+                let arg = |at: usize, key: &str| positional.get(at).or_else(|| keyword.get(key));
+                let (Value::Str(template), Value::Made(of)) = (arg(0, "repl")?, arg(1, "string")?)
+                else {
+                    return None;
+                };
+                let most = number(arg(2, "count"))?;
+                substituted(of, source, *flags, template, most, method == "subn")
+            }
+            (on, method, given) if keyword.is_empty() => {
+                text_method(on, method, given).map(Value::Made)
+            }
+            _ => None,
         }
     }
 
@@ -3377,7 +3465,10 @@ impl<'r, 'a, 'm> Eval<'r, 'a, 'm> {
             Held::Text(text) if text.contains('\r') => Value::Unknown(construct("carriage return")),
             Held::Text(text) => Value::Str(text),
             Held::Absent => Value::Unknown(Why::Missing),
-            Held::Unknown => Value::Unknown(Why::NotRead),
+            Held::Unknown | Held::Made(_) => match self.shell.unread(path) {
+                Some(made) => Value::Made(made),
+                None => Value::Unknown(Why::NotRead),
+            },
             Held::OneOf(_) => Value::Unknown(Why::Branches),
         }
     }
@@ -3393,7 +3484,7 @@ impl<'r, 'a, 'm> Eval<'r, 'a, 'm> {
                 Value::Bool(true)
             }
             Some(Held::OneOf(_)) => Value::Unknown(Why::Branches),
-            Some(Held::Unknown) => Value::Unknown(Why::NotRead),
+            Some(Held::Unknown | Held::Made(_)) => Value::Unknown(Why::NotRead),
             None => Value::Unknown(construct("path")),
         }
     }
@@ -3939,6 +4030,157 @@ fn substitute(
     }
 }
 
+/// A value for what does not read one made of a text nobody has shown.
+fn unread(value: Value) -> Value {
+    match value {
+        Value::Made(_) => Value::Unknown(Why::NotRead),
+        value => value,
+    }
+}
+
+/// A call's arguments, positional and by name.
+type Given<'m> = (Vec<Value>, BTreeMap<&'m str, Value>);
+
+fn not_made((mut positional, mut keyword): Given<'_>) -> Given<'_> {
+    for value in positional.iter_mut().chain(keyword.values_mut()) {
+        *value = unread(std::mem::replace(value, Value::None));
+    }
+    (positional, keyword)
+}
+
+/// A value as what is made of a text: known, or made of one nobody has shown.
+fn made(value: &Value) -> Option<Made> {
+    match value {
+        Value::Made(made) => Some(made.clone()),
+        Value::Str(text) => Some(Made::Text(text.clone())),
+        Value::Int(at) => Some(Made::Place(*at)),
+        _ => None,
+    }
+}
+
+fn made_or(made: Option<Made>) -> Value {
+    made.map_or(Value::Unknown(Why::NotRead), Value::Made)
+}
+
+/// Two values added or subtracted, where one is made of a text nobody has shown.
+fn added(left: &Value, op: BinOp, right: &Value) -> Option<Made> {
+    if !matches!(left, Value::Made(_)) && !matches!(right, Value::Made(_)) {
+        return None;
+    }
+    let (left, right) = (made(left)?, made(right)?);
+    match (op, left.is_place(), right.is_place()) {
+        (BinOp::Add, false, false) => left.then(right),
+        (BinOp::Add, true, true) => Made::step(Step::Plus(left, right)),
+        (BinOp::Sub, true, true) => Made::step(Step::Minus(left, right)),
+        _ => None,
+    }
+}
+
+/// `value[from:to]`, where one of them is made of a text nobody has shown.
+fn cut(value: &Value, from: Option<&Value>, to: Option<&Value>) -> Option<Made> {
+    let all = [Some(value), from, to];
+    if !all.iter().flatten().any(|it| matches!(it, Value::Made(_))) {
+        return None;
+    }
+    let of = made(value).filter(|of| !of.is_place())?;
+    let side = |side: Option<&Value>| match side {
+        None | Some(Value::None) => Some(None),
+        Some(at) => made(at).filter(Made::is_place).map(Some),
+    };
+    let (from, to) = (side(from)?, side(to)?);
+    Made::step(Step::Cut { of, from, to })
+}
+
+/// A method of a text, where that or what it is given is made of one nobody has shown.
+fn text_method(on: &Value, method: &str, args: &[Value]) -> Option<Made> {
+    if !std::iter::once(on)
+        .chain(args)
+        .any(|it| matches!(it, Value::Made(_)))
+    {
+        return None;
+    }
+    let of = made(on).filter(|of| !of.is_place())?;
+    let args: Vec<Made> = args.iter().map(made).collect::<Option<_>>()?;
+    let step = match (method, args.as_slice()) {
+        ("replace", [old, new, most @ ..]) => Step::Replace {
+            of,
+            old: old.clone(),
+            new: new.clone(),
+            most: match most {
+                [] => None,
+                // Below 0 it is each of them, as without.
+                [Made::Place(most)] => usize::try_from(*most).ok(),
+                _ => return None,
+            },
+        },
+        ("index" | "rindex", [passage, from @ ..]) if from.len() <= 1 => Step::Find {
+            of,
+            passage: passage.clone(),
+            from: from.first().cloned(),
+            last: method == "rindex",
+        },
+        ("strip" | "lstrip" | "rstrip", these) => Step::Trim {
+            of,
+            start: method != "rstrip",
+            end: method != "lstrip",
+            these: match these {
+                [] => None,
+                [Made::Text(these)] => Some(these.clone()),
+                _ => return None,
+            },
+        },
+        _ => return None,
+    };
+    Made::step(step)
+}
+
+/// `re.sub(pattern, repl, string, count, flags)` over a text nobody has shown: `None` for
+/// any other call, and where the pattern or what it puts is not known.
+fn pattern_over((positional, keyword): &Given<'_>, counted: bool) -> Option<Value> {
+    let arg = |at: usize, key: &str| positional.get(at).or_else(|| keyword.get(key));
+    let (Value::Str(pattern), Value::Str(template), Value::Made(of)) =
+        (arg(0, "pattern")?, arg(1, "repl")?, arg(2, "string")?)
+    else {
+        return None;
+    };
+    let (most, flags) = (number(arg(3, "count"))?, number(arg(4, "flags"))?);
+    substituted(of, pattern, flags, template, most, counted)
+}
+
+/// A number given, or left out, which is 0.
+fn number(value: Option<&Value>) -> Option<i64> {
+    match value {
+        None => Some(0),
+        Some(Value::Int(n)) => Some(*n),
+        Some(_) => None,
+    }
+}
+
+fn substituted(
+    of: &Made,
+    pattern: &str,
+    flags: i64,
+    template: &str,
+    most: i64,
+    counted: bool,
+) -> Option<Value> {
+    let most = usize::try_from(most).ok()?;
+    // One that would fail, or that is not followed.
+    let compiled = python_re::compile(pattern, flags).ok()?;
+    python_re::sub(&compiled, template, "", 0).ok()?;
+    let made = Value::Made(Made::step(Step::Pattern {
+        of: of.clone(),
+        pattern: pattern.to_string(),
+        flags,
+        template: template.to_string(),
+        most,
+    })?);
+    Some(match counted {
+        true => Value::Tuple(vec![made, Value::Unknown(Why::NotRead)]),
+        false => made,
+    })
+}
+
 /// A value as the text of a path or a string, when it is one.
 fn text(value: &Value) -> Option<String> {
     match value {
@@ -3949,6 +4191,7 @@ fn text(value: &Value) -> Option<String> {
 
 fn unknown(value: &Value, construct_: &str) -> Value {
     match value {
+        Value::Made(_) => Value::Unknown(Why::NotRead),
         Value::Unknown(why) => Value::Unknown(why.clone()),
         _ => Value::Unknown(construct(construct_)),
     }
@@ -3991,6 +4234,10 @@ fn truth(value: Value) -> Value {
 }
 
 fn binary(left: Value, op: BinOp, right: Value) -> Value {
+    if let Some(made) = added(&left, op, &right) {
+        return Value::Made(made);
+    }
+    let (left, right) = (unread(left), unread(right));
     match (left, op, right) {
         (Value::Int(a), BinOp::BitOr, Value::Int(b)) => Value::Int(a | b),
         (Value::Str(a), BinOp::Add, Value::Str(b)) => Value::Str(a + &b),
@@ -4478,7 +4725,7 @@ fn sorted(values: Vec<Value>) -> Value {
 /// A text as its lines, each with its newline, as iterating an open file
 /// yields them.
 fn lines_of(value: Value) -> Value {
-    match value {
+    match unread(value) {
         Value::Str(text) => Value::Tuple(
             text.split_inclusive('\n')
                 .map(|line| Value::Str(line.to_string()))
@@ -4798,6 +5045,7 @@ fn refusal(value: &Value, name: &str) -> Why {
 /// own reason, without repeating `python`, or the kind of value it is.
 fn cause(value: &Value) -> String {
     match value {
+        Value::Made(_) => Why::NotRead.census_name(),
         Value::Unknown(why) => {
             let name = why.census_name();
             name.strip_prefix("python ").unwrap_or(&name).to_string()
@@ -4969,6 +5217,7 @@ fn mark(value: &Value, containers: &mut HashSet<u64>) -> u64 {
         | Value::Callable
         | Value::Lambda(_)
         | Value::Match { .. }
+        | Value::Made(_)
         | Value::Unknown(_) => {}
     }
     let mark = hasher.finish();

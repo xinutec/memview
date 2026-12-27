@@ -30,7 +30,13 @@ function part(by: Prompt[], lines: string[] = [], more: Partial<Part> = {}): Par
 
 async function drawn(parts: Part[], more: Partial<Printed> = {}) {
   const fixture = TestBed.createComponent(StepsView);
-  fixture.componentRef.setInput('printed', { parts, running: false, gone: false, ...more });
+  fixture.componentRef.setInput('printed', {
+    parts,
+    running: false,
+    gone: false,
+    edits: [],
+    ...more,
+  });
   await fixture.whenStable();
   const host: unknown = fixture.nativeElement;
   if (!(host instanceof HTMLElement)) throw new Error('the fixture rendered no element');

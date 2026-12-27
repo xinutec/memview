@@ -248,6 +248,37 @@ fn a_call_is_told_by_its_commands_without_its_output() {
     assert_eq!(told(left_running), (commands, false, true));
 }
 
+/// What a call changed in a file as nobody saw it is told from the command, where the
+/// call went well, and never of a file that is only there for the work.
+#[test]
+fn an_edit_nobody_saw_is_told_from_the_command() {
+    let dir = scratch("said");
+    let edits = |command: &str, failed| {
+        let path = transcript(&dir, command, Made::Before, result("", failed, json!({})));
+        let told = printed(&path, "c1", "/home/me").expect("told").edits;
+        let told = told.into_iter().map(|it| {
+            let after = it.assumed.map(|it| it.after).unwrap_or_default();
+            (it.path, it.before, it.after, after)
+        });
+        told.collect::<Vec<_>>()
+    };
+    let edit = "python3 - <<'E'\np = '/repo/a.md'\ns = open(p).read()\n\
+                open(p, 'w').write(s.replace('one', '1'))\nE";
+    let said = |after: &[&str]| {
+        let after = after.iter().map(ToString::to_string).collect::<Vec<_>>();
+        vec![("/repo/a.md".into(), "one".into(), "1".into(), after)]
+    };
+    assert_eq!(edits(edit, false), said(&[]));
+    assert_eq!(
+        edits(&format!("{edit}\n./build.sh"), false),
+        said(&["build.sh"])
+    );
+    assert_eq!(edits(edit, true), []);
+    // What a pattern finds is not in the command.
+    assert_eq!(edits("sed -i '' 's/o.e/1/' /repo/a.md", false), []);
+    assert_eq!(edits("sed -i '' 's/one/1/' /tmp/a.md", false), []);
+}
+
 /// The output of a call left running is told by what that call was for.
 #[test]
 fn an_output_of_another_call_is_told_by_its_title() {

@@ -291,6 +291,26 @@ pub(crate) fn keep_lines(scripts: &[String], extended: bool) -> bool {
     steps.all(|steps| steps.is_ok_and(|steps| steps.iter().all(within)))
 }
 
+/// What each `s` of plain characters finds and puts there: `None` where the script does
+/// anything else.
+pub(super) fn passages(argv: &[String]) -> Option<Vec<(String, String)>> {
+    let it = invocation(argv).ok().filter(|it| !it.quiet)?;
+    let mut out = Vec::new();
+    for script in &it.scripts {
+        for step in parse(script, it.extended).ok()? {
+            let Step::Substitute(it) = step else {
+                return None;
+            };
+            let anchored = it.prints || it.matcher.at_start || it.matcher.at_end;
+            let found = super::made::plain(&it.matcher.core).filter(|_| !anchored)?;
+            let which = Which::First;
+            let put = Substitute { which, ..it }.run(&found).ok()??;
+            out.push((found, put));
+        }
+    }
+    Some(out)
+}
+
 /// How many lines `scripts` print at most under `-n`: those of their `p`s, where
 /// each is of lines by number.
 pub(crate) fn most(scripts: &[String], extended: bool) -> Option<usize> {

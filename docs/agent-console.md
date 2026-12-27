@@ -1991,6 +1991,11 @@ was given, and everything it printed. One button under the list draws all of the
 the call as a terminal would have shown it, and the command as it was written. Where the
 steps cannot be told, that is drawn at once. A command of a workflow's agent opens the same.
 
+Over the steps stands what it changed, as the runner saw it. Of a call from before it looked,
+or of an agent's, it has no record. The passages that the command itself says it puts in place
+of others are drawn then ([evaluator.md](evaluator.md#a-file-it-is-not-shown)), with a line
+that says so.
+
 The words are the reader's ([evaluator.md](evaluator.md#in-words)), and a step it has none for
 is its command, shorter. So is whose each line is
 ([evaluator.md](evaluator.md#who-printed-what)): commands it cannot tell apart stand together

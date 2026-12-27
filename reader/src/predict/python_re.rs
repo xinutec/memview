@@ -194,6 +194,14 @@ pub(super) fn sub(
     Ok((out, done))
 }
 
+/// A pattern of plain characters, and what it puts for them.
+pub(super) fn passage(source: &str, flags: i64, template: &str) -> Option<(String, String)> {
+    let pattern = compile(source, flags).ok()?;
+    let found = super::made::plain(&pattern.regex)?;
+    let (put, _) = sub(&pattern, template, &found, 1).ok()?;
+    Some((found, put))
+}
+
 /// `re.escape`: the characters Python escapes since 3.7.
 pub(super) fn escape(text: &str) -> String {
     let mut out = String::with_capacity(text.len());

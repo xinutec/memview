@@ -87,7 +87,7 @@ test('a command is told in steps, each opening on itself @ phone width', async (
   const asked: string[] = [];
   await page.route('**/api/sessions/*/printed/*', (r) => {
     asked.push(new URL(r.request().url()).pathname);
-    return r.fulfill({ json: { parts, running: true, gone: false } satisfies Printed });
+    return r.fulfill({ json: { parts, running: true, gone: false, edits: [] } satisfies Printed });
   });
   await page.goto(`/s/${RUNNING.id}`);
   await openTools(page);
@@ -141,6 +141,7 @@ test('a command that has no steps to tell is drawn as it is @ phone width', asyn
         parts: [{ by: [], lines: ['zsh: parse error near `}`'], more: 0, sure: true }],
         running: false,
         gone: false,
+        edits: [],
       } satisfies Printed,
     }),
   );
@@ -694,12 +695,25 @@ test('a workflow opens on its agents by phase, and an agent on its transcript @ 
         parts: [{ by: [{ command, silent: false, phrase }], lines: [], more: 0, sure: true }],
         running: true,
         gone: false,
+        edits: [
+          { path: '/home/example/Code/memview/README.md', before: 'one line', after: 'two lines' },
+        ],
       } satisfies Printed,
     }),
   );
   await openTools(page);
   await agent.locator('.entry.tool button.opens').click();
-  await expect(page.locator('app-command-sheet app-steps details')).toHaveCount(1);
+  const sheet = page.locator('app-command-sheet');
+  await expect(sheet.locator('app-steps details')).toHaveCount(1);
+  // Nobody recorded what it changed, so that is as the command says it.
+  await expect(sheet.locator('.assumed')).toHaveText(
+    'Read from the command. The files were not looked at.',
+  );
+  await expect(sheet.locator('.file')).toContainText('README.md');
+  await expect(sheet.locator('app-diff .line')).toHaveText(['− one line', '+ two lines']);
+  await settleTransforms(page);
+  await expectCleanLayout(page, testInfo, { root: SHEET });
+  await page.screenshot({ path: testInfo.outputPath('command.png') });
   await page.keyboard.press('Escape');
   await expect(page.locator('app-command-sheet')).toHaveCount(0);
 

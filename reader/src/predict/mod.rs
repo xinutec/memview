@@ -38,6 +38,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 mod fetch;
+mod made;
 pub mod perl;
 mod python;
 mod python_re;
@@ -46,6 +47,7 @@ mod shown;
 mod text;
 mod told;
 
+pub use made::{Described, Made, Step};
 pub use shown::acts;
 
 use crate::shell::Reached;
@@ -237,6 +239,8 @@ pub struct Prediction {
     pub conditional: Vec<Conditional>,
     /// Files left one of several texts by an `if` this could not decide.
     pub alternatives: Vec<Alternatives>,
+    /// Files refused only because their text was not shown, by what is done to it.
+    pub described: Vec<Described>,
 }
 
 /// What `script`, run in `cwd`, will leave in the files it writes.
@@ -251,6 +255,7 @@ pub fn predict(script: &Script, cwd: &str, home: &str, sight: &dyn Sight) -> Pre
     if run.assumed.is_empty() {
         return Prediction {
             written,
+            described: run.described(),
             unfollowed: run.unfollowed,
             conditional: Vec::new(),
             alternatives,
@@ -263,28 +268,14 @@ pub fn predict(script: &Script, cwd: &str, home: &str, sight: &dyn Sight) -> Pre
         .written()
         .into_iter()
         .filter(|file| !written.iter().any(|sure| sure.path == file.path))
-        .map(|file| {
-            let at = assuming.written_at[&file.path];
-            let named = |keep: &dyn Fn(usize) -> bool| {
-                let mut names: Vec<String> = Vec::new();
-                for (when, program) in &assuming.assumed {
-                    if keep(*when) && !names.contains(program) {
-                        names.push(program.clone());
-                    }
-                }
-                names
-            };
-            Conditional {
-                assumed: Assumed {
-                    before: named(&|when| when < at),
-                    after: named(&|when| when > at),
-                },
-                written: file,
-            }
+        .map(|file| Conditional {
+            assumed: assuming.assumed_of(&file.path),
+            written: file,
         })
         .collect();
     Prediction {
         written,
+        described: assuming.described(),
         unfollowed: run.unfollowed,
         conditional,
         alternatives,
@@ -311,8 +302,10 @@ fn one_of(members: Vec<Held>) -> Held {
             }
         }
     }
+    let made = |held: &Held| matches!(held, Held::Made(_));
     match distinct.len() {
         1 => distinct.remove(0),
+        _ if distinct.iter().any(made) => Held::Unknown,
         2..=MOST_TEXTS => Held::OneOf(distinct),
         _ => Held::Unknown,
     }
@@ -335,9 +328,18 @@ enum Held {
     Text(String),
     Absent,
     Unknown,
+    /// As unknown, and what was made of the text nobody has shown.
+    Made(Made),
     /// One of these, each a text or absent: an `if` this could not decide
     /// left it differently in each branch.
     OneOf(Vec<Held>),
+}
+
+impl Held {
+    /// Whether a write of it was refused.
+    fn is_refused(&self) -> bool {
+        matches!(self, Self::Unknown | Self::Made(_))
+    }
 }
 
 #[derive(Clone)]
@@ -477,7 +479,9 @@ impl<'a> Run<'a> {
                         listed.push(name.to_string());
                     }
                 }
-                Held::Unknown | Held::OneOf(_) => return Err(Why::Python("listing".to_string())),
+                Held::Unknown | Held::Made(_) | Held::OneOf(_) => {
+                    return Err(Why::Python("listing".to_string()));
+                }
             }
         }
         Ok(names)
@@ -505,6 +509,35 @@ impl<'a> Run<'a> {
                 _ => None,
             })
             .collect()
+    }
+
+    /// The files changed by steps over a text nobody has shown, in first-write order.
+    fn described(&self) -> Vec<Described> {
+        let made = |path: &String| match self.now.get(path)? {
+            Held::Made(text) => Some(Described {
+                path: path.clone(),
+                text: text.clone(),
+                assumed: self.assumed_of(path),
+            }),
+            _ => None,
+        };
+        self.order.iter().filter_map(made).collect()
+    }
+
+    /// The unknown programs run before the last write of `path`, and after it.
+    fn assumed_of(&self, path: &str) -> Assumed {
+        let at = self.written_at.get(path).copied().unwrap_or_default();
+        let mut out = Assumed::default();
+        for (when, program) in &self.assumed {
+            let side = match *when < at {
+                true => &mut out.before,
+                false => &mut out.after,
+            };
+            if !side.contains(program) {
+                side.push(program.clone());
+            }
+        }
+        out
     }
 
     /// The files left one of several texts, in first-write order.
@@ -828,10 +861,8 @@ impl<'a> Run<'a> {
             };
             let (mine, theirs) = (side(self), side(&other));
             let held = one_of(vec![mine, theirs]);
-            if held == Held::Unknown
-                && self.now.get(&path) != Some(&Held::Unknown)
-                && other.now.get(&path) != Some(&Held::Unknown)
-            {
+            let refused = |run: &Run<'a>| run.now.get(&path).is_some_and(Held::is_refused);
+            if held == Held::Unknown && !refused(self) && !refused(&other) {
                 // Written in one arm, and not known before: neither text can
                 // be named.
                 self.unfollowed.push(Unfollowed {
@@ -1071,7 +1102,7 @@ impl<'a> Run<'a> {
                         .all(|pair| pair[0] == pair[1])
                         .then(|| answers[0])
                 }
-                Held::Unknown => None,
+                Held::Unknown | Held::Made(_) => None,
             },
             'd' => match self.listing(&path) {
                 Ok(listed) => Some(listed.is_some()),
@@ -1181,6 +1212,9 @@ impl<'a> Run<'a> {
         for (path, members) in changed_by {
             if members > 1 {
                 self.now.insert(path.clone(), Held::Unknown);
+                if base_now.get(&path).is_some_and(Held::is_refused) {
+                    continue;
+                }
                 self.unfollowed.push(Unfollowed {
                     path: Some(path),
                     why: Why::Pipeline,
@@ -1760,7 +1794,7 @@ impl<'a> Run<'a> {
             let text = match self.read(&path) {
                 Held::Text(text) => text,
                 Held::Absent => return Err(Why::Missing),
-                Held::Unknown => return Err(Why::NotRead),
+                Held::Unknown | Held::Made(_) => return Err(Why::NotRead),
                 Held::OneOf(_) => return Err(Why::Branches),
             };
             inputs.push(text::Input {
@@ -1799,7 +1833,7 @@ impl<'a> Run<'a> {
             match file {
                 Some(Held::Text(text)) => out.push_str(&text),
                 Some(Held::Absent) => return Err(Why::Missing),
-                Some(Held::Unknown) => return Err(Why::NotRead),
+                Some(Held::Unknown | Held::Made(_)) => return Err(Why::NotRead),
                 Some(Held::OneOf(_)) => return Err(Why::Branches),
                 None => return Err(Why::Directory),
             }
@@ -1823,7 +1857,7 @@ impl<'a> Run<'a> {
                     input = Some(match path.map(|p| self.read(&p)) {
                         Some(Held::Text(text)) => Ok(text),
                         Some(Held::Absent) => Err(Why::Missing),
-                        Some(Held::Unknown) => Err(Why::NotRead),
+                        Some(Held::Unknown | Held::Made(_)) => Err(Why::NotRead),
                         Some(Held::OneOf(_)) => Err(Why::Branches),
                         None => Err(Why::Expansion),
                     });
@@ -1880,8 +1914,16 @@ impl<'a> Run<'a> {
         // Appending to a file this run already refused leaves it refused, for
         // the reason it first was: `cmd > log; echo "rc=$?" >> log` is unknown
         // because of `cmd`, and a second reason would rank what did not stop it.
-        if append && matches!(self.now.get(path), Some(Held::Unknown)) {
-            return;
+        match self.now.get(path) {
+            Some(Held::Unknown) if append => return,
+            Some(Held::Made(before)) if append => {
+                let more = text.ok().map(Made::Text);
+                let now = more.and_then(|more| before.clone().then(more));
+                let held = now.map_or(Held::Unknown, Held::Made);
+                self.now.insert(path.to_string(), held);
+                return;
+            }
+            _ => {}
         }
         // The name `mktemp` picked is random: a real file holding it is unknown.
         let text = text.and_then(|text| {
@@ -1896,7 +1938,11 @@ impl<'a> Run<'a> {
             (Ok(text), true) => match self.read(path) {
                 Held::Text(before) => Ok(Held::Text(before + &text)),
                 Held::Absent => Ok(Held::Text(text)),
-                Held::Unknown => Err(Why::NotRead),
+                Held::Unknown => {
+                    let made = self.unread(path).and_then(|it| it.then(Made::Text(text)));
+                    return self.write_made(path, made);
+                }
+                Held::Made(_) => Err(Why::NotRead),
                 // Appended in every branch alike.
                 Held::OneOf(members) => Ok(one_of(
                     members
@@ -1921,6 +1967,57 @@ impl<'a> Run<'a> {
                     why,
                 });
             }
+        }
+    }
+
+    /// What was made of a file's text, of one that [`Self::read`] did not know: `None` where
+    /// something not followed may have written it.
+    fn unread(&mut self, path: &str) -> Option<Made> {
+        let path = &self.real(path);
+        let under = |(tree, _): &(String, Held)| {
+            path.starts_with(tree.as_str()) && path[tree.len()..].starts_with('/')
+        };
+        match self.now.get(path) {
+            Some(Held::Made(made)) => Some(made.clone()),
+            Some(_) => None,
+            None if self.trees.iter().any(under) || !self.asked.contains(path) => None,
+            None => Some(Made::Old(path.clone())),
+        }
+    }
+
+    /// A `sed` or `perl` program run over a file nobody has shown. `false` where what the
+    /// file holds is not its old text either.
+    fn scripted(&mut self, path: &str, argv: &[String]) -> bool {
+        let Some(of) = self.unread(path) else {
+            return false;
+        };
+        let argv = argv.to_vec();
+        self.write_made(path, Made::step(Step::Script { of, argv }));
+        true
+    }
+
+    /// A file is now what was `made` of a text nobody has shown: refused as not read, and
+    /// described.
+    pub(super) fn write_made(&mut self, path: &str, made: Option<Made>) {
+        self.write(path, false, Err(Why::NotRead));
+        self.describe(path, made);
+    }
+
+    /// The same written after what the file holds.
+    pub(super) fn write_more(&mut self, path: &str, more: Made) {
+        let before = match self.read(path) {
+            Held::Text(text) => Some(Made::Text(text)),
+            Held::Absent => Some(Made::Text(String::new())),
+            _ => self.unread(path),
+        };
+        self.write(path, true, Err(Why::NotRead));
+        self.describe(path, before.and_then(|before| before.then(more)));
+    }
+
+    fn describe(&mut self, path: &str, made: Option<Made>) {
+        if let Some(made) = made {
+            let path = self.real(path);
+            self.now.insert(path, Held::Made(made));
         }
     }
 
@@ -1954,8 +2051,7 @@ impl<'a> Run<'a> {
     /// A program that may have written any file: nothing known survives it.
     fn forget_everything(&mut self, why: Why) {
         for (path, held) in &mut self.now {
-            if !matches!(held, Held::Unknown) {
-                *held = Held::Unknown;
+            if !std::mem::replace(held, Held::Unknown).is_refused() {
                 self.unfollowed.push(Unfollowed {
                     path: Some(path.clone()),
                     why: why.clone(),
@@ -2016,11 +2112,11 @@ impl<'a> Run<'a> {
         let text = match self.read(&from[0]) {
             Held::Text(text) => Ok(text),
             Held::Absent => Err(Why::Missing),
-            Held::Unknown => Err(Why::NotRead),
+            Held::Unknown | Held::Made(_) => Err(Why::NotRead),
             Held::OneOf(_) => Err(Why::Branches),
         };
         let text = text.and_then(|text| match self.read(to) {
-            Held::Unknown => Err(Why::NotRead),
+            Held::Unknown | Held::Made(_) => Err(Why::NotRead),
             _ => Ok(text),
         });
         self.write(to, false, text);
@@ -2048,7 +2144,7 @@ impl<'a> Run<'a> {
                     refused.get_or_insert(Why::Missing);
                     continue;
                 }
-                Held::Unknown => {
+                Held::Unknown | Held::Made(_) => {
                     refused.get_or_insert(Why::NotRead);
                     continue;
                 }
@@ -2158,10 +2254,14 @@ impl<'a> Run<'a> {
             Err(_) => self.every_operand(argv, paths),
         };
         for path in &files {
-            let text = match self.read(path) {
+            let held = self.read(path);
+            if held == Held::Unknown && invocation.is_ok() && self.scripted(path, argv) {
+                continue;
+            }
+            let text = match held {
                 Held::Text(text) => Ok(text),
                 Held::Absent => Err(Why::Missing),
-                Held::Unknown => Err(Why::NotRead),
+                Held::Unknown | Held::Made(_) => Err(Why::NotRead),
                 Held::OneOf(_) => Err(Why::Branches),
             };
             let (after, suffix) = match (&invocation, text) {
@@ -2194,10 +2294,14 @@ impl<'a> Run<'a> {
             Err(_) => self.every_operand(argv, paths),
         };
         for path in &files {
-            let text = match self.read(path) {
+            let held = self.read(path);
+            if held == Held::Unknown && invocation.is_ok() && self.scripted(path, argv) {
+                continue;
+            }
+            let text = match held {
                 Held::Text(text) => Ok(text),
                 Held::Absent => Err(Why::Missing),
-                Held::Unknown => Err(Why::NotRead),
+                Held::Unknown | Held::Made(_) => Err(Why::NotRead),
                 Held::OneOf(_) => Err(Why::Branches),
             };
             let (after, suffix) = match (&invocation, text) {
@@ -2244,13 +2348,13 @@ impl<'a> Run<'a> {
             (None, [source]) => match self.read(source) {
                 Held::Text(text) => Ok(text),
                 Held::Absent => Err(Why::Missing),
-                Held::Unknown => Err(Why::NotRead),
+                Held::Unknown | Held::Made(_) => Err(Why::NotRead),
                 Held::OneOf(_) => Err(Why::Branches),
             },
             (None, _) => Err(Why::Option("mv into a directory".to_string())),
         };
         let text = text.and_then(|text| match self.read(to) {
-            Held::Unknown => Err(Why::NotRead),
+            Held::Unknown | Held::Made(_) => Err(Why::NotRead),
             _ => Ok(text),
         });
         // A move not followed may still have happened, so its sources are
@@ -2265,11 +2369,14 @@ impl<'a> Run<'a> {
         }
     }
 
-    /// A file's text as this run has left it, or as it was given.
+    /// A file's text as this run has left it, or as it was given: never [`Held::Made`],
+    /// which is [`Self::unread`]'s to tell.
     fn read(&mut self, path: &str) -> Held {
         let path = &self.real(path);
-        if let Some(held) = self.now.get(path) {
-            return held.clone();
+        match self.now.get(path) {
+            Some(Held::Made(_)) => return Held::Unknown,
+            Some(held) => return held.clone(),
+            None => {}
         }
         if let Some((_, held)) = self.trees.iter().rev().find(|(tree, _)| {
             path.starts_with(tree.as_str()) && path[tree.len()..].starts_with('/')
@@ -2407,7 +2514,9 @@ impl<'a> Run<'a> {
                         match self.read(&path) {
                             Held::Absent => self.write(&path, false, Ok(String::new())),
                             Held::Text(_) | Held::OneOf(_) => {}
-                            Held::Unknown => self.write(&path, false, Err(Why::NotRead)),
+                            Held::Unknown | Held::Made(_) => {
+                                self.write(&path, false, Err(Why::NotRead));
+                            }
                         }
                     }
                     return;

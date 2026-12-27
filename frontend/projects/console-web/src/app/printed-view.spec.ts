@@ -17,7 +17,7 @@ const part = (command: string, lines: string[], more: Partial<Part> = {}): Part 
 async function drawn(...parts: Part[]) {
   const fixture = TestBed.createComponent(PrintedView);
   const say = async (running: boolean) => {
-    fixture.componentRef.setInput('printed', { parts, running, gone: false });
+    fixture.componentRef.setInput('printed', { parts, running, gone: false, edits: [] });
     await fixture.whenStable();
   };
   await say(false);

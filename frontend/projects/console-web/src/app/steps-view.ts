@@ -98,7 +98,7 @@ function rows({ parts, running, gone }: Printed): (Step | Words)[] {
       ]),
       ...outcome(part, !running && !gone),
       likely: !part.sure,
-      shell: { parts: [...serving, part], running: false, gone: false },
+      shell: { parts: [...serving, part], running: false, gone: false, edits: [] },
     });
     serving = [];
   }
