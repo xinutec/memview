@@ -15,13 +15,8 @@ import { type Question, choiceOf } from './questions';
 export class AskCard {
   readonly entry = input.required<Questioned>();
   readonly diff = output<Change>();
-  /** Open the command's sheet, which shows what it is predicted to change. */
+  /** Open the command's sheet, which says what it will do and change. */
   readonly parse = output();
-
-  protected readonly predicted = computed(() => {
-    const entry = this.entry();
-    return entry.kind === 'tool' && !!entry.hunks?.length;
-  });
 
   protected readonly command = computed(() => {
     const does = this.entry().does;

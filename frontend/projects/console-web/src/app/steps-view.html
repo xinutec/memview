@@ -34,7 +34,7 @@
     }
   }
 }
-@if (printed().running) {
+@if (printed().running && !waits()) {
   <p class="note">Still running: this is what it has printed so far.</p>
 }
 @if (printed().gone) {

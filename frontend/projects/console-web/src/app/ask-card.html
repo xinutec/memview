@@ -6,14 +6,20 @@
     <span class="tool-name">{{ entry().tool }}</span>
     <!-- An edit can be read before it is allowed. -->
     @if (entry().change; as change) {
-      <button type="button" class="tool-arg opens" (click)="diff.emit(change)">
-        {{ asked() }}
-      </button>
-    } @else if (predicted()) {
-      <!-- A command the reader predicts: its sheet shows what it will change. -->
-      <button type="button" class="tool-arg opens" (click)="parse.emit()">
-        {{ asked() }}
-      </button>
+      <button
+        type="button"
+        class="tool-arg opens"
+        (click)="diff.emit(change)"
+        [textContent]="asked()"
+      ></button>
+    } @else if (command() && entry().kind === 'tool') {
+      <!-- Its sheet says in words what it will do, before it is allowed. -->
+      <button
+        type="button"
+        class="tool-arg opens"
+        (click)="parse.emit()"
+        [textContent]="asked()"
+      ></button>
     } @else {
       <span class="tool-arg">{{ asked() }}</span>
     }

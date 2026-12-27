@@ -8,7 +8,7 @@ import type { Sheets } from '@xinutec/ui-scaffold';
 import { type Agent, ConsoleApi } from './console-api';
 import { DiffView } from './diff-view';
 import { reason } from './errors';
-import type { Assumed, Change, Printed, ToolCall } from './models';
+import { type Assumed, type Change, type Printed, type ToolCall, pending } from './models';
 import { PrintedView } from './printed-view';
 import { change } from './session-store';
 import { StepsView } from './steps-view';
@@ -28,6 +28,8 @@ export interface About {
   readonly hunks?: readonly Change[];
   /** The files did not end up as predicted. */
   readonly diverged?: boolean;
+  /** It waits to be allowed, so nothing of it ran. */
+  readonly waits?: boolean;
 }
 
 /** Open the sheet of a `Bash` call. */
@@ -35,7 +37,8 @@ export function openCommand(sheets: Sheets, session: string, made: ToolCall, age
   const { does, hunks, diverged, call } = made;
   if (does?.kind !== 'bash') return;
   const { command, description: purpose } = does;
-  const data: About = { session, command, call, agent, purpose, hunks, diverged };
+  const waits = pending(made);
+  const data: About = { session, command, call, agent, purpose, hunks, diverged, waits };
   sheets.open(CommandSheet, { data, panelClass: 'session-sheet' });
 }
 

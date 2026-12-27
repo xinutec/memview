@@ -5,6 +5,7 @@ import {
   NEXT,
   QUESTION_TRANSCRIPT,
   RUNNING,
+  SHEET,
   STATE,
   expect,
   expectCleanLayout,
@@ -16,6 +17,7 @@ import {
   routeStream,
   test,
   type Overview,
+  type Printed,
   type SudoAnswer,
   type Summary,
   type Timed,
@@ -56,6 +58,75 @@ test('a call waiting to be allowed is one widget, not two @ phone width', async 
   // on one 412px line.
   await expectCleanLayout(page, testInfo, { allow: BUSY_BAR });
   await expectThumbTargets(page);
+});
+
+test('a command that waits to be allowed says what it would do @ phone width', async ({
+  page,
+}, testInfo) => {
+  const command = "ssh root@isis 'kubectl -n health rollout restart deploy/health'";
+  const words = [
+    { text: 'Restart ', code: false },
+    { text: 'health', code: true },
+  ];
+  await mockRunner(page);
+  await routeStream(page, (r) =>
+    r.fulfill({
+      contentType: 'text/event-stream',
+      body: (
+        [
+          {
+            kind: 'tool',
+            id: 'toolu_restart',
+            name: 'Bash',
+            does: { kind: 'bash', command, description: 'Load the new settings' },
+          },
+          {
+            kind: 'ask',
+            id: 'c9f0a1b2-0000-4000-8000-00000000000b',
+            tool: 'Bash',
+            does: { kind: 'bash', command },
+            call: 'toolu_restart',
+          },
+        ] satisfies Timed[]
+      )
+        .map((event) => `data: ${JSON.stringify(event)}\n\n`)
+        .join(''),
+    }),
+  );
+  await page.route('**/api/sessions/*/printed/toolu_restart', (r) =>
+    r.fulfill({
+      json: {
+        parts: [
+          {
+            by: [
+              {
+                command: 'kubectl -n health rollout restart deploy/health',
+                host: 'isis',
+                silent: false,
+                phrase: { words, role: 'does', reads: false },
+              },
+            ],
+            lines: [],
+            more: 0,
+            sure: true,
+          },
+        ],
+        running: true,
+        gone: false,
+        edits: [],
+      } satisfies Printed,
+    }),
+  );
+  await page.goto(`/s/${RUNNING.id}`);
+
+  // The whole command stands on the card, and a tap on it says it in words.
+  await page.locator('.question .tool-arg').click();
+  const sheet = page.locator('app-command-sheet');
+  await expect(sheet.locator('.assumed')).toHaveText('It has not run: this is what it would do.');
+  await expect(sheet.locator('app-steps')).toContainText('on isis');
+  await expect(sheet.locator('app-steps .said')).toHaveText('Restart health');
+  await expect(sheet.locator('app-steps .note')).toHaveCount(0);
+  await expectCleanLayout(page, testInfo, { root: SHEET, allow: BUSY_BAR });
 });
 
 test('a root password is asked for, and nothing is sent until one is typed @ phone width', async ({

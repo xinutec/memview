@@ -1,4 +1,7 @@
 <h2 class="who">{{ about.purpose ?? 'the command' }}</h2>
+@if (about.waits) {
+  <p class="assumed">It has not run: this is what it would do.</p>
+}
 
 <!-- Above the command: what the reader predicts it changes, read before it ran. -->
 @if (about.diverged) {
@@ -34,7 +37,7 @@
 
 @if (printed(); as printed) {
   @if (told()) {
-    <app-steps [printed]="printed" />
+    <app-steps [printed]="printed" [waits]="about.waits ?? false" />
   }
 } @else if (unprinted(); as why) {
   <p class="note">What it did could not be read. {{ why }}</p>

@@ -1288,7 +1288,8 @@ they did.
 - **A command's row is its sentence**, the description the session gave the call,
   and the command itself is in the sheet the row opens. The permission card draws
   both: what is approved is the command, and the sentence is only the session's
-  word for it.
+  word for it. The same sheet opens from the card, and says in words what the
+  command would do before it is allowed.
 - **Runs of one are left alone**: a group of one costs a tap and saves nothing.
   Anything that is not a tool call breaks a run, so the grouping follows the
   shape of the conversation rather than a count — two calls either side of a

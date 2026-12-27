@@ -120,5 +120,7 @@ function rows({ parts, running, gone }: Printed): (Step | Words)[] {
 })
 export class StepsView {
   readonly printed = input.required<Printed>();
+  /** It waits to be allowed: nothing of it ran. */
+  readonly waits = input(false);
   protected readonly rows = computed(() => rows(this.printed()));
 }
