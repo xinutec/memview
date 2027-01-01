@@ -2,14 +2,18 @@
 //! per process).
 
 use std::collections::HashMap;
+use std::convert::Infallible;
+use std::ffi::OsString;
+use std::path::Path;
 use std::sync::Arc;
+use std::time::{Duration, Instant, SystemTime};
 
+use anyhow::Context;
 use parking_lot::Mutex;
-use std::time::{Duration, Instant};
-
 use rand::Rng;
 
 use crate::config::Config;
+use crate::known::Known;
 use reader::doing::Doing;
 use reader::effects::Effects;
 use reader::reading::CorpusRead;
@@ -27,42 +31,48 @@ pub struct PendingOauth {
     pub retried: bool,
 }
 
-/// A mined artefact held in memory, reloaded when the file beneath it changes —
-/// the one thing not re-read per request: the timeline is 10 MB, and it changes
-/// once a night.
-struct Cached {
-    at: Option<std::time::SystemTime>,
-    doing: Arc<Doing>,
+/// Something built from files and held until one of them changes: a page is built
+/// from every memory and the roster, and the evidence is hundreds of thousands of
+/// rows. `S` is what the files looked like when it was built.
+type Kept<S, T> = Arc<Mutex<Option<(S, Arc<T>)>>>;
+
+/// What `held` has for files that look like `now`, built again if they changed.
+fn kept<S: PartialEq, T, E>(
+    held: &Kept<S, T>,
+    now: S,
+    build: impl FnOnce() -> Result<T, E>,
+) -> Result<Arc<T>, E> {
+    let mut held = held.lock();
+    if let Some((was, it)) = held.as_ref()
+        && *was == now
+    {
+        return Ok(it.clone());
+    }
+    let it = Arc::new(build()?);
+    *held = Some((now, it.clone()));
+    Ok(it)
+}
+
+/// When a file last changed; nothing when it is not there.
+type Changed = Option<SystemTime>;
+
+fn changed(path: &Path) -> Changed {
+    std::fs::metadata(path).and_then(|m| m.modified()).ok()
 }
 
 /// How many effects each `(agent, minute)` has, keyed by the EFFECTS artefact's
-/// own agent index.
+/// own agent index. Built once with the artefact: a page is 200 moments.
 pub type EffectCounts = Arc<HashMap<(u32, i64), u32>>;
-
-/// The same, for the effects: 35 MB, opened by the tap that is meant to feel instant.
-struct CachedEffects {
-    at: Option<std::time::SystemTime>,
-    effects: Arc<Effects>,
-    /// How many effects each `(agent, minute)` has, built once with the artefact:
-    /// a page is 200 moments and the artefact 327,852 rows.
-    counts: EffectCounts,
-}
-
-/// The corpus survey, held the same way for a weaker reason (7 kB): the mtime
-/// check is what makes "the artefact changed" the only way a served number moves.
-struct CachedReading {
-    at: Option<std::time::SystemTime>,
-    reading: Option<Arc<CorpusRead>>,
-}
 
 #[derive(Clone)]
 pub struct AppState {
     pub cfg: Arc<Config>,
     pub http: reqwest::Client,
     oauth: Arc<Mutex<HashMap<String, PendingOauth>>>,
-    timeline: Arc<Mutex<Option<Cached>>>,
-    effects: Arc<Mutex<Option<CachedEffects>>>,
-    reading: Arc<Mutex<Option<CachedReading>>>,
+    timeline: Kept<Changed, Doing>,
+    effects: Kept<Changed, (Arc<Effects>, EffectCounts)>,
+    reading: Kept<Changed, Option<Arc<CorpusRead>>>,
+    known: Kept<Vec<(OsString, Changed)>, Known>,
 }
 
 impl AppState {
@@ -71,10 +81,28 @@ impl AppState {
             cfg: Arc::new(cfg),
             http,
             oauth: Arc::new(Mutex::new(HashMap::new())),
-            timeline: Arc::new(Mutex::new(None)),
-            effects: Arc::new(Mutex::new(None)),
-            reading: Arc::new(Mutex::new(None)),
+            timeline: Kept::default(),
+            effects: Kept::default(),
+            reading: Kept::default(),
+            known: Kept::default(),
         }
+    }
+
+    /// What is known: the memories and what was mined about them. Never stale — a
+    /// live session writes memories — so every file is looked at on each request,
+    /// and read only when one changed.
+    pub fn known(&self) -> anyhow::Result<Arc<Known>> {
+        let mut now = Vec::new();
+        let dir = Path::new(&self.cfg.memory_dir);
+        for entry in std::fs::read_dir(dir).with_context(|| format!("reading {}", dir.display()))? {
+            let path = entry?.path();
+            now.push((path.file_name().unwrap_or_default().into(), changed(&path)));
+        }
+        now.sort();
+        for mined in Known::mined(&self.cfg) {
+            now.push((mined.into(), changed(Path::new(mined))));
+        }
+        kept(&self.known, now, || Known::load(&self.cfg))
     }
 
     /// The effects, from memory unless the file has changed. Absent config means an
@@ -86,48 +114,27 @@ impl AppState {
     /// The effects and the per-`(agent, minute)` count, from one cache: they go
     /// stale at the same instant.
     pub fn effects_and_counts(&self) -> (Arc<Effects>, EffectCounts) {
-        let Some(path) = self.cfg.effects_file.as_deref() else {
-            return (Arc::new(Effects::default()), Arc::new(HashMap::new()));
+        let Some(path) = self.cfg.effects_file.as_deref().map(Path::new) else {
+            return Default::default();
         };
-        let path = std::path::Path::new(path);
-        let at = std::fs::metadata(path).and_then(|m| m.modified()).ok();
-        let mut held = self.effects.lock();
-        if let Some(cached) = held.as_ref()
-            && cached.at == at
-        {
-            return (cached.effects.clone(), cached.counts.clone());
-        }
-        let effects = Arc::new(Effects::load(path).unwrap_or_default());
-        let mut counts: HashMap<(u32, i64), u32> = HashMap::new();
-        for row in &effects.rows {
-            *counts.entry((row.a, row.t)).or_insert(0) += 1;
-        }
-        let counts = Arc::new(counts);
-        *held = Some(CachedEffects {
-            at,
-            effects: effects.clone(),
-            counts: counts.clone(),
+        let Ok(both) = kept(&self.effects, changed(path), || {
+            let effects = Effects::load(path).unwrap_or_default();
+            let mut counts: HashMap<(u32, i64), u32> = HashMap::new();
+            for row in &effects.rows {
+                *counts.entry((row.a, row.t)).or_insert(0) += 1;
+            }
+            Ok::<_, Infallible>((Arc::new(effects), Arc::new(counts)))
         });
-        (effects, counts)
+        (*both).clone()
     }
 
     /// The timeline, from memory unless the file has changed since.
     pub fn doing(&self) -> Arc<Doing> {
-        let Some(path) = self.cfg.doing_file.as_deref() else {
-            return Arc::new(Doing::default());
+        let Some(path) = self.cfg.doing_file.as_deref().map(Path::new) else {
+            return Arc::default();
         };
-        let path = std::path::Path::new(path);
-        let at = std::fs::metadata(path).and_then(|m| m.modified()).ok();
-        let mut held = self.timeline.lock();
-        if let Some(cached) = held.as_ref()
-            && cached.at == at
-        {
-            return cached.doing.clone();
-        }
-        let doing = Arc::new(Doing::load(path).unwrap_or_default());
-        *held = Some(Cached {
-            at,
-            doing: doing.clone(),
+        let Ok(doing) = kept(&self.timeline, changed(path), || {
+            Ok::<_, Infallible>(Doing::load(path).unwrap_or_default())
         });
         doing
     }
@@ -135,24 +142,14 @@ impl AppState {
     /// The corpus survey, from memory unless the file has changed. `None` is a real
     /// answer: "not mined yet" is not "an artefact saying zero".
     pub fn reading(&self) -> Option<Arc<CorpusRead>> {
-        let path = self.cfg.reading_file.as_deref()?;
-        let path = std::path::Path::new(path);
-        let at = std::fs::metadata(path).and_then(|m| m.modified()).ok();
-        let mut held = self.reading.lock();
-        if let Some(cached) = held.as_ref()
-            && cached.at == at
-        {
-            return cached.reading.clone();
-        }
-        let reading = std::fs::read_to_string(path)
-            .ok()
-            .and_then(|text| serde_json::from_str::<CorpusRead>(&text).ok())
-            .map(Arc::new);
-        *held = Some(CachedReading {
-            at,
-            reading: reading.clone(),
+        let path = Path::new(self.cfg.reading_file.as_deref()?);
+        let Ok(reading) = kept(&self.reading, changed(path), || {
+            let survey = std::fs::read_to_string(path)
+                .ok()
+                .and_then(|text| serde_json::from_str::<CorpusRead>(&text).ok());
+            Ok::<_, Infallible>(survey.map(Arc::new))
         });
-        reading
+        (*reading).clone()
     }
 
     pub fn create_oauth_state(&self, return_to: Option<String>, retried: bool) -> String {

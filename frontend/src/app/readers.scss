@@ -1,0 +1,44 @@
+ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+li {
+  display: grid;
+  grid-template-columns: 5.5rem 1fr 2.5rem;
+  gap: 12px;
+  align-items: center;
+  font: var(--mat-sys-body-medium);
+}
+
+.none {
+  display: block;
+  color: var(--quiet);
+}
+
+.session {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bar > span {
+  display: block;
+  height: 10px;
+  min-width: 2px;
+  // Square where it starts, round where the value is.
+  border-radius: 0 4px 4px 0;
+  background: var(--mat-sys-primary);
+}
+
+.reads {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+  color: var(--quiet);
+}
+
+// Material pads a text button; its words line up with the list's all the same.
+button {
+  margin-inline-start: -12px;
+}

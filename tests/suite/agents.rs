@@ -667,11 +667,11 @@ fn opening_a_memory_is_attributed_to_that_memory_not_to_a_project() {
 }
 
 /// A day on which an agent opened more than [`SWEEP`] distinct memories is an
-/// audit, not a find. A memory it opened only on such days is swept; one
-/// it also opened on an ordinary day is not, and another agent's ordinary open of
+/// audit, not reading. A memory it opened only then was not read by it; one it also
+/// opened on an ordinary day was, that day, and another agent's ordinary open of
 /// the same memory is unaffected.
 #[test]
-fn a_memory_opened_only_during_a_sweep_is_marked_swept() {
+fn a_memory_is_read_on_the_days_it_was_opened_outside_a_sweep() {
     let mut audit: Vec<String> = (0..=SWEEP)
         .map(|i| {
             call(
@@ -706,13 +706,14 @@ fn a_memory_opened_only_during_a_sweep_is_marked_swept() {
     );
     let named = |name: &str| agents.iter().find(|a| a.name == name).expect(name);
     let auditor = named("auditor");
-    assert!(auditor.swept.contains("reference_0"));
-    assert!(
-        !auditor.swept.contains("reference_1"),
-        "also opened on an ordinary day"
-    );
-    assert_eq!(auditor.swept.len(), SWEEP);
-    assert!(named("worker").swept.is_empty());
+    assert_eq!(auditor.memories.len(), SWEEP + 1);
+    let only: Vec<(&str, usize)> = auditor
+        .opened
+        .iter()
+        .map(|(m, n)| (m.as_str(), *n))
+        .collect();
+    assert_eq!(only, [("reference_1", 1)], "opened on an ordinary day too");
+    assert_eq!(named("worker").opened.get("reference_0"), Some(&1));
 }
 
 #[test]

@@ -6,28 +6,34 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { provideRouter } from '@angular/router';
 
 import { MemoryView } from './memory-view';
-import { MemoryPage } from './models';
+import { Card, MemoryPage } from './models';
 import { routes } from './app.routes';
+import { first } from './testing';
 
-/** A page with only the fields the header reads; the rest is not under test. */
+const card = (name: string, subject: string): Card => ({
+  name,
+  title: name,
+  description: '',
+  subject,
+  mtype: 'project',
+  reads: 0,
+  created: null,
+});
+
 function page(extra: Partial<MemoryPage> = {}): MemoryPage {
   return {
-    name: 'project_alpha',
-    description: '',
-    teaser: null,
-    role: null,
-    mtype: 'project',
+    ...card('project_alpha', 'river'),
+    title: 'The first one',
     modified: null,
-    created: null,
+    written_by: null,
+    readers: [],
+    near: [],
     html: '<p>Body.</p>',
-    backlinks: [],
-    outlinks: [],
-    dangling: [],
     ...extra,
   };
 }
 
-describe('MemoryView origin', () => {
+describe('MemoryView', () => {
   let fixture: ComponentFixture<MemoryView>;
 
   beforeEach(async () => {
@@ -51,28 +57,36 @@ describe('MemoryView origin', () => {
     return fixture.nativeElement as HTMLElement;
   }
 
-  it('names the agent that wrote the memory and links to the roster', async () => {
-    const el = await load(page({ origin: { session: 's1', agent: 'hardware' } }));
-    const link = el.querySelector('.origin a');
-    expect(link?.textContent).toContain('hardware');
-    expect(link?.getAttribute('href')).toBe('/agents');
+  it('says who wrote it and when it changed, and neither when it is not known', async () => {
+    const el = await load(page({ written_by: 'hardware', modified: '2026-12-27T09:00:00Z' }));
+    expect(el.querySelector('.meta')?.textContent.replace(/\s+/g, ' ').trim()).toBe(
+      'Written by hardware. Changed 27 December 2026.',
+    );
   });
 
-  it('says the session was pruned rather than showing a bare uuid', async () => {
-    // The id is not useful to read, but it IS the only identifier left, so it
-    // stays reachable on hover instead of being dropped.
-    const el = await load(page({ origin: { session: '2a48acfa-738d-4346-bf9f-6c1fb0e74809' } }));
-    const pruned = el.querySelector('.origin .pruned');
-    expect(pruned?.textContent).toContain('since pruned');
-    expect(pruned?.getAttribute('title')).toBe('2a48acfa-738d-4346-bf9f-6c1fb0e74809');
-    expect(el.querySelector('.origin a')).toBeNull();
-  });
-
-  it('shows nothing at all when the server withheld the origin', async () => {
-    // A memory that names no session: the field is absent, and absence must
-    // render as absence rather than as "written by undefined".
+  it('shows no line of facts when there are none', async () => {
     const el = await load(page());
-    expect(el.querySelector('.origin')).toBeNull();
-    expect(el.textContent).not.toContain('written by');
+    expect(el.querySelector('.meta')).toBeNull();
+  });
+
+  it('leads to its subject', async () => {
+    const el = await load(page());
+    expect(el.querySelector('.subject')?.getAttribute('href')).toBe('/s/river');
+  });
+
+  it('counts what it is connected to by subject, and lists one when it is tapped', async () => {
+    const el = await load(
+      page({ near: [card('a', 'boats'), card('b', 'river'), card('c', 'river')] }),
+    );
+    const chips = [...el.querySelectorAll('mat-chip-option')];
+    expect(chips.map((chip) => chip.textContent.replace(/\s+/g, ' ').trim())).toEqual([
+      'river 2',
+      'boats 1',
+    ]);
+    expect(el.querySelectorAll('app-memory-row').length).toBe(0);
+    first(chips).querySelector('button')?.click();
+    await fixture.whenStable();
+    const rows = [...el.querySelectorAll('app-memory-row a')].map((a) => a.getAttribute('href'));
+    expect(rows).toEqual(['/m/b', '/m/c']);
   });
 });

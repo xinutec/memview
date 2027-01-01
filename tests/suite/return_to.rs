@@ -155,6 +155,7 @@ mod retry {
             static_dir: None,
             couse_file: None,
             agents_file: None,
+            subjects_file: None,
         };
         memview::routes::router(AppState::new(cfg, reqwest::Client::new()))
     }

@@ -32,6 +32,7 @@ fn app_at(dir: &std::path::Path, nc: &str) -> AppState {
         static_dir: None,
         couse_file: None,
         agents_file: None,
+        subjects_file: None,
     };
     AppState::new(cfg, reqwest::Client::new())
 }
@@ -230,14 +231,13 @@ async fn the_owner_sees_which_agent_wrote_a_memory() {
     )
     .await;
     // The name is the whole point: a uuid says which session, not which agent.
-    assert!(owner.contains(r#""agent":"builder""#), "{owner}");
+    assert!(owner.contains(r#""written_by":"builder""#), "{owner}");
 }
 
 #[tokio::test]
-async fn an_origin_whose_session_was_pruned_keeps_its_id() {
-    // Claude Code deletes its own old sessions, so a memory outlives the
-    // transcript that wrote it. Showing the raw id beats showing nothing, and
-    // beats attributing it to whichever agent happens to sort first.
+async fn a_memory_whose_session_has_no_name_is_nobodys() {
+    // A memory outlives the transcript that wrote it. An id says nothing to a
+    // reader, and crediting whichever agent sorts first would be false.
     let dir = tempfile::tempdir().expect("tempdir");
     corpus_with_an_origin(dir.path());
     std::fs::write(
@@ -262,8 +262,7 @@ async fn an_origin_whose_session_was_pruned_keeps_its_id() {
         ("cookie", owner_cookie(&secret)),
     )
     .await;
-    assert!(owner.contains(r#""session":"s-pruned""#), "{owner}");
-    assert!(!owner.contains(r#""agent""#), "{owner}");
+    assert!(owner.contains(r#""written_by":null"#), "{owner}");
 }
 
 #[tokio::test]
@@ -277,6 +276,8 @@ async fn no_credential_reaches_nothing() {
         "/api/me",
         "/api/index",
         "/api/memories",
+        "/api/overview",
+        "/api/subject/project",
         "/api/memory/project_alpha",
         "/api/graph",
         "/api/search?q=x",

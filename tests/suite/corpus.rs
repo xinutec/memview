@@ -75,42 +75,31 @@ fn type_falls_back_to_the_filename_prefix_without_frontmatter() {
     assert_eq!(gamma.meta.description, "");
 }
 
+/// Every link in order, with its relation. `[[feedback_gamma|the habit]]` is piped
+/// AND wrapped across a source line; comrak renders it as one link, so this has to
+/// read it as one.
 #[test]
-fn outlinks_separate_written_memories_from_dangling_ones() {
+fn a_memorys_links_are_what_its_rendering_links() {
     let corpus = corpus();
     let alpha = corpus.get("project_alpha").expect("alpha present");
-    let (existing, dangling) = corpus.outlinks(alpha);
-    let mut names: Vec<&str> = existing.iter().map(|m| m.name.as_str()).collect();
-    names.sort_unstable();
-    // `[[feedback_gamma|the habit]]` is piped AND wrapped across a source line;
-    // comrak still renders it as one link, so the graph must resolve it too.
-    assert_eq!(names, ["feedback_gamma", "reference_beta"]);
-    // The misspelt relation dangles with its prefix intact — that is what makes
-    // a typo findable instead of leaving it to pass as an untyped link.
+    let links: Vec<(Option<&str>, &str)> = alpha
+        .links
+        .iter()
+        .map(|link| (link.relation.as_deref(), link.target.as_str()))
+        .collect();
     assert_eq!(
-        dangling,
-        ["project_not_written_yet", "superseeds:reference_beta"]
+        links,
+        [
+            (None, "reference_beta"),
+            (None, "feedback_gamma"),
+            (None, "project_not_written_yet"),
+            (Some("governs"), "feedback_gamma"),
+            (Some("because"), "reference_beta"),
+            // A misspelt relation keeps its prefix, so it names no memory and is
+            // found: read as a plain link, nobody would ever see the typo.
+            (None, "superseeds:reference_beta"),
+        ]
     );
-}
-
-#[test]
-fn backlinks_find_the_memories_pointing_here() {
-    let corpus = corpus();
-    let backlinks = corpus.backlinks("reference_beta");
-    let names: Vec<&str> = backlinks.iter().map(|m| m.name.as_str()).collect();
-    assert_eq!(names, ["project_alpha"]);
-    // Backlinks and outlinks agree: alpha's wrapped `[[feedback_gamma|…]]`
-    // counts from both directions.
-    let gamma_backlinks = corpus.backlinks("feedback_gamma");
-    let gamma_names: Vec<&str> = gamma_backlinks.iter().map(|m| m.name.as_str()).collect();
-    assert_eq!(gamma_names, ["project_alpha"]);
-    // A not-yet-written memory still collects backlinks — that's the signal for
-    // what's worth writing.
-    let pending = corpus.backlinks("project_not_written_yet");
-    assert_eq!(pending.len(), 1);
-    assert_eq!(pending[0].name, "project_alpha");
-    // A name nobody mentions has none.
-    assert!(corpus.backlinks("project_unmentioned").is_empty());
 }
 
 /// `Corpus::search` with no mined usage — which is what CI has, and what every
@@ -336,20 +325,6 @@ fn an_untyped_link_claims_nothing() {
         .expect("alpha links beta");
     // beta is linked plainly first, then as `because:`. Same rule as above.
     assert_eq!(edge.relation.as_deref(), Some("because"));
-}
-
-#[test]
-fn a_misspelt_relation_dangles_instead_of_passing_as_untyped() {
-    // The whole point of a closed vocabulary. `superseeds:reference_beta` must
-    // NOT resolve to reference_beta — a typo that silently degrades to a plain
-    // link is a typo nobody ever finds.
-    let corpus = corpus();
-    let doc = corpus.get("project_alpha").expect("alpha exists");
-    let (_, dangling) = corpus.outlinks(doc);
-    assert!(
-        dangling.iter().any(|d| d == "superseeds:reference_beta"),
-        "expected the typo to dangle, got {dangling:?}"
-    );
 }
 
 #[test]

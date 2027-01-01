@@ -20,6 +20,7 @@ pub mod error;
 pub mod filing;
 pub mod fresh;
 pub mod index_history;
+pub mod known;
 pub mod last_writer;
 pub mod lint;
 pub mod mine;

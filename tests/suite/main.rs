@@ -25,6 +25,7 @@ mod dates;
 mod filing;
 mod flags;
 mod index_history;
+mod known;
 mod lint;
 mod mine;
 mod parity;

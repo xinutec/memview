@@ -1,0 +1,16 @@
+<ul>
+  @for (by of shown(); track by.session) {
+    <li>
+      <span class="session">{{ by.session }}</span>
+      <span class="bar"><span [style.width.%]="(100 * by.reads) / most()"></span></span>
+      <span class="reads">{{ by.reads }}</span>
+    </li>
+  } @empty {
+    <li class="none">Nobody yet.</li>
+  }
+</ul>
+@if (readers().length > shown().length) {
+  <button matButton type="button" (click)="all.set(true)">
+    {{ readers().length - shown().length }} more
+  </button>
+}

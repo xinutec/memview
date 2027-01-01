@@ -82,6 +82,8 @@ pub fn router(state: AppState) -> Router {
         .route("/me", get(api::me))
         .route("/index", get(api::index))
         .route("/memories", get(api::memories))
+        .route("/overview", get(api::overview))
+        .route("/subject/{name}", get(api::subject))
         .route("/memory/{name}", get(api::memory))
         .route("/graph", get(api::graph))
         .route("/agents", get(api::agents))

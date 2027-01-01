@@ -37,24 +37,56 @@ export interface MemoryMeta {
   created: string | null;
 }
 
-/**
- * Which session wrote a memory, from its `originSessionId` frontmatter, and
- * the agent that session belongs to.
- */
-export interface Origin {
-  session: string;
-  /** Absent when the session's transcript has been pruned since. */
-  agent?: string;
+/** One memory, as a list shows it. */
+export interface Card {
+  name: string;
+  /** Its name in words. */
+  title: string;
+  /** Inline HTML, rendered by the server. */
+  description: string;
+  subject: string;
+  /** user | feedback | project | reference. */
+  mtype: string;
+  /** One read is one session opening it on one day, its sweeps left out. */
+  reads: number;
+  created: string | null;
 }
 
-export interface MemoryPage extends MemoryMeta {
+/** How often one session read something. */
+export interface ReadBy {
+  session: string;
+  reads: number;
+}
+
+/** A subject another is linked with, and by how many links. */
+export interface Near {
+  subject: string;
+  links: number;
+}
+
+/** Everything known about one subject. */
+export interface SubjectPage {
+  name: string;
+  /** `project`, `work`, `tools` or `you`. */
+  kind: string;
+  /** One line on what it holds. */
+  about: string;
+  /** Most read first. */
+  memories: Card[];
+  /** Most links first. */
+  near: Near[];
+  readers: ReadBy[];
+}
+
+/** One memory: what it says, who reads it and what it is connected to. */
+export interface MemoryPage extends Card {
+  modified: string | null;
+  /** The session that wrote it, when it is still known by a name. */
+  written_by: string | null;
+  readers: ReadBy[];
+  /** What it links and what links it, most read first. */
+  near: Card[];
   html: string;
-  backlinks: MemoryMeta[];
-  outlinks: MemoryMeta[];
-  /** Wikilink targets with no memory behind them. */
-  dangling: string[];
-  /** Absent when the memory names no session. */
-  origin?: Origin;
 }
 
 export interface IndexPage {

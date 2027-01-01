@@ -1,95 +1,51 @@
-.head {
-  .name {
-    font: var(--mat-sys-headline-small);
-    overflow-wrap: break-word;
-    margin: 8px 0 4px;
-  }
+.subject {
+  display: inline-flex;
+  align-items: center;
+  min-height: 48px;
+  color: var(--mat-sys-primary);
+  font: var(--mat-sys-label-large);
+  text-decoration: none;
 
-  .meta {
-    display: flex;
-    // Three items — pill, date, author — do not fit a phone on one line, and
-    // the row is the page header, so it would push the whole document sideways.
-    flex-wrap: wrap;
-    gap: 4px 12px;
-    align-items: baseline;
-
-    .type {
-      font: var(--mat-sys-label-small);
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
-      color: var(--mat-sys-primary);
-      border: 1px solid var(--mat-sys-outline-variant);
-      border-radius: 999px;
-      padding: 1px 10px;
-    }
-
-    .modified {
-      font: var(--mat-sys-body-small);
-      color: var(--mat-sys-on-surface-variant);
-    }
-
-    .origin {
-      font: var(--mat-sys-body-small);
-      color: var(--mat-sys-on-surface-variant);
-
-      a {
-        color: var(--mat-sys-primary);
-      }
-
-      // Named after what it is, not styled to look broken: a pruned session is
-      // an ordinary outcome, not a defect in the memory.
-      .pruned {
-        font-style: italic;
-      }
-    }
-  }
-
-  .description {
-    color: var(--mat-sys-on-surface-variant);
-    font-style: italic;
-    margin: 10px 0 0;
+  &:hover {
+    text-decoration: underline;
   }
 }
 
-.links {
-  margin-top: 1.5em;
-
-  h2 {
-    font: var(--mat-sys-title-small);
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-    color: var(--mat-sys-on-surface-variant);
-    margin-bottom: 0.4em;
-  }
-}
-
-.link-list {
-  list-style: none;
-  padding: 0;
+h1 {
+  font: var(--mat-sys-headline-medium);
   margin: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+  text-wrap: balance;
+  overflow-wrap: break-word;
+}
 
-  a {
-    color: var(--mat-sys-primary);
-    text-decoration: none;
-    overflow-wrap: anywhere;
+.lead {
+  font: var(--mat-sys-title-medium);
+  font-weight: 400;
+  line-height: 1.5;
+  margin: 12px 0 0;
+  overflow-wrap: break-word;
+}
 
-    &:hover {
-      text-decoration: underline;
-    }
-  }
+.meta {
+  font: var(--mat-sys-body-small);
+  color: var(--quiet);
+  margin: 12px 0 0;
+}
 
-  .desc {
-    display: block;
-    font: var(--mat-sys-body-small);
-    color: var(--mat-sys-on-surface-variant);
-  }
+h2 {
+  font: var(--mat-sys-title-small);
+  color: var(--quiet);
+  margin: 24px 0 8px;
+}
 
-  .dangling {
-    color: var(--mat-sys-on-surface-variant);
-  }
+.count {
+  color: var(--quiet);
+  margin-inline-start: 4px;
+}
+
+.md-content {
+  margin-top: 24px;
+  border-top: 1px solid var(--mat-sys-outline-variant);
 }
 
 .missing {
@@ -97,7 +53,6 @@
   padding-top: 15vh;
 
   h1 {
-    overflow-wrap: break-word;
     font: var(--mat-sys-title-large);
   }
 

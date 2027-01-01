@@ -292,6 +292,9 @@ fn one_agents_opens_can_be_subtracted_from_breadth() {
             },
         );
         agent
+            .opened
+            .insert("reference_looked_at_while_being_judged".to_string(), 1);
+        agent
     };
     let agents = [read("health"), read("memory"), read("memview")];
     let name = "reference_looked_at_while_being_judged";
@@ -342,8 +345,8 @@ fn an_agent_that_only_swept_a_memory_is_not_an_independent_find() {
                 ..Default::default()
             },
         );
-        if swept {
-            agent.swept.insert(name.to_string());
+        if !swept {
+            agent.opened.insert(name.to_string(), 1);
         }
         agent
     };

@@ -4,7 +4,7 @@
 # (the Mac is headless; localhost is useless from other machines).
 #
 # The mined artefacts are in `$HOME/.claude/memview/cache/`; a wrong path fails
-# nothing and serves a graph with no usage.
+# nothing and serves pages with no reads and no subjects.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -13,12 +13,13 @@ project="$HOME/.claude/projects/$(printf %s "$HOME/Code" | tr -c 'A-Za-z0-9-' -)
 MEMORY_DIR="${MEMORY_DIR:-$project/memory}"
 COUSE_FILE="${COUSE_FILE:-$project/couse.json}"
 AGENTS_FILE="${AGENTS_FILE:-$HOME/.claude/memview/cache/agents.json}"
+SUBJECTS_FILE="${SUBJECTS_FILE:-$HOME/.claude/memview/memory-subjects.json}"
 STATIC_DIR="${STATIC_DIR:-frontend/dist/memview-web/browser}"
 
-# Say which are missing, so half a graph is not mistaken for the view.
-for f in "$COUSE_FILE" "$AGENTS_FILE"; do
-  [ -r "$f" ] || echo "⚠ absent, so the graph loses what it feeds: $f" >&2
+# Say which are missing, so half a page is not mistaken for the view.
+for f in "$COUSE_FILE" "$AGENTS_FILE" "$SUBJECTS_FILE"; do
+  [ -r "$f" ] || echo "⚠ absent, so the pages lose what it feeds: $f" >&2
 done
 
-MEMORY_DIR="$MEMORY_DIR" COUSE_FILE="$COUSE_FILE" AGENTS_FILE="$AGENTS_FILE" \
-  STATIC_DIR="$STATIC_DIR" exec nix develop -c cargo run
+export MEMORY_DIR COUSE_FILE AGENTS_FILE SUBJECTS_FILE STATIC_DIR
+exec nix develop -c cargo run

@@ -208,40 +208,6 @@ impl Corpus {
         self.docs.values().map(|d| d.meta.clone()).collect()
     }
 
-    /// Names of memories whose body wikilinks to `name`. Reads the links parsed at
-    /// load, as `outlinks` does, so the two directions cannot disagree.
-    pub fn backlinks(&self, name: &str) -> Vec<MemoryMeta> {
-        self.docs
-            .values()
-            .filter(|d| d.meta.name != name && d.links.iter().any(|l| l.target == name))
-            .map(|d| d.meta.clone())
-            .collect()
-    }
-
-    /// `[[targets]]` referenced by this doc, split into existing and dangling.
-    pub fn outlinks(&self, doc: &MemoryDoc) -> (Vec<MemoryMeta>, Vec<String>) {
-        let mut existing = Vec::new();
-        let mut dangling = Vec::new();
-        for target in doc.links.iter().map(|l| l.target.clone()) {
-            if target == doc.meta.name {
-                continue;
-            }
-            match self.docs.get(&target) {
-                Some(d) => {
-                    if !existing.iter().any(|m: &MemoryMeta| m.name == target) {
-                        existing.push(d.meta.clone());
-                    }
-                }
-                None => {
-                    if !dangling.contains(&target) {
-                        dangling.push(target);
-                    }
-                }
-            }
-        }
-        (existing, dangling)
-    }
-
     /// Memories matching `query`, best first. Every term is required, unless that
     /// finds nothing — then any term, and `relaxed` says so.
     pub fn search(&self, query: &str, usage: &BTreeMap<String, Usage>) -> SearchResult {
@@ -289,8 +255,7 @@ impl Corpus {
         SearchResult { hits, relaxed }
     }
 
-    /// The whole corpus as a link graph, from the same links as
-    /// `backlinks`/`outlinks`. Dangling wikilinks are absent; `outlinks` keeps them visible.
+    /// The whole corpus as a link graph. Dangling wikilinks are absent.
     pub fn graph(&self) -> Graph {
         let (section_of, sections) = self
             .index_md
@@ -726,7 +691,7 @@ fn snippet_around(body: &str, pos: usize, match_len: usize) -> String {
 }
 
 /// Serialize a markdown field as inline HTML — see [`MemoryMeta::description`].
-fn as_inline_html<S: serde::Serializer>(md: &str, s: S) -> Result<S::Ok, S::Error> {
+pub(crate) fn as_inline_html<S: serde::Serializer>(md: &str, s: S) -> Result<S::Ok, S::Error> {
     s.serialize_str(&render_inline(md))
 }
 

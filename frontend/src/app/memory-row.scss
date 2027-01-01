@@ -1,0 +1,40 @@
+a {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 12px;
+  align-items: baseline;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--mat-sys-outline-variant);
+  color: inherit;
+  text-decoration: none;
+
+  &:hover .title,
+  &:focus-visible .title {
+    text-decoration: underline;
+  }
+}
+
+.title {
+  font: var(--mat-sys-title-medium);
+  overflow-wrap: break-word;
+  min-width: 0;
+}
+
+.reads,
+.subject {
+  font: var(--mat-sys-body-small);
+  color: var(--quiet);
+  white-space: nowrap;
+}
+
+// Two lines are enough to choose by; the memory's page has all of it.
+.says {
+  grid-column: 1 / -1;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font: var(--mat-sys-body-medium);
+  color: var(--quiet);
+  overflow-wrap: anywhere;
+}

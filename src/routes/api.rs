@@ -4,16 +4,14 @@ use axum::Json;
 use std::collections::BTreeMap;
 
 use axum::extract::{Path, Query, State};
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::access::Owner;
 use crate::error::AppError;
+use crate::known::{Card, Overview, ReadBy, SubjectPage};
 use crate::state::AppState;
-use crate::store::{Corpus, Graph, MemoryMeta, render_markdown};
-
-fn load_corpus(app: &AppState) -> Result<Corpus, AppError> {
-    Ok(Corpus::load(&app.cfg.memory_dir)?)
-}
+use crate::store::{Graph, MemoryMeta, render_markdown};
 
 /// GET /api/reading — the corpus survey. 404 rather than an empty body when
 /// nothing has been mined, so the view can say "not mined yet".
@@ -54,11 +52,11 @@ pub async fn index(
     State(app): State<AppState>,
     Owner(_): Owner,
 ) -> Result<Json<IndexPage>, AppError> {
-    let corpus = load_corpus(&app)?;
-    let md = corpus.index_md.ok_or(AppError::NotFound)?;
+    let known = app.known()?;
+    let md = known.corpus.index_md.as_ref().ok_or(AppError::NotFound)?;
     Ok(Json(IndexPage {
-        html: render_markdown(&md)?,
-        count: corpus.docs.len(),
+        html: render_markdown(md)?,
+        count: known.corpus.docs.len(),
     }))
 }
 
@@ -67,29 +65,58 @@ pub async fn memories(
     State(app): State<AppState>,
     Owner(_): Owner,
 ) -> Result<Json<Vec<MemoryMeta>>, AppError> {
-    Ok(Json(load_corpus(&app)?.list()))
+    Ok(Json(app.known()?.corpus.list()))
 }
 
-/// Who wrote a memory: its session, and that session's agent if still known.
-#[derive(Serialize)]
-pub struct Origin {
-    session: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    agent: Option<String>,
+/// GET /api/overview — every subject, how they are tied, who reads most and what
+/// is new.
+pub async fn overview(
+    State(app): State<AppState>,
+    Owner(_): Owner,
+) -> Result<Json<Overview>, AppError> {
+    Ok(Json(app.known()?.overview()))
 }
 
+/// GET /api/subject/{name} — everything known about one subject.
+pub async fn subject(
+    State(app): State<AppState>,
+    Owner(_): Owner,
+    Path(name): Path<String>,
+) -> Result<Json<SubjectPage>, AppError> {
+    let page = app.known()?.subject(&name).ok_or(AppError::NotFound)?;
+    Ok(Json(page))
+}
+
+/// One memory: what it says, who reads it and what it is connected to.
 #[derive(Serialize)]
 pub struct MemoryPage {
     #[serde(flatten)]
-    meta: MemoryMeta,
+    card: Card,
+    modified: Option<DateTime<Utc>>,
+    /// The session that wrote it, when it is still known by a name.
+    written_by: Option<String>,
+    readers: Vec<ReadBy>,
+    /// What it links and what links it, most read first.
+    near: Vec<Card>,
     html: String,
-    backlinks: Vec<MemoryMeta>,
-    outlinks: Vec<MemoryMeta>,
-    /// Wikilink targets not written yet — surfaced, not hidden.
-    dangling: Vec<String>,
-    /// The session that wrote it, and the agent it was, where the mine knows.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    origin: Option<Origin>,
+}
+
+/// GET /api/memory/{name}
+pub async fn memory(
+    State(app): State<AppState>,
+    Owner(_): Owner,
+    Path(name): Path<String>,
+) -> Result<Json<MemoryPage>, AppError> {
+    let known = app.known()?;
+    let page = known.memory(&name).ok_or(AppError::NotFound)?;
+    Ok(Json(MemoryPage {
+        html: render_markdown(&page.doc.body)?,
+        modified: page.doc.meta.modified,
+        card: page.card,
+        written_by: page.written_by,
+        readers: page.readers,
+        near: page.near,
+    }))
 }
 
 /// The agent roster, or an empty one when nothing has been mined — normal on a
@@ -102,39 +129,21 @@ fn roster(app: &AppState) -> crate::agents::Agents {
         .unwrap_or_default()
 }
 
-/// GET /api/memory/{name}
-pub async fn memory(
-    State(app): State<AppState>,
-    Owner(_): Owner,
-    Path(name): Path<String>,
-) -> Result<Json<MemoryPage>, AppError> {
-    let corpus = load_corpus(&app)?;
-    let doc = corpus.get(&name).ok_or(AppError::NotFound)?;
-    let (outlinks, dangling) = corpus.outlinks(doc);
-    let origin = doc.origin_session.as_ref().map(|session| Origin {
-        agent: roster(&app).name_of_session(session).map(str::to_string),
-        session: session.clone(),
-    });
-    Ok(Json(MemoryPage {
-        meta: doc.meta.clone(),
-        html: render_markdown(&doc.body)?,
-        backlinks: corpus.backlinks(&name),
-        outlinks,
-        dangling,
-        origin,
-    }))
-}
-
 /// GET /api/graph — the corpus as a link graph, in one payload: a layout needs
 /// every node first.
 pub async fn graph(State(app): State<AppState>, Owner(_): Owner) -> Result<Json<Graph>, AppError> {
-    let mut graph = load_corpus(&app)?.graph();
+    let known = app.known()?;
+    let mut graph = known.corpus.graph();
     if let Some(path) = &app.cfg.couse_file
         && let Some(couse) = crate::couse::CoUse::load(std::path::Path::new(path))
     {
         graph.as_of = Some(couse.generated);
         graph.usage = couse.usage;
         graph.affinities = couse.pairs;
+        // The roster's count: this mine sees the `Read` tool alone.
+        for (name, usage) in &mut graph.usage {
+            usage.reads = known.reads(name);
+        }
     }
     Ok(Json(graph))
 }
@@ -144,25 +153,14 @@ pub struct SearchQuery {
     q: String,
 }
 
-/// The mined per-memory usage, or an empty map — normal on a machine with no
-/// transcripts; only the ordering among comparable answers changes.
-fn usage_of(app: &AppState) -> BTreeMap<String, crate::couse::Usage> {
-    app.cfg
-        .couse_file
-        .as_deref()
-        .and_then(|p| crate::couse::CoUse::load(std::path::Path::new(p)))
-        .map(|c| c.usage)
-        .unwrap_or_default()
-}
-
 /// GET /api/search?q=
 pub async fn search(
     State(app): State<AppState>,
     Owner(_): Owner,
     Query(query): Query<SearchQuery>,
 ) -> Result<Json<crate::store::SearchResult>, AppError> {
-    let corpus = load_corpus(&app)?;
-    Ok(Json(corpus.search(&query.q, &usage_of(&app))))
+    let known = app.known()?;
+    Ok(Json(known.corpus.search(&query.q, &known.usage)))
 }
 
 /// GET /api/agents — which named session works where.

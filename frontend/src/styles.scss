@@ -1,6 +1,9 @@
 @use '@angular/material' as mat;
 
 html {
+  // Text beside the text that matters. Material's own second ink is all but the
+  // first one in dark, so a list of titles and sentences reads as one grey block.
+  --quiet: color-mix(in oklab, var(--mat-sys-on-surface) 68%, var(--mat-sys-surface));
   color-scheme: light dark;
   @include mat.theme(
     (
@@ -45,6 +48,15 @@ body {
 // layout suite can miss it. Stated once here rather than per component.
 mat-icon {
   flex-shrink: 0;
+}
+
+// Each page scrolls on its own, so that a new one starts at its top. The page is
+// the router's element, which no component's own styles reach.
+.content > router-outlet + * {
+  display: block;
+  height: 100%;
+  overflow-y: auto;
+  padding: 12px max(16px, (100% - 720px) / 2) 24px;
 }
 
 // Rendered-markdown content (innerHTML, so unscoped by view encapsulation).

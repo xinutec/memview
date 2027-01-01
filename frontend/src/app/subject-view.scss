@@ -1,0 +1,31 @@
+.about {
+  font: var(--mat-sys-title-medium);
+  font-weight: 400;
+  margin: 8px 0 0;
+  text-wrap: pretty;
+}
+
+.facts {
+  font: var(--mat-sys-body-medium);
+  color: var(--quiet);
+  margin: 8px 0 0;
+
+  a {
+    color: var(--mat-sys-primary);
+  }
+}
+
+h2 {
+  font: var(--mat-sys-title-small);
+  color: var(--quiet);
+  margin: 24px 0 0;
+}
+
+// Material pads a text button; its words line up with the list's all the same.
+button {
+  margin-inline-start: -12px;
+}
+
+.failed {
+  color: var(--mat-sys-error);
+}

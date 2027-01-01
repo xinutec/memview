@@ -4,6 +4,7 @@ import { screens } from '@xinutec/ui-harness/routes';
 import ROUTES from './routes.json';
 import type {
   AgentsResult,
+  Card,
   CorpusRead,
   Evidence,
   GraphData,
@@ -12,6 +13,7 @@ import type {
   MemoryMeta,
   MemoryPage,
   SearchResult,
+  SubjectPage,
   Timeline,
 } from '../src/app/models';
 // The fleet-shared harness, published as @xinutec/ui-harness (source repo
@@ -96,21 +98,60 @@ const CYCLING = {
 } satisfies MemoryMeta;
 const MEMORIES = [LEAN, LAUNCHD, MAGIC, CYCLING] satisfies MemoryMeta[];
 
-/** A memory page with everything that can crowd the column: a long slug title,
+/** The same memories as a list shows them: by title, under a subject. */
+const card = (of: MemoryMeta, title: string, subject: string, reads: number): Card => ({
+  name: of.name,
+  title,
+  description: of.description,
+  subject,
+  mtype: of.mtype,
+  reads,
+  created: of.created,
+});
+const CARDS = [
+  card(LEAN, 'Verified core Lean', 'health', 412),
+  card(LAUNCHD, 'launchd on an external volume', 'mac', 96),
+  card(MAGIC, "No magic strings: use the upstream project's taxonomy", 'code', 7),
+  card(CYCLING, 'Cycling', 'health', 1),
+];
+
+/** A memory page with everything that can crowd the column: a long title,
  *  a long description, prose with inline code, a fenced block, a table, and
- *  both link panels. */
+ *  connections over several subjects. */
 const MEMORY_PAGE = {
-  ...LEAN,
+  ...card(
+    LEAN,
+    'A startup migration longer than the liveness probe restarts the pod',
+    'health',
+    412,
+  ),
+  modified: LEAN.modified,
+  written_by: 'health',
+  readers: [
+    { session: 'health', reads: 321 },
+    { session: '6f7c2f11-0000-4000-8000-000000000002', reads: 60 },
+    { session: 'memview', reads: 31 },
+  ],
+  near: CARDS,
   html: `<p>The <strong>verified core</strong> is a Lean 4 port of the walk matcher, proved
 bit-exact against the BigInt quant twin. Run it with <code>LEAN_PASSES=1</code>.</p>
 <pre><code>nix develop -c lake build &amp;&amp; ./verified_cli match --serve --timeout 30000ms</code></pre>
 <table><thead><tr><th>pass</th><th>tenants</th><th>status</th></tr></thead>
 <tbody><tr><td>rejectSpikes</td><td>5</td><td>serving</td></tr></tbody></table>
 <blockquote><p>739 verified calls, golden byte-identical under on.</p></blockquote>`,
-  backlinks: [LAUNCHD, MAGIC],
-  outlinks: [MAGIC, CYCLING],
-  dangling: ['project_lean_matcher_flip_soak'],
 } satisfies MemoryPage;
+
+const SUBJECT = {
+  name: 'health',
+  kind: 'project',
+  about: 'Where you were, how you slept and what your body did, and the program that works it out.',
+  memories: CARDS,
+  near: ['checking', 'choices', 'deploying', 'lean', 'databases', 'you'].map((subject, i) => ({
+    subject,
+    links: 40 - i,
+  })),
+  readers: MEMORY_PAGE.readers,
+} satisfies SubjectPage;
 
 const SEARCH = {
   hits: [
@@ -514,6 +555,7 @@ async function mockApi(page: Page): Promise<void> {
   await page.route('**/api/me', (r) => r.fulfill({ json: ME }));
   await page.route('**/api/index', (r) => r.fulfill({ json: INDEX }));
   await page.route('**/api/memories', (r) => r.fulfill({ json: MEMORIES }));
+  await page.route('**/api/subject/**', (r) => r.fulfill({ json: SUBJECT }));
   await page.route('**/api/memory/**', (r) => r.fulfill({ json: MEMORY_PAGE }));
   await page.route('**/api/graph', (r) => r.fulfill({ json: GRAPH }));
   await page.route('**/api/search**', (r) => r.fulfill({ json: SEARCH }));
@@ -531,6 +573,7 @@ const SCROLLERS: Readonly<Record<string, string[]>> = {
 /** Every screen in the route table (`routes.json`), not only those a test above opens. */
 for (const { route, url } of screens(ROUTES.routes, {
   name: 'project_health_verified_core_lean',
+  subject: 'health',
 })) {
   test(`back from ${route} as the first screen goes up`, async ({ page }) => {
     await mockApi(page);
@@ -582,20 +625,49 @@ test('index — dense link runs lay out cleanly @ phone width', async ({ page },
  */
 const MD_SCROLLERS = ['.md-content pre', '.md-content table'];
 
-test('memory page — long slug, code, table, link panels @ phone width', async ({
+test('memory page — long title, readers, connections, code, table @ phone width', async ({
   page,
 }, testInfo) => {
   await mockApi(page);
   await page.goto('/m/project_health_verified_core_lean');
-  // The page's own heading; the bar names the memory too.
-  await page
-    .locator('main')
-    .getByRole('heading', { name: 'project_health_verified_core_lean' })
-    .waitFor();
-  await page.getByText('Linked from').waitFor();
-  // A memory is below the index: the bar leads up to it (@xinutec/ui-scaffold).
+  await page.getByRole('heading', { name: MEMORY_PAGE.title }).waitFor();
   await expectUpInTheBar(page);
+  await page.getByText('Connected to 4 others, in').waitFor();
   await expectCleanLayout(page, testInfo, { allow: MD_SCROLLERS });
+  // A subject's connected memories are in place, under it.
+  await page.getByRole('option', { name: 'health' }).click();
+  await expect(page.locator('app-memory-row')).toHaveCount(2);
+  await expectCleanLayout(page, testInfo, { allow: MD_SCROLLERS });
+});
+
+/** One memory leads to another in the same view, which the router keeps: without
+ *  the reset, the next one opens as far down as the last was read. */
+test('memory page — the next memory starts at its top @ phone width', async ({ page }) => {
+  await mockApi(page);
+  await page.goto('/m/project_health_verified_core_lean');
+  await page.getByRole('option', { name: 'mac' }).click();
+  const view = page.locator('app-memory-view');
+  await view.evaluate((el) => (el.scrollTop = 100));
+  await expect.poll(() => view.evaluate((el) => el.scrollTop)).toBe(100);
+  await page.locator('app-memory-row a').click();
+  await page.waitForURL('**/m/reference_launchd_tcc_external_volume');
+  await expect.poll(() => view.evaluate((el) => el.scrollTop)).toBe(0);
+});
+
+test('subject page — long titles beside counts, groups by type @ phone width', async ({
+  page,
+}, testInfo) => {
+  await mockApi(page);
+  await page.goto('/s/health');
+  await page.getByText('Read most by').waitFor();
+  await expect(page.getByRole('heading', { level: 2 })).toHaveText([
+    'About you',
+    'What it is and where it stands',
+    'How you want it done',
+    'How things work',
+  ]);
+  await expectUpInTheBar(page);
+  await expectCleanLayout(page, testInfo);
 });
 
 test('all list — type filters + long slugs @ phone width', async ({ page }, testInfo) => {

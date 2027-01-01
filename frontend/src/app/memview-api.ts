@@ -12,6 +12,7 @@ import {
   CorpusRead,
   Evidence,
   SearchResult,
+  SubjectPage,
   Timeline,
   WorkMatch,
 } from './models';
@@ -35,6 +36,10 @@ export class MemviewApi {
 
   memories(): Observable<MemoryMeta[]> {
     return this.http.get<MemoryMeta[]>('/api/memories');
+  }
+
+  subject(name: string): Observable<SubjectPage> {
+    return this.http.get<SubjectPage>(`/api/subject/${encodeURIComponent(name)}`);
   }
 
   memory(name: string): Observable<MemoryPage> {

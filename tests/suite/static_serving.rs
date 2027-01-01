@@ -54,6 +54,7 @@ fn app(dir: &std::path::Path) -> AppState {
         static_dir: Some(static_dir.to_string_lossy().into_owned()),
         couse_file: None,
         agents_file: None,
+        subjects_file: None,
     };
     AppState::new(cfg, reqwest::Client::new())
 }

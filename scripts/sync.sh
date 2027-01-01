@@ -87,6 +87,15 @@ else
   echo "no agent artefact at $AGENTS — skipping (mine it with: cargo run --release --bin agents)"
 fi
 
+# What each memory is about: the record the front page and the subjects are drawn
+# from. Written by a session, not mined; private, as it names the memories.
+SUBJECTS="${SUBJECTS_FILE:-$HOME/.claude/memview/memory-subjects.json}"
+if [[ -f $SUBJECTS ]]; then
+  push_json subjects "$SUBJECTS" /state/subjects.json
+else
+  echo "no record of subjects at $SUBJECTS — skipping; the pages go by the memories' types"
+fi
+
 # What each session did, in order, and how it turned out; typed fields only, no
 # command, prompt or output text.
 DOING="${DOING_FILE:-$HOME/.claude/memview/cache/doing.json}"

@@ -169,7 +169,7 @@ pub struct Breadth {
     /// Agents whose only evidence is an open that cannot be proved.
     pub unprovable: usize,
     /// Of `proven`, the agents that opened it outside a sweep
-    /// ([`crate::agents::Agent::swept`]). Shown, not yet scored (#1735).
+    /// ([`crate::agents::Agent::opened`]).
     pub unswept: usize,
 }
 
@@ -186,7 +186,7 @@ pub fn breadth(agents: &[crate::agents::Agent], memory: &str, excluding: Option<
         };
         if use_.reads > 0 {
             out.proven += 1;
-            if !agent.swept.contains(memory) {
+            if agent.opened.contains_key(memory) {
                 out.unswept += 1;
             }
         } else if use_.maybe_reads > 0 {

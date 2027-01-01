@@ -1,3 +1,13 @@
 {
-  "routes": ["/", "/m/:name", "/all", "/graph", "/agents", "/doing", "/reader", "/search"]
+  "routes": [
+    "/",
+    "/s/:subject",
+    "/m/:name",
+    "/all",
+    "/graph",
+    "/agents",
+    "/doing",
+    "/reader",
+    "/search"
+  ]
 }

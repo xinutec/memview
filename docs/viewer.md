@@ -4,8 +4,7 @@ Read-only front end for the Claude memory corpus: markdown with YAML
 frontmatter, `[[wikilink]]` references and a curated `MEMORY.md` index.
 
 **Backend** Rust (axum), comrak for markdown; wikilinks and `(file.md)` index
-links rewritten to `/m/<name>`. The corpus is re-read on every request — a live
-session writes memories, and staleness beats the read cost.
+links rewritten to `/m/<name>`.
 
 **Frontend** Angular 22 + Material, zoneless, `frontend/`. Fonts are
 self-contained: it must render over the VPN with no third-party fetch.
@@ -21,7 +20,8 @@ snippet was reported as a link. Do not add a fourth.
 | route | what |
 | --- | --- |
 | `/` | MEMORY.md, the curated index |
-| `/m/<name>` | one memory, with backlinks, outlinks, dangling links |
+| `/s/<subject>` | everything known about one subject: its memories by type, most read first |
+| `/m/<name>` | one memory: what it says, who reads it, what it is connected to, and its text |
 | `/all` | every memory, grouped by type |
 | `/search` | substring search with snippets |
 | `/graph` | the corpus as a 3D link graph |
@@ -34,6 +34,31 @@ stray `<li>`, and links are unwrapped to their text — one hit, one destination
 and a second link in a preview is an ambiguous phone tap target. Parsed by
 comrak, never pattern-matched: `project_kubes_dhall_model` must not become
 emphasis at its underscores.
+
+## Subjects, titles and reads
+
+`src/known.rs` arranges the corpus for a person, where `MEMORY.md` is written for
+a session.
+
+- **A memory is about one subject**, which a record beside the corpus says
+  (`SUBJECTS_FILE`): `{"subjects": {name: {kind, about, called}}, "memories":
+  {memory: subject}, "titles": {memory: title}}`. A session writes it. It is not in the
+  memories' own files because those are their authors' to change, and not in this
+  repository because it names them.
+- **Who reads a memory most is not what it is about.** That was the first design:
+  against eighty memories sorted by hand it was right for a third. Most memories are
+  lessons any session may need, and belong to none.
+- **A memory the record does not name** goes where its links and the memories named
+  like it are (`place`). To sort it otherwise, add a line to the record.
+- **A title is the memory's name in words**, spelled as the corpus spells them and
+  without its subject, which always stands beside it.
+- **One read is one session opening a memory on one day.** Opening a long file in
+  pieces all afternoon is one; a day on which a session opened more than
+  `agents::SWEEP` memories is an audit and is none. Counted in openings, the session
+  that tidies the corpus was the top reader of a quarter of it.
+
+The corpus is looked at on every request and read again when a file changed: a live
+session writes memories, and staleness would be worse than the look.
 
 ## The graph
 
@@ -72,7 +97,8 @@ secretKeyRefs: a pod refusing to start beats one starting unguarded.
 | `BIND_ADDR` | `0.0.0.0:8091` | listen address |
 | `STATIC_DIR` | unset | built SPA to serve; unset = API-only |
 | `AGENTS_FILE` | unset | mined roster; unset = `/agents` serves nothing |
-| `DOING_FILE` | unset | mined timeline; the one cached artefact, on mtime |
+| `SUBJECTS_FILE` | unset | what each memory is about; unset = pages go by type |
+| `DOING_FILE` | unset | mined timeline; held until the file changes |
 | `COUSE_FILE` | unset | mined co-use counts |
 | `SESSION_SECRET` | unset | enables auth; HMAC key for cookies |
 | `NC_BASE_URL` / `NC_CLIENT_ID` / `NC_CLIENT_SECRET` / `NC_REDIRECT_URI` | — | NC OAuth2 client, required once auth is on |
@@ -122,9 +148,6 @@ down, and is promoted to error in a one-word edit at zero. Read the count off
   `~/Archive/<repo>`, so a true positive is fixed by saying where something went,
   never by silencing. Claims are gathered per top-level block — flattening a
   document let one archive banner clear every stale path below it.
-
-⚠ `MemoryMeta.modified` is the file's **mtime**, not the frontmatter field of the
-same name. A lint written against the wrong one can never fire.
 
 ## Development
 

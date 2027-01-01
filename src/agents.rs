@@ -56,10 +56,11 @@ pub struct Agent {
     /// CONSULTED, where `reads`/`writes` say where it is responsible.
     #[serde(default)]
     pub memories: BTreeMap<String, MemoryUse>,
-    /// Memories this agent opened only on sweep days — reached by an audit, not found.
-    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
-    pub swept: BTreeSet<String>,
-    /// Days in the last [`RETURN_WINDOW`] this agent opened each memory outside a sweep.
+    /// Days this agent opened each memory outside a sweep: what it reads. One it
+    /// reached only in an audit is in [`memories`](Self::memories) and not here.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub opened: BTreeMap<String, usize>,
+    /// The same, over the last [`RETURN_WINDOW`] days.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub returned: BTreeMap<String, usize>,
     /// Recency-weighted days present, per project — the ordering signal. See
@@ -1719,7 +1720,7 @@ pub fn scan_resumed(
     let mut memory_read_days: BTreeMap<String, DaySet> = BTreeMap::new();
     let mut memory_edit_days: BTreeMap<String, DaySet> = BTreeMap::new();
     for agent in by_name.values_mut() {
-        agent.swept.clear();
+        agent.opened.clear();
         agent.returned.clear();
     }
     for (name, seen) in &days {
@@ -1752,28 +1753,22 @@ pub fn scan_resumed(
                 .recent_writes
                 .insert(project.clone(), recency(when, today));
         }
-        let mut opened: BTreeMap<i64, usize> = BTreeMap::new();
+        let mut distinct: BTreeMap<i64, usize> = BTreeMap::new();
         for day in seen.memory_reads.values().flatten() {
-            *opened.entry(*day).or_default() += 1;
+            *distinct.entry(*day).or_default() += 1;
         }
-        agent.swept = seen
-            .memory_reads
-            .iter()
-            .filter(|(_, when)| when.iter().all(|day| opened[day] > SWEEP))
-            .map(|(memory, _)| memory.clone())
-            .collect();
-        agent.returned = seen
-            .memory_reads
-            .iter()
-            .map(|(memory, when)| {
-                let days = when
-                    .iter()
-                    .filter(|day| today - **day < RETURN_WINDOW && opened[*day] <= SWEEP)
-                    .count();
-                (memory.clone(), days)
-            })
-            .filter(|(_, days)| *days > 0)
-            .collect();
+        let since = |first: i64| -> BTreeMap<String, usize> {
+            seen.memory_reads
+                .iter()
+                .map(|(memory, when)| {
+                    let days = when.range(first..).filter(|day| distinct[*day] <= SWEEP);
+                    (memory.clone(), days.count())
+                })
+                .filter(|(_, days)| *days > 0)
+                .collect()
+        };
+        agent.opened = since(i64::MIN);
+        agent.returned = since(today - RETURN_WINDOW + 1);
     }
 
     // Every transcript has been read, so "who saw this hash first" has an answer;

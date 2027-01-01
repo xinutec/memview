@@ -23,25 +23,21 @@ async fn main() -> Result<()> {
         }
         None => tracing::warn!("auth NOT configured — serving open (dev mode)"),
     }
-    // Fail fast on an unreadable corpus rather than 500ing every request.
-    //
-    // The count is explicitly "at startup". The corpus is re-read from disk on every
-    // request — deliberately, since a live Claude session writes memories and staleness
-    // would be worse than the read cost — so this number goes out of date the moment
-    // anything syncs.
-    let corpus = memview::store::Corpus::load(&cfg.memory_dir)?;
-    tracing::info!(
-        "corpus at startup: {} memories in {} (re-read per request)",
-        corpus.docs.len(),
-        cfg.memory_dir
-    );
-
     let http = reqwest::Client::builder()
         .connect_timeout(std::time::Duration::from_secs(15))
         .read_timeout(std::time::Duration::from_secs(120))
         .build()?;
     let bind_addr = cfg.bind_addr.clone();
-    let app = routes::router(AppState::new(cfg, http));
+    let state = AppState::new(cfg, http);
+    // An unreadable corpus stops it here rather than failing every request, and the
+    // first page does not wait for the files to be read.
+    let known = state.known()?;
+    tracing::info!(
+        "{} memories in {} at startup; read again when one changes",
+        known.corpus.docs.len(),
+        state.cfg.memory_dir
+    );
+    let app = routes::router(state);
 
     let listener = tokio::net::TcpListener::bind(&bind_addr).await?;
     tracing::info!("memview listening on {bind_addr}");

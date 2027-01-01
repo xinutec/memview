@@ -1,0 +1,35 @@
+@if (page(); as p) {
+  @if (p.about) {
+    <p class="about">{{ p.about }}</p>
+  }
+  <p class="facts">
+    {{ p.memories.length }} {{ p.memories.length === 1 ? 'memory' : 'memories' }}.
+    @if (mostly()) {
+      Read most by {{ mostly() }}.
+    }
+    @if (p.near.length) {
+      Close to
+      @for (n of p.near.slice(0, 5); track n.subject) {
+        <a [routerLink]="['/s', n.subject]">{{ n.subject }}</a>{{ $last ? '.' : ', ' }}
+      }
+    }
+  </p>
+
+  @for (group of groups(); track group.mtype) {
+    <section>
+      @if (groups().length > 1) {
+        <h2>{{ group.heading }}</h2>
+      }
+      @for (card of group.shown; track card.name) {
+        <app-memory-row [card]="card" />
+      }
+      @if (group.hidden) {
+        <button matButton type="button" (click)="open(group.mtype)">{{ group.hidden }} more</button>
+      }
+    </section>
+  }
+} @else if (failed(); as why) {
+  <p class="failed">{{ why }}</p>
+} @else {
+  <mat-progress-bar mode="indeterminate" />
+}
