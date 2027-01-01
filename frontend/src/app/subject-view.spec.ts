@@ -46,15 +46,15 @@ describe('SubjectView', () => {
     fixture = TestBed.createComponent(SubjectView);
   });
 
-  async function open(): Promise<HTMLElement> {
+  function open(): HTMLElement {
     fixture.componentRef.setInput('subject', 'with you');
-    await fixture.whenStable();
+    TestBed.tick();
     return fixture.nativeElement as HTMLElement;
   }
   const request = () => TestBed.inject(HttpTestingController).expectOne('/api/subject/with%20you');
 
   it('lists each type under its own heading, and the rest of a long one when asked', async () => {
-    const el = await open();
+    const el = open();
     request().flush(page({ memories: [...cards('reference', 2), ...cards('project', 12)] }));
     await fixture.whenStable();
     expect([...el.querySelectorAll('h2')].map((h) => h.textContent)).toEqual([
@@ -71,7 +71,7 @@ describe('SubjectView', () => {
   });
 
   it('needs no heading for one type, and hides no single row', async () => {
-    const el = await open();
+    const el = open();
     request().flush(page({ memories: cards('feedback', 9) }));
     await fixture.whenStable();
     expect(el.querySelector('h2')).toBeNull();
@@ -79,7 +79,7 @@ describe('SubjectView', () => {
   });
 
   it('says in a sentence who reads it and what it is close to', async () => {
-    const el = await open();
+    const el = open();
     request().flush(
       page({
         memories: cards('project', 1),
@@ -95,21 +95,24 @@ describe('SubjectView', () => {
     );
     await fixture.whenStable();
     expect(el.querySelector('.facts')?.textContent.replace(/\s+/g, ' ').trim()).toBe(
-      '1 memory. Read most by boats, maps and hills. Close to boats, with you.',
+      '1 memory. Read most by boats, maps and hills. Close to boats and with you.',
     );
     expect([...el.querySelectorAll('.facts a')].map((a) => a.getAttribute('href'))).toEqual([
+      '/by/boats',
+      '/by/maps',
+      '/by/hills',
       '/s/boats',
       '/s/with%20you',
     ]);
   });
 
   it('tells a subject that is not there from a server that did not answer', async () => {
-    let el = await open();
+    let el = open();
     request().flush(null, { status: 404, statusText: 'Not Found' });
     await fixture.whenStable();
     expect(el.textContent).toContain('Nothing is known under this name');
     fixture.componentRef.setInput('subject', 'river');
-    await fixture.whenStable();
+    TestBed.tick();
     TestBed.inject(HttpTestingController)
       .expectOne('/api/subject/river')
       .flush(null, { status: 502, statusText: 'Bad Gateway' });

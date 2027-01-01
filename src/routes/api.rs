@@ -8,10 +8,11 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::access::Owner;
+use crate::agents::{Agents, WorkMatch};
 use crate::error::AppError;
-use crate::known::{Card, FrontPage, ReadBy, SubjectPage};
+use crate::known::{Card, FrontPage, ReadBy, SessionPage, SubjectPage};
 use crate::state::AppState;
-use crate::store::{render_inline, render_markdown, render_titled};
+use crate::store::{passage, render_inline, render_markdown, render_titled};
 
 /// GET /api/reading — the corpus survey. 404 rather than an empty body when
 /// nothing has been mined, so the view can say "not mined yet".
@@ -79,6 +80,16 @@ pub async fn subject(
     Ok(Json(page))
 }
 
+/// GET /api/session/{name} — what one session reads.
+pub async fn session(
+    State(app): State<AppState>,
+    Owner(_): Owner,
+    Path(name): Path<String>,
+) -> Result<Json<SessionPage>, AppError> {
+    let page = app.known()?.session(&name).ok_or(AppError::NotFound)?;
+    Ok(Json(page))
+}
+
 /// One memory: what it says, who reads it and what it is connected to.
 #[derive(Serialize)]
 pub struct MemoryPage {
@@ -117,16 +128,6 @@ pub async fn memory(
     }))
 }
 
-/// The agent roster, or an empty one when nothing has been mined — normal on a
-/// fresh checkout or CI.
-fn roster(app: &AppState) -> crate::agents::Agents {
-    app.cfg
-        .agents_file
-        .as_deref()
-        .and_then(|p| crate::agents::Agents::load(std::path::Path::new(p)))
-        .unwrap_or_default()
-}
-
 #[derive(Deserialize)]
 pub struct SearchQuery {
     q: String,
@@ -137,14 +138,21 @@ pub struct SearchQuery {
 pub struct Hit {
     #[serde(flatten)]
     card: Card,
-    /// The passage that matched, when it is in the text.
-    snippet: Option<String>,
+    /// Where its text has what was searched for, as inline HTML.
+    passage: Option<String>,
 }
+
+/// How many memories a search shows. Of 150 memories looked for by a word of their
+/// name, 149 were among so many, and a common word is in hundreds.
+const BEST: usize = 50;
 
 /// What a search found, and whether it had to widen the question to find it.
 #[derive(Serialize)]
 pub struct Found {
+    /// The best of them, best first.
     hits: Vec<Hit>,
+    /// How many there are.
+    found: usize,
     /// Nothing matched every term, so these match some. The page says so.
     relaxed: bool,
 }
@@ -158,24 +166,18 @@ pub async fn search(
     let known = app.known()?;
     let found = known.corpus.search(&query.q, &known.usage);
     Ok(Json(Found {
+        found: found.hits.len(),
         hits: found
             .hits
-            .into_iter()
+            .iter()
+            .take(BEST)
             .map(|hit| Hit {
                 card: known.card(hit.doc),
-                snippet: hit.snippet,
+                passage: passage(&hit.doc.body, &query.q, |name| known.title(name)),
             })
             .collect(),
         relaxed: found.relaxed,
     }))
-}
-
-/// GET /api/agents — which named session works where.
-pub async fn agents(
-    State(app): State<AppState>,
-    Owner(_): Owner,
-) -> Result<Json<crate::agents::Agents>, AppError> {
-    Ok(Json(roster(&app)))
 }
 
 /// GET /api/work?q= — who has been changing the files a query names. The
@@ -184,8 +186,15 @@ pub async fn work(
     State(app): State<AppState>,
     Owner(_): Owner,
     Query(query): Query<SearchQuery>,
-) -> Result<Json<Vec<crate::agents::WorkMatch>>, AppError> {
-    Ok(Json(roster(&app).who_works_on(&query.q)))
+) -> Result<Json<Vec<WorkMatch>>, AppError> {
+    // Nothing mined is normal on a fresh checkout, and then nobody works on anything.
+    let roster = app
+        .cfg
+        .agents_file
+        .as_deref()
+        .and_then(|path| Agents::load(std::path::Path::new(path)))
+        .unwrap_or_default();
+    Ok(Json(roster.who_works_on(&query.q)))
 }
 
 /// What to show of the timeline. Every field narrows it; none is required.

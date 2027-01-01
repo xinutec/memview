@@ -21,23 +21,28 @@ snippet was reported as a link. Do not add a fourth.
 | --- | --- |
 | `/` | everything known: the map of subjects, what is new, who reads most |
 | `/s/<subject>` | everything known about one subject: its memories by type, most read first |
+| `/by/<session>` | what one session reads, most first, and which projects it works in |
+| `/search?q=` | the memories that have a word, and which sessions work on files of that name |
 | `/m/<name>` | one memory: what it says, who reads it, what it is connected to, and its text |
-| `/search` | full-text search with snippets |
 | `/index` | MEMORY.md, as a session is given it |
-| `/agents` | which named session works where |
-| `/doing` | what the fleet's sessions did, turn by turn, and which files each touched |
+| `/doing` | what the fleet's sessions did, turn by turn, and which files each touched (⚠ below) |
 | `/reader` | what the reader makes of every shell command the fleet has run |
 
-The first three are one component's (`library.ts`): the map, a subject and a memory
-each lead to the next, and as many as fit stand side by side — one on a phone, two
-on a tablet, three on a laptop. A column that is not on view is kept, so a list is
-gone back to where it was left.
+The first five are one component's (`library.ts`): the map, a list of memories and a
+memory each lead to the next, and as many as fit stand side by side — one on a phone,
+two on a tablet, three on a laptop. A column that is not on view is kept, so a list is
+gone back to where it was left. A memory's address says which list it was opened from
+(`?q=`, `?session=`), and by itself it stands beside the list of its subject.
 
-Search hits render inline-only, so a snippet cut from a list yields words and no
-stray `<li>`, and links are unwrapped to their text — one hit, one destination,
-and a second link in a preview is an ambiguous phone tap target. Parsed by
-comrak, never pattern-matched: `project_kubes_dhall_model` must not become
-emphasis at its underscores.
+**A search shows the passage that has the word**: the text of its paragraph without
+markup, cut between words, the word in bold. Read by comrak and never
+pattern-matched: a window cut out of the markdown left one in four with stray
+asterisks, and most opened in the middle of a word. The best 50 are sent, as a common
+word is in hundreds.
+
+⚠ **`/doing` is not in the menu: opening it takes the site down.** It and `/api/effects`
+hold the nightly mine's two exports whole, over 300 MB where the pod may have 256, and
+the kernel stops the server.
 
 ## Subjects, titles and reads
 
@@ -105,7 +110,7 @@ secretKeyRefs: a pod refusing to start beats one starting unguarded.
 | `MEMORY_DIR` | (required) | corpus directory |
 | `BIND_ADDR` | `0.0.0.0:8091` | listen address |
 | `STATIC_DIR` | unset | built SPA to serve; unset = API-only |
-| `AGENTS_FILE` | unset | mined roster; unset = `/agents` serves nothing |
+| `AGENTS_FILE` | unset | mined roster; unset = nobody reads or works on anything |
 | `SUBJECTS_FILE` | unset | what each memory is about; unset = pages go by type |
 | `DOING_FILE` | unset | mined timeline; held until the file changes |
 | `COUSE_FILE` | unset | mined co-use counts |

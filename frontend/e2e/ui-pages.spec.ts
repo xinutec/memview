@@ -3,7 +3,6 @@ import { screens } from '@xinutec/ui-harness/routes';
 
 import ROUTES from './routes.json';
 import type {
-  AgentsResult,
   Card,
   CorpusRead,
   Evidence,
@@ -12,8 +11,10 @@ import type {
   Me,
   MemoryPage,
   FrontPage,
+  SessionPage,
   SubjectPage,
   Timeline,
+  WorkMatch,
 } from '../src/app/models';
 // The fleet-shared harness, published as @xinutec/ui-harness (source repo
 // ~/Code/ui-harness). Ships compiled JS, so it loads straight from node_modules.
@@ -165,78 +166,51 @@ const SEARCH = {
   hits: [
     {
       ...LEAN,
-      snippet:
-        '…proved bit-exact against the BigInt quant twin; the flip gate records accepted deltas rather than silently breaking golden byte-identity…',
+      passage:
+        '… proved bit-exact against the BigInt quant twin; the flip gate records accepted deltas rather than silently breaking golden <b>byte</b>-identity …',
     },
     {
       ...LAUNCHD,
-      snippet:
-        '…launchd + /Volumes/Backup: spawn exit 78; the child exec HANGS in dyld before main…',
+      passage:
+        'launchd on /Volumes/Backup: spawn exit 78; the child exec HANGS in dyld before <b>main</b> …',
     },
   ],
-  relaxed: false,
+  found: 340,
+  relaxed: true,
 } satisfies Found;
 
-/**
- * Agents at the sizes the real artefact reaches, because the totals line is a
- * run of numbers and words that only collides once the numbers are wide. Taken
- * from the live figures: five digits of shell reads, four of maybes, and the
- * whole provenance phrase after them. The second agent carries no maybes at all,
- * so both branches of the template are on screen at once.
- */
-const AGENTS = {
-  generated: '2026-08-07T12:00:00Z',
-  renames: {},
-  commits: 3120,
-  unattributed: 402,
-  agents: [
-    {
-      name: 'health',
-      transcripts: 41,
-      delegated: 18,
-      sessions: ['a'],
-      paths: { 'health/src/geo/annotate-road-matches.ts': { reads: 4820, edits: 3110 } },
-      shell_paths: {
-        'health/src/geo/velocity.ts': {
-          reads: 21689,
-          edits: 4114,
-          maybe_reads: 1942,
-          maybe_edits: 203,
-        },
+/** Long names, a renamed file and another machine: the widest the evidence gets. */
+const WORK = [
+  {
+    name: 'hardware',
+    edits: 47029,
+    reads: 197365,
+    matching: 4413,
+    files: [
+      {
+        path: 'health/src/geo/annotate-road-matches-against-the-walk-matcher.ts',
+        was: ['health/src/geo/road-matches.ts'],
+        edits: 3110,
+        reads: 4820,
       },
-      remote_paths: { 'odin:/etc/nixos/configuration.nix': { reads: 312, edits: 44 } },
-      commit_lines: {
-        'health/src/geo/velocity.ts': { added: 38104, deleted: 12960, commits: 214 },
-      },
-      commits: 214,
-      reads: { health: 4820 },
-      writes: { health: 3110 },
-      memories: { project_health_verified_core_lean: { reads: 96, edits: 41 } },
-      recent_reads: { health: 12 },
-      recent_writes: { health: 9 },
-      first: '2026-06-01T00:00:00Z',
-      last: '2026-08-07T00:00:00Z',
-    },
-    {
-      name: 'utterance',
-      transcripts: 6,
-      delegated: 0,
-      sessions: ['b'],
-      paths: { 'utterance/src/voice/tonnetz.ts': { reads: 210, edits: 88 } },
-      shell_paths: {},
-      remote_paths: {},
-      commit_lines: {},
-      commits: 0,
-      reads: { utterance: 210 },
-      writes: { utterance: 88 },
-      memories: { project_utterance_chord_dwell: { reads: 14, edits: 2 } },
-      recent_reads: { utterance: 3 },
-      recent_writes: { utterance: 2 },
-      first: '2026-07-19T00:00:00Z',
-      last: '2026-08-05T00:00:00Z',
-    },
-  ],
-} satisfies AgentsResult;
+      { path: '/etc/nixos/configuration.nix', host: 'odin', edits: 44, reads: 312 },
+    ],
+  },
+  ...['health', 'memview', 'dev-lint', 'recall'].map((name) => ({
+    name,
+    edits: 1,
+    reads: 1,
+    matching: 1,
+    files: [{ path: `${name}/main.rs`, edits: 1, reads: 1 }],
+  })),
+] satisfies WorkMatch[];
+
+const SESSION = {
+  name: 'hardware',
+  works_in: ['xinutec-infra', 'nixos-config', 'dev-lint'],
+  last: '2026-08-07T12:00:00Z',
+  memories: CARDS,
+} satisfies SessionPage;
 
 /**
  * A timeline page whose every row is a wrapping risk at 390px: a minute, a
@@ -490,7 +464,8 @@ async function mockApi(page: Page): Promise<void> {
   await page.route('**/api/subject/**', (r) => r.fulfill({ json: SUBJECT }));
   await page.route('**/api/memory/**', (r) => r.fulfill({ json: MEMORY_PAGE }));
   await page.route('**/api/search**', (r) => r.fulfill({ json: SEARCH }));
-  await page.route('**/api/agents', (r) => r.fulfill({ json: AGENTS }));
+  await page.route('**/api/session/**', (r) => r.fulfill({ json: SESSION }));
+  await page.route('**/api/work**', (r) => r.fulfill({ json: WORK }));
   await page.route('**/api/doing**', (r) => r.fulfill({ json: DOING }));
   await page.route('**/api/effects**', (r) => r.fulfill({ json: EFFECTS }));
   await page.route('**/api/reading', (r) => r.fulfill({ json: READING }));
@@ -505,6 +480,7 @@ const SCROLLERS: Readonly<Record<string, string[]>> = {
 for (const { route, url } of screens(ROUTES.routes, {
   name: 'project_health_verified_core_lean',
   subject: 'health',
+  session: 'hardware',
 })) {
   test(`back from ${route} as the first screen goes up`, async ({ page }) => {
     await mockApi(page);
@@ -683,21 +659,15 @@ test('subject page — long titles beside counts, groups by type @ phone width',
   await expectCleanLayout(page, testInfo);
 });
 
-/**
- * The agents page was the only one the harness never looked at, and it is the
- * densest text on the site: a totals line of five numbers and four phrases, then
- * a project row carrying a bar, two counts, a shell aside, an uncertainty aside
- * and a line delta. Every one of those is a wrapping risk at 390px.
- */
-test('agents — a dense totals line and its provenance @ phone width', async ({
+test('session page — what it reads, and from a name that leads there @ phone width', async ({
   page,
 }, testInfo) => {
   await mockApi(page);
-  await page.goto('/agents');
-  // Scoped to the row, because the page's own lede explains the shell reader in
-  // the same words the figure uses.
-  await page.locator('.totals .via-shell').first().waitFor();
-  await page.locator('.totals .maybe').first().waitFor();
+  await page.goto('/m/project_health_verified_core_lean');
+  await page.getByRole('link', { name: 'health 321' }).click();
+  await page.waitForURL('**/by/health');
+  await page.getByText('Most about health, mac and code.').waitFor();
+  await expectUpInTheBar(page);
   await expectCleanLayout(page, testInfo);
 });
 
@@ -763,11 +733,37 @@ test('timeline — seven facts on a row, and a turn opened @ phone width', async
   await expectCleanLayout(page, testInfo);
 });
 
-test('search results — passages under long titles @ phone width', async ({ page }, testInfo) => {
+test('search results — passages under long titles, and who works on it @ phone width', async ({
+  page,
+}, testInfo) => {
   await mockApi(page);
   await page.goto('/search?q=lean');
   await page.getByText('BigInt quant twin', { exact: false }).waitFor();
   await expectCleanLayout(page, testInfo);
+  await page.getByText('Who works on this: hardware, health, memview and 2 more').click();
+  await page.getByText('annotate-road-matches', { exact: false }).waitFor();
+  await expectCleanLayout(page, testInfo);
+});
+
+/** A list stays beside a memory opened from it, where by itself the memory has the
+ *  list of its subject. */
+test('results and what a session reads stay beside a memory opened from them', async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await mockApi(page);
+  await page.goto('/');
+  await page.getByPlaceholder('Search what is known').fill('lean');
+  await page.keyboard.press('Enter');
+  await page.locator('app-search-view app-memory-row a').first().click();
+  await page.getByRole('heading', { name: MEMORY_PAGE.title }).waitFor();
+  await expect(page.locator('app-search-view [aria-current]')).toHaveCount(1);
+  await expect(page.getByPlaceholder('Search what is known')).toHaveCount(1);
+  await expectCleanLayout(page, testInfo, { allow: MD_SCROLLERS });
+  await page.locator('app-memory-view').getByRole('link', { name: 'health 321' }).click();
+  await page.locator('app-session-view app-memory-row a').first().click();
+  await expect(page.locator('app-session-view [aria-current]')).toHaveCount(1);
+  await expect(page.locator('app-subject-view')).toHaveCount(0);
 });
 
 // The failure states, which no other case reaches: every test above mocks a
@@ -781,9 +777,6 @@ test('search — a failed search says so rather than "No matches." @ phone width
   await page.route('**/api/search**', (r) => r.fulfill({ status: 500, body: 'boom' }));
   await page.goto('/search?q=lean');
   await page.getByText("The search didn't run", { exact: false }).waitFor();
-  // The claim this replaces must be absent: rendering both would be worse than
-  // rendering only the wrong one.
-  await expect(page.locator('.empty')).toHaveCount(0);
   await expectCleanLayout(page, testInfo);
 });
 

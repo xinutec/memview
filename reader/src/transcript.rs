@@ -86,7 +86,7 @@ pub const AS_ACTOR: [&NameLine; 2] = [&AGENT_NAME, &CUSTOM_TITLE];
 //                           || firstPrompt          (agentName is never consulted)
 //
 // The console lists conversations to pick between, which is the picker's question;
-// `/agents` says who works where, which is the labeller's. Each keeps the behaviour
+// the roster says who works where, which is the labeller's. Each keeps the behaviour
 // it already had, and the order is now a stated decision instead of two independent
 // guesses that happened to agree.
 //

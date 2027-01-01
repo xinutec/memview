@@ -107,12 +107,6 @@ fn search_ranks_name_and_description_hits_above_body_hits() {
     let names: Vec<&str> = hits.iter().map(|h| h.doc.meta.name.as_str()).collect();
     // reference_beta matches on name+description; project_alpha only in body.
     assert_eq!(names, ["reference_beta", "project_alpha"]);
-    // The body hit quotes its surroundings, rendered — the wikilink around the
-    // term keeps its text and loses its brackets, because a snippet is read and
-    // not navigated.
-    let snippet = hits[1].snippet.as_ref().expect("body hit has a snippet");
-    assert!(snippet.contains("reference_beta"), "{snippet}");
-    assert!(!snippet.contains("[["), "{snippet}");
 }
 
 #[test]
@@ -122,47 +116,55 @@ fn search_is_case_insensitive_and_empty_for_no_query() {
     assert!(search(&corpus, "").is_empty());
 }
 
-#[test]
-fn search_snippets_survive_multibyte_bodies() {
-    // The snippet window is a byte range around the match; a corpus full of
-    // accented prose must not slice a character in half (that would panic).
-    let corpus = corpus();
-    let hits = search(&corpus, "naïve");
-    assert_eq!(hits.len(), 1);
-    assert!(hits[0].snippet.as_ref().expect("snippet").contains("naïve"));
+/// What a search shows of a memory's text.
+fn passage(body: &str, query: &str) -> String {
+    memview::store::passage(body, query, |name| {
+        (name == "project_river").then_some("The river")
+    })
+    .unwrap_or_default()
 }
 
 #[test]
-fn search_snippet_offset_survives_cased_multibyte_prefix() {
-    // 'İ' is 2 bytes but lowercases to "i̇" (3 bytes), so `body.to_lowercase()`
-    // is longer than `body` — and a match offset found in the lowercased copy
-    // points too far into the ORIGINAL. With enough such chars before the match,
-    // the drift exceeds the snippet's back-window and the naive offset would slice
-    // PAST the match entirely, dropping it from the snippet. The correct offset
-    // (found against the original) keeps it centred.
-    let dir = tempfile::tempdir().expect("tempdir");
-    let prefix = "İ ".repeat(120); // ~120 bytes of lowercase drift, > the 80-byte window
-    std::fs::write(
-        dir.path().join("MEMORY.md"),
-        "# Memory index\n- [p](project_drift.md)\n",
-    )
-    .expect("write index");
-    std::fs::write(
-        dir.path().join("project_drift.md"),
-        format!(
-            "---\nname: project_drift\ndescription: d\nmetadata:\n  type: project\n---\n\n{prefix}NEEDLETOKEN tail\n"
-        ),
-    )
-    .expect("write memory");
-
-    let corpus = Corpus::load(dir.path()).expect("loads");
-    let hits = search(&corpus, "needletoken");
-    assert_eq!(hits.len(), 1);
-    let snippet = hits[0].snippet.as_ref().expect("body snippet");
-    assert!(
-        snippet.contains("NEEDLETOKEN"),
-        "snippet windowed the wrong offset: {snippet:?}"
+fn a_passage_is_whole_words_without_markup_and_the_one_searched_for_in_bold() {
+    let body = "## Where it gets stuck\n\n\
+        - **The sharp edge, met twice now:** a phone that once left the house keeps its address, so\n  \
+        the `WiFi` has to be on before anything else is tried, which nobody does.\n\
+        - Another matter, which is no part of it.\n";
+    assert_eq!(
+        passage(body, "wifi"),
+        "… edge, met twice now: a phone that once left the house keeps its address, so the <b>WiFi</b> has to be on \
+         before anything else is tried, which nobody does."
     );
+    assert_eq!(
+        passage(
+            "| what | where |\n| --- | --- |\n| a boat | by the quay |\n",
+            "quay"
+        ),
+        "by the <b>quay</b>"
+    );
+    assert_eq!(passage(body, "wifi off"), passage(body, "wifi"));
+    assert_eq!(passage(body, "submarine"), "", "it is not in the text");
+    assert_eq!(
+        passage("A constraint holds. The strain of training shows.", "train"),
+        "A constraint holds. The strain of <b>train</b>ing shows."
+    );
+}
+
+#[test]
+fn a_passage_reads_a_link_as_a_title_and_shows_a_tag_as_text() {
+    assert_eq!(
+        passage("It runs by [[project_river]] in <b>April</b>.", "april"),
+        "It runs by The river in &lt;b&gt;<b>April</b>&lt;/b&gt;."
+    );
+}
+
+/// 'İ' is two bytes and its small letter three: a place found in a lowered copy is
+/// not the place in the text, and a window of bytes can end inside a letter.
+#[test]
+fn a_passage_is_found_where_the_letters_are_however_many_bytes_they_take() {
+    let found = passage(&format!("{}NEEDLE naïve", "İ ".repeat(120)), "needle");
+    assert!(found.ends_with("İ <b>NEEDLE</b> naïve"), "{found}");
+    assert!(passage("Un été naïf, très naïve.", "naïve").contains("<b>naïve</b>"));
 }
 
 #[test]

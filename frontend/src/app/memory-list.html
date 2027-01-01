@@ -1,0 +1,11 @@
+@for (card of shown(); track card.name) {
+  <app-memory-row
+    [card]="card"
+    [withSubject]="withSubject()"
+    [chosen]="card.name === chosen()"
+    [from]="from()"
+  />
+}
+@if (cards().length - shown().length; as hidden) {
+  <button matButton type="button" (click)="all.set(true)">{{ hidden }} more</button>
+}

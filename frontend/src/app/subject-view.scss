@@ -14,21 +14,16 @@ h1 {
   font: var(--mat-sys-body-medium);
   color: var(--quiet);
   margin: 8px 0 0;
+}
 
-  a {
-    color: var(--mat-sys-primary);
-  }
+section {
+  margin-top: 12px;
 }
 
 h2 {
   font: var(--mat-sys-title-small);
   color: var(--quiet);
   margin: 24px 0 0;
-}
-
-// Material pads a text button; its words line up with the list's all the same.
-button {
-  margin-inline-start: -12px;
 }
 
 .failed {

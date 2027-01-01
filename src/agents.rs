@@ -128,22 +128,14 @@ pub struct WorkMatch {
     /// Reads across the same files. Reported, never added to `edits`: consulting
     /// a subtree and being responsible for it are different claims.
     pub reads: usize,
-    /// Lines committed across the matching files, and their commits — beside the
-    /// counts, never added to them.
-    #[serde(default)]
-    pub added: usize,
-    #[serde(default)]
-    pub deleted: usize,
-    /// File changes committed, not commits: one commit touching four matching files
-    /// counts four, since the per-path record cannot recover a distinct count.
-    #[serde(default)]
-    pub file_commits: usize,
-    /// Machines this row's evidence touches, other than this one.
-    #[serde(default)]
-    pub hosts: Vec<String>,
-    /// The matching files, heaviest first — the evidence for the row above.
+    /// How many files match.
+    pub matching: usize,
+    /// The first [`SHOWN`] of them, heaviest first — the evidence for the row above.
     pub files: Vec<WorkFile>,
 }
+
+/// How many files stand as evidence for a session. A common word is in thousands.
+const SHOWN: usize = 5;
 
 /// One file a query matched, and how one agent used it.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -156,20 +148,9 @@ pub struct WorkFile {
     /// Every use, tool call and shell command together.
     pub reads: usize,
     pub edits: usize,
-    /// How much of the above came from a `Bash` call rather than `Write` and `Edit`,
-    /// so a file with forty changes and no tool edits reads as `sed` work, not a bug.
-    pub shell_reads: usize,
-    pub shell_edits: usize,
     /// The machine this file is on, when it is not this one. `None` is local.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host: Option<String>,
-    /// Lines this agent committed to the file, and in how many commits.
-    #[serde(default)]
-    pub added: usize,
-    #[serde(default)]
-    pub deleted: usize,
-    #[serde(default)]
-    pub commits: usize,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -463,76 +444,46 @@ impl Agents {
                     .get(path)
                     .is_some_and(|was| was.iter().any(|old| old.to_lowercase().contains(&needle)))
         };
+        // A command that may have touched a file is no work on it.
+        let used = |use_: &MemoryUse| use_.reads + use_.edits > 0;
         let mut out: Vec<WorkMatch> = self
             .agents
             .iter()
             .filter_map(|agent| {
                 // The two dimensions are unioned here, so a file used both ways is one row.
                 let mut merged: BTreeMap<&String, WorkFile> = BTreeMap::new();
-                let matching = |(path, _): &(&String, &MemoryUse)| -> bool { named(path) };
-                let blank = |path: &String| WorkFile {
-                    path: path.clone(),
-                    was: aliases
-                        .get(path)
-                        .map(|was| was.iter().map(|s| (*s).clone()).collect())
-                        .unwrap_or_default(),
-                    host: None,
-                    reads: 0,
-                    edits: 0,
-                    shell_reads: 0,
-                    shell_edits: 0,
-                    added: 0,
-                    deleted: 0,
-                    commits: 0,
-                };
-                for (path, use_) in agent.paths.iter().filter(matching) {
-                    let file = merged.entry(path).or_insert_with(|| blank(path));
+                for (path, use_) in agent.paths.iter().chain(&agent.shell_paths) {
+                    if !used(use_) || !named(path) {
+                        continue;
+                    }
+                    let file = merged.entry(path).or_insert_with(|| WorkFile {
+                        path: path.clone(),
+                        was: aliases
+                            .get(path)
+                            .map(|was| was.iter().map(|s| (*s).clone()).collect())
+                            .unwrap_or_default(),
+                        host: None,
+                        reads: 0,
+                        edits: 0,
+                    });
                     file.reads += use_.reads;
                     file.edits += use_.edits;
-                }
-                for (path, use_) in agent.shell_paths.iter().filter(matching) {
-                    let file = merged.entry(path).or_insert_with(|| blank(path));
-                    file.reads += use_.reads;
-                    file.edits += use_.edits;
-                    file.shell_reads = use_.reads;
-                    file.shell_edits = use_.edits;
-                }
-                // Committed lines are the same work measured a second way: attached to the
-                // row, never added to its counts.
-                for (path, delta) in agent.commit_lines.iter().filter(|(path, _)| named(path)) {
-                    let file = merged.entry(path).or_insert_with(|| blank(path));
-                    file.added = delta.added;
-                    file.deleted = delta.deleted;
-                    file.commits = delta.commits;
                 }
                 let mut files: Vec<WorkFile> = merged.into_values().collect();
                 // Work on other machines, each row saying which: a remote path is a different path.
-                let mut hosts: BTreeSet<String> = BTreeSet::new();
-                for (key, use_) in agent
-                    .remote_paths
-                    .iter()
-                    .filter(|(key, _)| key.to_lowercase().contains(&needle))
-                {
-                    let (host, path) = match key.split_once(':') {
-                        Some((host, path)) => (host.to_string(), path.to_string()),
-                        None => (String::new(), key.clone()),
-                    };
-                    hosts.insert(host.clone());
+                for (key, use_) in &agent.remote_paths {
+                    if !used(use_) || !key.to_lowercase().contains(&needle) {
+                        continue;
+                    }
+                    let (host, path) = key.split_once(':').unwrap_or(("", key));
                     files.push(WorkFile {
-                        path,
+                        path: path.to_string(),
                         // Renames are git's knowledge, and git is not watching
                         // the other machine.
                         was: Vec::new(),
-                        host: Some(host),
+                        host: Some(host.to_string()),
                         reads: use_.reads,
                         edits: use_.edits,
-                        // Remote use can only have come from an `ssh` payload,
-                        // so it is shell-derived by construction.
-                        shell_reads: use_.reads,
-                        shell_edits: use_.edits,
-                        added: 0,
-                        deleted: 0,
-                        commits: 0,
                     });
                 }
                 if files.is_empty() {
@@ -547,13 +498,10 @@ impl Agents {
                 });
                 Some(WorkMatch {
                     name: agent.name.clone(),
-                    hosts: hosts.into_iter().collect(),
                     edits: files.iter().map(|f| f.edits).sum(),
                     reads: files.iter().map(|f| f.reads).sum(),
-                    added: files.iter().map(|f| f.added).sum(),
-                    deleted: files.iter().map(|f| f.deleted).sum(),
-                    file_commits: files.iter().map(|f| f.commits).sum(),
-                    files,
+                    matching: files.len(),
+                    files: files.into_iter().take(SHOWN).collect(),
                 })
             })
             .collect();

@@ -42,8 +42,8 @@ product that needs a brand of its own.
 
 memview keeps the watching half and does not gain the talking half.
 
-memview already answers "what are the Claudes doing": `/agents` (which named
-session works where), `reader/src/doing.rs` (the timeline, with a verdict per stretch of
+memview already answers "what are the Claudes doing": `/by/<session>` (what a named
+session reads and where it works), `reader/src/doing.rs` (the timeline, with a verdict per stretch of
 work), `/api/work?q=` (who owns a subtree). That is the distilled view and it
 should keep growing there.
 
@@ -66,7 +66,7 @@ carries that rule in its module documentation. A console is verbatim by
 definition, and `--resume` puts a past session's scrollback one tap from a live
 one. That is the path back to the `/history` page that was cut after it shipped.
 
-**What memview does gain:** a link out. `/agents` rows get a _talk to this one_
+**What memview does gain:** a link out. A session's page gets a _talk to this one_
 link to the console's URL for that session. A deep link, not an embedded pane.
 
 When `console` has its own repository, this document moves there and memview
@@ -2215,7 +2215,7 @@ phase is declined.
    cannot attach to a session something else already holds.
    The view is seeded from the transcript, so a resumed session shows what came
    before it — see _What resume brings back_.
-7. **memview link-out** from `/agents`.
+7. **memview link-out** from a session's page.
 
 The old ordering had phase 1 listening on the LAN with no authentication, on the
 grounds that pf blocks the VPN and leaves the LAN alone. It does — and the LAN is

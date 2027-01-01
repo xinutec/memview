@@ -1,4 +1,4 @@
-<a [routerLink]="['/m', card().name]" [attr.aria-current]="chosen() || null">
+<a [routerLink]="['/m', card().name]" [queryParams]="from()" [attr.aria-current]="chosen() || null">
   <span class="title">{{ card().title }}</span>
   <span class="reads">{{ card().reads }} {{ card().reads === 1 ? 'read' : 'reads' }}</span>
   @if (card().description) {

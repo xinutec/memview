@@ -1,15 +1,16 @@
 import { Component, computed, input, signal } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
+import { RouterLink } from '@angular/router';
 
 import { ReadBy } from './models';
 
 /** How many sessions are listed before the rest is asked for. */
-const FEW = 5;
+const FEW = 3;
 
-/** Who reads something, most first: a bar each, on one scale. */
+/** Who reads something, most first: a bar each, on one scale, leading to what else they read. */
 @Component({
   selector: 'app-readers',
-  imports: [MatButtonModule],
+  imports: [MatButtonModule, RouterLink],
   templateUrl: './readers.html',
   styleUrl: './readers.scss',
 })

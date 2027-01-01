@@ -172,7 +172,7 @@ fn main() -> Result<()> {
         }
     }
 
-    // The timeline goes to its own file; `/api/agents` must not carry it.
+    // The timeline goes to its own file: the viewer holds the roster, and not this.
     let timeline = std::mem::take(&mut found.doing);
     // Exported only from a run holding the whole timeline, or the push would
     // replace a real one with a tail. Refused, not warned: the push reads the disk.

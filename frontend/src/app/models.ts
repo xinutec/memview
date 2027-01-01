@@ -47,6 +47,17 @@ export interface SubjectPage {
   readers: ReadBy[];
 }
 
+/** One session: what it reads. */
+export interface SessionPage {
+  name: string;
+  /** The projects it changes files in, most days first, lately counting most. */
+  works_in: string[];
+  /** When it last did anything, ISO-8601. */
+  last: string;
+  /** What it has read, each with the session's own reads, most first. */
+  memories: Card[];
+}
+
 /** One memory: what it says, who reads it and what it is connected to. */
 export interface MemoryPage extends Card {
   modified: string | null;
@@ -67,18 +78,18 @@ export interface IndexPage {
 
 /** One memory a search found. */
 export interface Hit extends Card {
-  /** The passage that matched, as inline HTML, when it is in the text. */
-  snippet: string | null;
+  /** Where its text has what was searched for, as inline HTML. */
+  passage: string | null;
 }
 
-/** What a search found — and whether it had to widen the question to find it. */
+/** What a search found. */
 export interface Found {
+  /** The best of them, best first. */
   hits: Hit[];
-  /**
-   * True when nothing matched every word and the query fell back to "any word".
-   * Shown to the reader rather than swallowed: results for a question they did
-   * not ask, presented as though they had, is the worst kind of quiet failure.
-   */
+  /** How many there are. */
+  found: number;
+  /** Nothing has every word, so these have some of them: another question than the
+   *  one asked, which the page says. */
   relaxed: boolean;
 }
 
@@ -128,43 +139,6 @@ export interface TelemetryEvent {
 }
 
 /**
- * How one agent uses one memory — mirrors agents.rs.
- *
- * Deliberate opens and edits of the file, not mentions of its name: a name is
- * mostly re-injected context, and counting those measures what recall pushed
- * into a session rather than what anyone worked with.
- */
-export interface MemoryUse {
-  reads: number;
-  edits: number;
-  /**
-   * Uses a command *may* have made — a weaker claim, kept apart.
-   *
-   * A shell command after `&&` runs only if what preceded it succeeded, and one
-   * exit status for a whole script often cannot say whether it did. Counting
-   * those as fact overstates the record and dropping them understates it, so
-   * they are neither: they are their own kind of evidence. Absent from the
-   * artefact when zero, which is every tool-call path — an `Edit` either
-   * replaced the text or changed nothing, and its result says which.
-   */
-  maybe_reads?: number;
-  maybe_edits?: number;
-  /**
-   * Times a corpus-wide search printed a LINE of this memory back.
-   *
-   * A third kind of evidence, kept apart from both neighbours. A `grep` that
-   * matched put a line in front of the session, which `reads` (the file was
-   * opened) overstates and silence understates; it is not `maybe_reads`
-   * either, which holds a different weakness — a command whose success cannot
-   * be established.
-   *
-   * Absent from the artefact when zero. NOT part of breadth: 8 agents run
-   * corpus-wide greps, so folding it in would put every memory over the bar.
-   */
-  grep_matches?: number;
-}
-
-/**
  * Who has been changing the files a query names — mirrors agents.rs.
  *
  * The companion to a memory search: that one asks what was written down, this
@@ -177,146 +151,22 @@ export interface WorkMatch {
   edits: number;
   /** Reads across the same files. Beside `edits`, never added to it. */
   reads: number;
-  /** Lines committed across the matching files — size, where the counts above are frequency. */
-  added: number;
-  deleted: number;
-  /**
-   * File changes committed, NOT commits: one commit touching four matching
-   * files counts four. Named for what it measures.
-   */
-  file_commits: number;
-  /**
-   * Machines this row's evidence touches, other than this one — so a total that
-   * includes another host says so before the files are opened.
-   */
-  hosts: string[];
-  /** The matching files, heaviest first: the evidence for the row. */
+  /** How many files match. */
+  matching: number;
+  /** The heaviest few of them, heaviest first: the evidence for the row. */
   files: WorkFile[];
-}
-
-/**
- * What one agent's commits did to one file. Added and deleted stay apart: a
- * rewrite removing 181 lines and adding 594 is not the same work as writing 413
- * from nothing, and deletion is work too.
- */
-export interface LineDelta {
-  added: number;
-  deleted: number;
-  commits: number;
 }
 
 /** One file a query matched, and how one agent used it. */
 export interface WorkFile {
   path: string;
-  /**
-   * The names this file used to have, newest last. Absent for the ordinary
-   * case; present, it is why a file created last week can carry a year of
-   * history — and unsaid, that history reads as a counting bug.
-   */
+  /** The names this file used to have, newest last; absent for the ordinary case. */
   was?: string[];
   /** Every use, tool call and shell command together. */
   reads: number;
   edits: number;
-  /**
-   * How much of the above came from a `Bash` call rather than `Write`/`Edit` —
-   * the shell, the Python inside a heredoc, and the other machines' shells
-   * alike. A file with changes and no tool edits is somebody working through
-   * `sed` or `python3 -`, not a mistake — without the split there is no way to
-   * see which.
-   */
-  shell_reads: number;
-  shell_edits: number;
-  /**
-   * The machine this file is on, absent when it is this one. Remote use can
-   * only come from an `ssh` payload, so `shell_*` already says where the
-   * numbers came from and this says where the *file* is.
-   */
+  /** The machine this file is on, absent when it is this one. */
   host?: string;
-  /**
-   * Lines this agent committed to the file, and in how many commits. The same
-   * work measured a second way — never added to the counts above, which would
-   * count it twice.
-   */
-  added: number;
-  deleted: number;
-  commits: number;
-}
-
-// dev-lint: allow-wire-unjudged the console crate has its own `Agent`, generated into console-web; this mirrors agents.rs
-/** One named session and where its work landed — mirrors agents.rs. */
-export interface Agent {
-  name: string;
-  /** Main-loop transcripts under this name; more than one when resumed. */
-  transcripts: number;
-  /**
-   * Transcripts of subagents and workflow agents this session dispatched.
-   * Their work counts as this agent's — it asked for it.
-   */
-  delegated: number;
-  /**
-   * The session ids filed under this name — the join to the corpus, where each
-   * memory records the `originSessionId` that wrote it.
-   */
-  sessions: string[];
-  /**
-   * Every file touched under the code root, keyed by path relative to it.
-   * `reads`/`writes` keep only the repository; this keeps the subtree, which is
-   * what makes "who works on the Dhall configs" a question with an answer.
-   */
-  paths: Record<string, MemoryUse>;
-  /**
-   * The same, for files used by shell commands rather than tool calls — a
-   * `sed -i`, a `cp`, a `>` redirect. Kept apart from `paths` so the figures
-   * that were always there go on meaning what they meant, and unioned with it
-   * only when a query asks who works on something.
-   */
-  shell_paths: Record<string, MemoryUse>;
-  /**
-   * Files used on other machines, keyed `host:/absolute/path`. Entirely from
-   * `ssh`/`kubectl exec` payloads; git cannot attribute these, because the
-   * commits are made over there.
-   */
-  remote_paths: Record<string, MemoryUse>;
-  /**
-   * Lines committed per path, attributed by the earliest mention of the commit
-   * hash — the only join available when every commit shares one git author.
-   */
-  commit_lines: Record<string, LineDelta>;
-  /** Commits attributed to this agent, across every repository. */
-  commits: number;
-  /** Files opened, per project directory. Lifetime totals, undecayed. */
-  reads: Record<string, number>;
-  /** Files written or edited, per project directory. Lifetime, undecayed. */
-  writes: Record<string, number>;
-  /**
-   * Which memories this agent works with, keyed by memory name. The companion
-   * question to `reads`/`writes`: those say where it is responsible, this says
-   * what it has consulted.
-   */
-  memories: Record<string, MemoryUse>;
-  /**
-   * Recency-weighted days present, per project — what the ordering uses.
-   * Days rather than files, so one busy afternoon cannot outvote a fortnight.
-   */
-  recent_reads: Record<string, number>;
-  recent_writes: Record<string, number>;
-  first: string;
-  last: string;
-}
-
-export interface AgentsResult {
-  generated: string;
-  /** Where each renamed file ended up, old name to current. */
-  renames: Record<string, string>;
-  /**
-   * Commits found under the code root, and how many no transcript mentions.
-   * Reported rather than dropped: Claude Code prunes old sessions, so anything
-   * predating the corpus has nobody left to credit — and a reader comparing
-   * these lines against `git log` needs to know the coverage first.
-   */
-  commits: number;
-  unattributed: number;
-  agents: Agent[];
 }
 
 /**

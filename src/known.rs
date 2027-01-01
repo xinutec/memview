@@ -9,7 +9,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::agents::Agents;
+use crate::agents::{Agent, Agents};
 use crate::config::Config;
 use crate::couse::{CoUse, Usage};
 use crate::store::{Corpus, MemoryDoc, render_inline};
@@ -137,6 +137,18 @@ pub struct Near {
     pub links: usize,
 }
 
+/// One session: what it reads.
+#[derive(Debug, Serialize)]
+pub struct SessionPage {
+    pub name: String,
+    /// The projects it changes files in, most days first, lately counting most.
+    pub works_in: Vec<String>,
+    /// When it last did anything.
+    pub last: String,
+    /// What it has read, each with the session's own reads, most first.
+    pub memories: Vec<Card>,
+}
+
 /// One memory with what surrounds it; the text is rendered by the route.
 #[derive(Debug)]
 pub struct Page<'a> {
@@ -155,6 +167,9 @@ const FEWEST: usize = 3;
 /// How many of the newest memories the front page lists.
 const LATEST: usize = 6;
 
+/// How many projects a session is said to work in.
+const PROJECTS: usize = 3;
+
 pub struct Known {
     pub corpus: Corpus,
     /// How much each memory is used, for ranking a search.
@@ -168,6 +183,8 @@ pub struct Known {
     readers: BTreeMap<String, BTreeMap<String, usize>>,
     /// Session id to the name it goes by.
     sessions: BTreeMap<String, String>,
+    /// By name, where each session works and when it last did.
+    workers: BTreeMap<String, (Vec<String>, String)>,
     counted: String,
 }
 
@@ -258,7 +275,9 @@ impl Known {
             .collect();
         let mut readers: BTreeMap<String, BTreeMap<String, usize>> = BTreeMap::new();
         let mut sessions = BTreeMap::new();
+        let mut workers = BTreeMap::new();
         for agent in &roster.agents {
+            workers.insert(agent.name.clone(), (works_in(agent), agent.last.clone()));
             for (memory, days) in &agent.opened {
                 readers
                     .entry(memory.clone())
@@ -277,6 +296,7 @@ impl Known {
             links,
             readers,
             sessions,
+            workers,
             counted: roster.generated.clone(),
             corpus,
         }
@@ -374,6 +394,26 @@ impl Known {
         })
     }
 
+    pub fn session(&self, name: &str) -> Option<SessionPage> {
+        let (works_in, last) = self.workers.get(name)?.clone();
+        let mut memories: Vec<Card> = self
+            .readers
+            .iter()
+            .filter_map(|(memory, by)| {
+                let reads = *by.get(name)?;
+                let card = self.card(self.corpus.get(memory)?);
+                Some(Card { reads, ..card })
+            })
+            .collect();
+        most_read_first(&mut memories);
+        Some(SessionPage {
+            name: name.to_string(),
+            works_in,
+            last,
+            memories,
+        })
+    }
+
     pub fn memory(&self, name: &str) -> Option<Page<'_>> {
         let doc = self.corpus.get(name)?;
         let of = [name.to_string()];
@@ -415,7 +455,7 @@ impl Known {
             .filter_map(|name| self.corpus.get(name))
             .map(|doc| self.card(doc))
             .collect();
-        cards.sort_by_key(|card| (std::cmp::Reverse(card.reads), card.name.clone()));
+        most_read_first(&mut cards);
         cards
     }
 
@@ -480,6 +520,28 @@ impl Known {
             })
             .collect()
     }
+}
+
+fn most_read_first(cards: &mut [Card]) {
+    cards.sort_by_key(|card| (std::cmp::Reverse(card.reads), card.name.clone()));
+}
+
+/// The projects a session works in: where it changes files at least a fifth as often
+/// as where it does most. Not the files that lie beside the projects.
+fn works_in(agent: &Agent) -> Vec<String> {
+    let mut projects: Vec<(&String, &f64)> = agent
+        .recent_writes
+        .iter()
+        .filter(|(project, _)| !project.contains(['.', '*', '?', '[']))
+        .collect();
+    projects.sort_by(|a, b| b.1.total_cmp(a.1));
+    let least = projects.first().map_or(0.0, |(_, most)| *most / 5.0);
+    projects
+        .into_iter()
+        .take(PROJECTS)
+        .filter(|(_, days)| **days >= least)
+        .map(|(project, _)| project.clone())
+        .collect()
 }
 
 /// The words of a memory's name, without the type it opens with.

@@ -2,15 +2,30 @@
   <app-home-view
     [hidden]="!shown().includes('home')"
     [shown]="shown().includes('home')"
-    [chosen]="shown().length > 1 ? listed() : undefined"
+    [chosen]="shown().length > 1 ? listed()?.subject : undefined"
+    [q]="q()"
   />
 }
-@if (listed(); as subject) {
+@if (listed()?.subject; as subject) {
   <app-subject-view
-    [hidden]="!shown().includes('subject')"
+    [hidden]="!shown().includes('list')"
     [subject]="subject"
     [chosen]="name()"
     [titled]="columns() > 1"
+  />
+} @else if (listed()?.session; as session) {
+  <app-session-view
+    [hidden]="!shown().includes('list')"
+    [session]="session"
+    [chosen]="name()"
+    [titled]="columns() > 1"
+  />
+} @else if (listed()?.q; as q) {
+  <app-search-view
+    [hidden]="!shown().includes('list')"
+    [q]="q"
+    [chosen]="name()"
+    [boxed]="!shown().includes('home')"
   />
 }
 @if (name(); as memory) {

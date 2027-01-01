@@ -4,16 +4,24 @@ ul {
   padding: 0;
 }
 
-li {
+a {
   display: grid;
   grid-template-columns: 5.5rem 1fr 2.5rem;
   gap: 12px;
   align-items: center;
+  min-height: 48px;
   font: var(--mat-sys-body-medium);
+  color: inherit;
+  text-decoration: none;
+
+  &:hover .session,
+  &:focus-visible .session {
+    text-decoration: underline;
+  }
 }
 
 .none {
-  display: block;
+  font: var(--mat-sys-body-medium);
   color: var(--quiet);
 }
 

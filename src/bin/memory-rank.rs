@@ -85,7 +85,7 @@ fn main() -> Result<()> {
     )
     .with_context(|| format!("refreshing {artefact}"))?;
 
-    // Beside the roster: `/api/agents` must not carry this.
+    // Beside the roster, which the viewer holds and this is no part of.
     let days_file = std::path::Path::new(&artefact).with_file_name("memory-days.json");
     let memory_days: std::collections::BTreeMap<String, memview::agents::MemoryDays> =
         serde_json::from_str(&std::fs::read_to_string(&days_file).with_context(|| {

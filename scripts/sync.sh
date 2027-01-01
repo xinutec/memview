@@ -96,22 +96,13 @@ else
   echo "no record of subjects at $SUBJECTS — skipping; the pages go by the memories' types"
 fi
 
-# What each session did, in order, and how it turned out; typed fields only, no
-# command, prompt or output text.
-DOING="${DOING_FILE:-$HOME/.claude/memview/cache/doing.json}"
-if [[ -f $DOING ]]; then
-  push_json timeline "$DOING" /state/doing.json
-else
-  echo "no timeline at $DOING — skipping (mine it with: cargo run --release --bin agents)"
-fi
-
-# What each turn did to which file, with the command that did it: the evidence
-# under a timeline row, and the largest push.
-EFFECTS="${EFFECTS_FILE:-$HOME/.claude/memview/cache/effects.json}"
-if [[ -f $EFFECTS ]]; then
-  push_json effects "$EFFECTS" /state/effects.json
-else
-  echo "no effects at $EFFECTS — skipping (mine it with: cargo run --release --bin agents)"
+# What each session did, in order, and how it turned out (typed fields only, no
+# command, prompt or output text); and what each turn did to which file, with the
+# command that did it. Only the nightly full mine has them whole, in a folder of its
+# own, and says where: a pair found lying about is older than what isis has.
+if [[ -n ${DOING_FILE:-} ]]; then
+  push_json timeline "$DOING_FILE" /state/doing.json
+  push_json effects "$EFFECTS_FILE" /state/effects.json
 fi
 
 # Command lines travel (isis is trusted with everything); prompts, replies and

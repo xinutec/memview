@@ -279,7 +279,7 @@ async fn no_credential_reaches_nothing() {
         "/api/subject/project",
         "/api/memory/project_alpha",
         "/api/search?q=x",
-        "/api/agents",
+        "/api/session/x",
         "/api/work?q=x",
         "/api/doing",
         "/api/effects?agent=x",

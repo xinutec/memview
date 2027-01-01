@@ -1,123 +1,48 @@
-<form class="search" (ngSubmit)="submit()">
-  <mat-form-field appearance="outline" subscriptSizing="dynamic" class="field">
-    <mat-icon matPrefix>search</mat-icon>
-    <input matInput placeholder="Search what is known" name="q" [(ngModel)]="query" />
-    @if (query()) {
-      <button matSuffix mat-icon-button type="button" (click)="clear()" aria-label="Clear">
-        <mat-icon>close</mat-icon>
-      </button>
-    }
-  </mat-form-field>
-</form>
-
-@if (searching()) {
+@if (boxed()) {
+  <app-search-box [q]="q()" />
+}
+@if (!settled()) {
   <mat-progress-bar mode="indeterminate" />
-}
-
-@if (workers(); as found) {
-  @if (found.length) {
-    <section class="workers">
-      <h2>Who works on this</h2>
-      <!-- Ranked by changes, because the question is who does this work. Reads sit
-           beside that number rather than inside it: consulting a subtree and being
-           responsible for it are different claims. -->
-      <ul class="worker-list">
-        @for (w of found; track w.name) {
-          <li>
-            <button
-              type="button"
-              class="worker"
-              (click)="toggle(w.name)"
-              [attr.aria-expanded]="opened().has(w.name)"
-            >
-              <span class="who">{{ w.name }}</span>
-              <span class="counts">
-                <span class="edits">{{ w.edits }} changed</span>
-                <span class="reads">{{ w.reads }} read</span>
-                <!-- Size, where the counts beside it are frequency: a 300-line
-                     Write and a one-character Edit both count 1 there. Absent
-                     for work that was never committed, which is not zero — it
-                     is a question git cannot answer. -->
-                @if (w.added || w.deleted) {
-                  <span class="lines">+{{ w.added }}/−{{ w.deleted }}</span>
-                }
-                <!-- Another machine in the total, said before the evidence is
-                     opened rather than discovered inside it. -->
-                @if (w.hosts.length) {
-                  <span class="hosts">on {{ w.hosts.join(', ') }}</span>
-                }
-                <span class="files">{{ w.files.length }} files</span>
-              </span>
-              <mat-icon class="chevron">{{
-                opened().has(w.name) ? 'expand_less' : 'expand_more'
-              }}</mat-icon>
-            </button>
-            @if (opened().has(w.name)) {
-              <!-- The evidence, so a ranking can be checked instead of believed. -->
-              <ul class="file-list">
-                @for (f of w.files; track f.path) {
-                  <li>
-                    <code>
-                      @if (f.host) {
-                        <span class="host">{{ f.host }}:</span>
-                      }
-                      {{ f.path }}<!-- The name it used to have. Git is the only evidence
-                            that two names are one file, and without saying so a
-                            file created last week appears to carry a year of
-                            history out of nowhere. -->
-                      @if (f.was?.length) {
-                        <span class="was">was {{ f.was!.join(', ') }}</span>
-                      }
-                    </code>
-                    <span class="counts">
-                      {{ f.edits }}×w · {{ f.reads }}×r
-                      <!-- Where the numbers came from, when some of them came
-                           from the shell. A file changed forty times with no
-                           Edit behind it is somebody working through sed, and
-                           unlabelled it reads as a bug in the counting. -->
-                      <!-- Not shown for a remote file: all remote use comes
-                           from an ssh payload, so the host already says it. -->
-                      @if ((f.shell_edits || f.shell_reads) && !f.host) {
-                        <span class="via-shell"
-                          >{{ f.shell_edits }}×w · {{ f.shell_reads }}×r in the shell</span
-                        >
-                      }
-                      @if (f.commits) {
-                        <span class="lines"
-                          >+{{ f.added }}/−{{ f.deleted }} in {{ f.commits }} commits</span
-                        >
-                      }
-                    </span>
-                  </li>
-                }
-              </ul>
-            }
-          </li>
-        }
-      </ul>
-    </section>
-  }
-}
-
-@if (failed()) {
-  <!-- Never "No matches." for a search that did not run. The empty list is a
-       claim about the corpus, and a reader who believes it goes and writes a
-       memory that already exists. -->
+} @else if (found.error()) {
+  <!-- Never "No matches" for a search that did not run: a reader who believes it
+       writes a memory that is already there. -->
   <p class="failed">
-    The search didn't run — the server didn't answer. This says nothing about whether such memories
-    exist.
-    <button mat-button type="button" (click)="retry()">Try again</button>
+    The search didn't run: the server didn't answer. That says nothing about what is known.
   </p>
-} @else if (results(); as hits) {
-  @if (relaxed()) {
-    <!-- Never silent. Widening the query changes the question being answered,
-         and a reader shown results for a question they did not ask has no way
-         to tell that is what happened. -->
-    <p class="relaxed">Nothing matched every word — showing memories that match some of them.</p>
+  <button matButton type="button" (click)="found.reload()">Try again</button>
+} @else if (found.value(); as f) {
+  @if (workers().length) {
+    <details>
+      <summary>Who works on this: {{ names() }}</summary>
+      <!-- The evidence, so that a ranking can be checked and not believed. -->
+      @for (w of workers(); track w.name) {
+        <section>
+          <h3>
+            <a [routerLink]="['/by', w.name]">{{ w.name }}</a>
+          </h3>
+          <p>
+            Changed {{ w.edits }} and read {{ w.reads }} times, in {{ w.matching }}
+            {{ w.matching === 1 ? 'file.' : 'files.' }}
+          </p>
+          <ul>
+            @for (f of w.files; track $index) {
+              <li>
+                <code>{{ f.host ? f.host + ':' : '' }}{{ f.path }}</code
+                >{{ f.was ? ' was ' + f.was.join(', ') : '' }}
+              </li>
+            }
+          </ul>
+        </section>
+      }
+    </details>
   }
-  @for (hit of hits; track hit.name) {
-    <app-memory-row [card]="hit" [withSubject]="true" [passage]="hit.snippet" />
-  } @empty {
-    <p class="empty">No matches.</p>
+  @if (f.relaxed) {
+    <p class="note">Nothing has every word. These have some of them.</p>
+  }
+  <app-memory-list [cards]="f.hits" [withSubject]="true" [chosen]="chosen()" [from]="{ q: q() }" />
+  @if (!f.hits.length) {
+    <p class="note">No matches.</p>
+  } @else if (f.found > f.hits.length) {
+    <p class="note">These are the best {{ f.hits.length }} of {{ f.found }}.</p>
   }
 }

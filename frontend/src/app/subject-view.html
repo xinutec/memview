@@ -1,4 +1,6 @@
-@if (page(); as p) {
+@if (unanswered(); as why) {
+  <p class="failed">{{ why }}</p>
+} @else if (page.value(); as p) {
   @if (titled()) {
     <h1>{{ p.name }}</h1>
   }
@@ -7,32 +9,22 @@
   }
   <p class="facts">
     {{ p.memories.length }} {{ p.memories.length === 1 ? 'memory' : 'memories' }}.
-    @if (mostly()) {
-      Read most by {{ mostly() }}.
+    @if (readers().length) {
+      Read most by <app-names [names]="readers()" under="/by" />
     }
-    @if (p.near.length) {
-      Close to
-      @for (n of p.near.slice(0, 5); track n.subject) {
-        <a [routerLink]="['/s', n.subject]">{{ n.subject }}</a>{{ $last ? '.' : ', ' }}
-      }
+    @if (near().length) {
+      Close to <app-names [names]="near()" under="/s" />
     }
   </p>
 
-  @for (group of groups(); track group.mtype) {
+  @for (group of groups(); track group.heading) {
     <section>
       @if (groups().length > 1) {
         <h2>{{ group.heading }}</h2>
       }
-      @for (card of group.shown; track card.name) {
-        <app-memory-row [card]="card" [chosen]="card.name === chosen()" />
-      }
-      @if (group.hidden) {
-        <button matButton type="button" (click)="open(group.mtype)">{{ group.hidden }} more</button>
-      }
+      <app-memory-list [cards]="group.cards" [few]="8" [chosen]="chosen()" />
     </section>
   }
-} @else if (failed(); as why) {
-  <p class="failed">{{ why }}</p>
 } @else {
   <mat-progress-bar mode="indeterminate" />
 }

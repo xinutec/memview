@@ -1,7 +1,7 @@
-import { Component, input } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { Component, ElementRef, afterRenderEffect, computed, inject, input } from '@angular/core';
+import { Params, RouterLink } from '@angular/router';
 
-import { Card } from './models';
+import { Card, Hit } from './models';
 
 /** One memory in a list: what it is called, what it says, how much it is read. */
 @Component({
@@ -11,11 +11,25 @@ import { Card } from './models';
   styleUrl: './memory-row.scss',
 })
 export class MemoryRow {
-  readonly card = input.required<Card>();
+  readonly card = input.required<Card | Hit>();
   /** Whether the list mixes subjects, so that a row says its own. */
   readonly withSubject = input(false);
-  /** The passage a search matched, as inline HTML. */
-  readonly passage = input<string | null>(null);
   /** Whether it is the one on view beside the list. */
   readonly chosen = input(false);
+  /** What list it is in, for the address it leads to. */
+  readonly from = input<Params>();
+
+  /** Where its text has what was searched for, as inline HTML. */
+  protected readonly passage = computed(() => {
+    const card = this.card();
+    return 'passage' in card ? card.passage : null;
+  });
+
+  constructor() {
+    const row = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+    // Beside the list only: on a phone the list is out of sight, and waits as it was left.
+    afterRenderEffect(() => {
+      if (this.chosen()) row.firstElementChild?.scrollIntoView({ block: 'nearest' });
+    });
+  }
 }

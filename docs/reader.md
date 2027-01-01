@@ -71,7 +71,7 @@ Each stage's authoritative explanation is its module doc-comment.
 | `reader/src/outside.rs`                        | what a step did that no file here shows                                                                                                                            |
 | `reader/src/doing.rs`                          | timeline: agent · minute · repo · kind · count · verdict                                                                                                           |
 | `src/commits.rs`                               | what the repositories recorded, renames followed                                                                                                                   |
-| `src/agents.rs`                                | who works where — the roster behind `/agents`                                                                                                                      |
+| `src/agents.rs`                                | who works where and reads what — the roster                                                                                                                        |
 | `src/couse.rs`                                 | which memories are used together in one turn                                                                                                                       |
 
 **The crate split is a boundary, not tidying.** _What does this text mean_ lives

@@ -1012,8 +1012,7 @@ fn a_file_changed_from_the_shell_is_counted_as_its_own_dimension() {
     assert_eq!(health.shell_paths["health/src/geo/velocity.ts"].reads, 1);
     assert!(!health.paths.contains_key("health/src/geo/velocity.ts"));
 
-    // ...and the query sums them, reporting the shell's share separately so the
-    // evidence can be checked rather than believed.
+    // ...and the query sums them.
     let roster = Agents {
         doing: Default::default(),
         effects: Default::default(),
@@ -1027,7 +1026,6 @@ fn a_file_changed_from_the_shell_is_counted_as_its_own_dimension() {
     let found = roster.who_works_on("osm.ts");
     assert_eq!(found[0].edits, 2);
     assert_eq!(found[0].files[0].edits, 2);
-    assert_eq!(found[0].files[0].shell_edits, 1);
 }
 
 #[test]
@@ -1206,7 +1204,6 @@ fn work_on_another_machine_is_kept_under_that_machine() {
     let roster = roster_of(agents.clone());
     let found = roster.who_works_on("nixos");
     assert_eq!(found[0].name, "fleet");
-    assert_eq!(found[0].hosts, ["odin"]);
     let remote = found[0]
         .files
         .iter()
@@ -1214,8 +1211,6 @@ fn work_on_another_machine_is_kept_under_that_machine() {
         .expect("the remote file is evidence like any other");
     assert_eq!(remote.host.as_deref(), Some("odin"));
     assert_eq!(remote.edits, 1);
-    // Remote use can only have come from a shell payload.
-    assert_eq!(remote.shell_edits, 1);
 }
 
 /// A repository whose one file was written, then renamed, in two commits.

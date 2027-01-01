@@ -229,20 +229,9 @@ impl Corpus {
         let values: Vec<&MemoryDoc> = self.docs.values().collect();
         let hits = scored
             .into_iter()
-            .map(|s| {
-                let d = values[s.index];
-                // Snippet anchored on the RAREST term the memory holds: the query as typed
-                // usually appears nowhere, and offset zero would show the frontmatter.
-                let pos = rank::tokenize(query)
-                    .iter()
-                    .filter_map(|t| find_ci(&d.body, t).map(|p| (t.len(), p)))
-                    .max_by_key(|(len, _)| *len)
-                    .map(|(_, p)| p);
-                SearchHit {
-                    doc: d,
-                    snippet: pos.map(|p| snippet_around(&d.body, p, query.len())),
-                    score: (s.score * 100.0).round() / 100.0,
-                }
+            .map(|s| SearchHit {
+                doc: values[s.index],
+                score: (s.score * 100.0).round() / 100.0,
             })
             .collect();
         SearchResult { hits, relaxed }
@@ -454,6 +443,9 @@ fn node_text<'a>(
         match &child.data.borrow().value {
             NodeValue::Text(text) => out.push_str(text),
             NodeValue::Code(code) => out.push_str(&code.literal),
+            NodeValue::CodeBlock(code) => out.push_str(&code.literal),
+            NodeValue::HtmlInline(html) => out.push_str(html),
+            NodeValue::SoftBreak | NodeValue::LineBreak => out.push(' '),
             _ => {}
         }
     }
@@ -464,8 +456,6 @@ fn node_text<'a>(
 #[derive(Debug)]
 pub struct SearchHit<'a> {
     pub doc: &'a MemoryDoc,
-    /// The passage that matched, as inline HTML.
-    pub snippet: Option<String>,
     /// BM25 score.
     pub score: f64,
 }
@@ -537,47 +527,111 @@ fn wikilinks(body: &str) -> Vec<Wikilink> {
     out
 }
 
-/// First byte offset in `body` where the text, lowercased, begins with `needle`.
-/// The offset is valid in `body` itself: case folding can change byte lengths.
-fn find_ci(body: &str, needle: &str) -> Option<usize> {
-    if needle.is_empty() {
-        return None;
-    }
-    body.char_indices().find_map(|(i, _)| {
-        // Lowercase the tail lazily, char by char (one char can fold to several),
-        // and compare against the needle — matching when the needle runs out.
-        let mut folded = body[i..].chars().flat_map(char::to_lowercase);
-        let mut want = needle.chars();
-        loop {
-            match (folded.next(), want.next()) {
-                (_, None) => return Some(i),
-                (Some(a), Some(b)) if a == b => {}
-                _ => return None,
-            }
+/// Where a word of `text` begins with `start`, which is in small letters: `train` is in
+/// `training`, and not in `constraint`. The offset is valid in `text` itself: case
+/// folding can change byte lengths.
+fn find_word(text: &str, start: &str) -> Option<usize> {
+    let mut before = ' ';
+    text.char_indices().find_map(|(i, c)| {
+        if std::mem::replace(&mut before, c).is_alphanumeric() {
+            return None;
         }
+        // Lowercase the tail lazily, char by char (one char can fold to several).
+        let mut folded = text[i..].chars().flat_map(char::to_lowercase);
+        start.chars().all(|c| folded.next() == Some(c)).then_some(i)
     })
 }
 
-/// ~160-char window around a byte position, clamped to char boundaries.
-fn snippet_around(body: &str, pos: usize, match_len: usize) -> String {
-    let mut start = pos.saturating_sub(80);
-    while start > 0 && !body.is_char_boundary(start) {
-        start -= 1;
+/// Where a memory's text has the longest word of `query` that it has at all: whole
+/// words around it and no markup, as inline HTML with that one in bold.
+pub fn passage<'t>(
+    body: &str,
+    query: &str,
+    title: impl Fn(&str) -> Option<&'t str>,
+) -> Option<String> {
+    let mut words = rank::tokenize(query);
+    words.sort_by_key(|word| std::cmp::Reverse(word.len()));
+    // Only what stands between two empty lines is read as markdown, and only where
+    // it has the word: a long memory is a hundred times that.
+    let (text, at, word) = words.iter().find_map(|word| {
+        body.split("\n\n")
+            .filter(|part| find_word(part, word).is_some())
+            .flat_map(|part| texts(part, &title))
+            .find_map(|text| {
+                let at = find_word(&text, word)?;
+                Some((text, at, word))
+            })
+    })?;
+    let (before, rest) = text.split_at(at);
+    // As many letters as were searched for: in the text they may take other bytes.
+    let (found, after) = rest.split_at(
+        rest.char_indices()
+            .nth(word.chars().count())
+            .map_or(rest.len(), |(end, _)| end),
+    );
+    let (start, end) = (last_words(before), first_words(after));
+    let plain = |text: &str| {
+        let mut out = String::new();
+        let _ = comrak::html::escape(&mut out, text);
+        out
+    };
+    Some(format!(
+        "{}{}<b>{}</b>{}{}",
+        if start.len() < before.len() {
+            "… "
+        } else {
+            ""
+        },
+        plain(start),
+        plain(found),
+        plain(end),
+        if end.len() < after.len() { " …" } else { "" },
+    ))
+}
+
+/// What a part of a memory's text says without its markup: its paragraphs, headings,
+/// cells and samples, each by itself.
+fn texts<'t>(part: &str, title: impl Fn(&str) -> Option<&'t str>) -> Vec<String> {
+    // By itself it is indented under nothing, and would read as a sample.
+    let part: Vec<&str> = part.lines().map(str::trim_start).collect();
+    let arena = Arena::new();
+    let root = parse_document(&arena, &part.join("\n"), &markdown_options());
+    link_memories(root, title);
+    root.descendants()
+        .filter(|node| {
+            matches!(
+                node.data.borrow().value,
+                NodeValue::Paragraph
+                    | NodeValue::Heading(_)
+                    | NodeValue::TableCell
+                    | NodeValue::CodeBlock(_)
+            )
+        })
+        .map(node_text)
+        .collect()
+}
+
+/// How many letters of a memory's text stand on either side of the word searched for.
+const AROUND: usize = 80;
+
+/// The whole words `text` ends with.
+fn last_words(text: &str) -> &str {
+    match text.char_indices().rev().nth(AROUND) {
+        None => text,
+        Some((far, _)) => text[far..]
+            .split_once(char::is_whitespace)
+            .map_or("", |(_, words)| words),
     }
-    let mut end = (pos + match_len + 80).min(body.len());
-    while end < body.len() && !body.is_char_boundary(end) {
-        end += 1;
+}
+
+/// The whole words `text` begins with.
+fn first_words(text: &str) -> &str {
+    match text.char_indices().nth(AROUND) {
+        None => text,
+        Some((far, _)) => text[..far]
+            .rsplit_once(char::is_whitespace)
+            .map_or("", |(words, _)| words),
     }
-    let mut s = body[start..end].replace('\n', " ");
-    if start > 0 {
-        s = format!("…{s}");
-    }
-    if end < body.len() {
-        s.push('…');
-    }
-    // Rendered here rather than on the wire like a description: a snippet has no
-    // other use.
-    render_inline(&s)
 }
 
 /// Render a fragment of corpus markdown as inline HTML, links unwrapped to text.
@@ -649,6 +703,18 @@ pub fn render_titled<'t>(md: &str, title: impl Fn(&str) -> Option<&'t str>) -> R
     let options = markdown_options();
     let arena = Arena::new();
     let root = parse_document(&arena, md, &options);
+    link_memories(root, title);
+    let mut out = String::new();
+    format_html(root, &options, &mut out).context("rendering markdown")?;
+    Ok(out)
+}
+
+/// Point every link to a memory at its page, and have one without words of its own
+/// read as the memory's title.
+fn link_memories<'a, 't>(
+    root: &'a comrak::nodes::AstNode<'a>,
+    title: impl Fn(&str) -> Option<&'t str>,
+) {
     for node in root.descendants() {
         let mut data = node.data.borrow_mut();
         match &mut data.value {
@@ -682,9 +748,6 @@ pub fn render_titled<'t>(md: &str, title: impl Fn(&str) -> Option<&'t str>) -> R
             _ => {}
         }
     }
-    let mut out = String::new();
-    format_html(root, &options, &mut out).context("rendering markdown")?;
-    Ok(out)
 }
 
 /// Who links to each memory, over the whole corpus, computed once.

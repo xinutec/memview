@@ -5,84 +5,36 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideRouter } from '@angular/router';
 
-import { SearchView } from './search-view';
-import { Found, WorkMatch } from './models';
 import { routes } from './app.routes';
+import { Found, Hit, WorkMatch } from './models';
+import { SearchView } from './search-view';
 
-const WORKERS: WorkMatch[] = [
-  {
-    name: 'hardware',
-    edits: 35,
-    reads: 1,
-    added: 2126,
-    deleted: 433,
-    file_commits: 12,
-    hosts: ['odin'],
-    files: [
-      // Renamed, and carrying the history of the name it had before — which
-      // the row must say, or a file created last week appears to have a year of
-      // work behind it out of nowhere.
-      {
-        path: 'xinutec-infra/plan/types.dhall',
-        was: ['xinutec-infra/plan/schema.dhall'],
-        reads: 0,
-        edits: 7,
-        shell_reads: 0,
-        shell_edits: 0,
-        added: 300,
-        deleted: 12,
-        commits: 4,
-      },
-      // Changed from the shell as well as from `Edit`, which is what the
-      // provenance line beside the totals exists to show.
-      {
-        path: 'xinutec-infra/plan/deploy.dhall',
-        reads: 1,
-        edits: 2,
-        shell_reads: 1,
-        shell_edits: 1,
-        added: 0,
-        deleted: 0,
-        commits: 0,
-      },
-      // On another machine entirely — the row must say so.
-      {
-        path: '/etc/nixos/flake.nix',
-        host: 'odin',
-        reads: 3,
-        edits: 1,
-        shell_reads: 3,
-        shell_edits: 1,
-        added: 0,
-        deleted: 0,
-        commits: 0,
-      },
-    ],
-  },
-  {
-    name: 'home',
-    edits: 25,
-    reads: 2,
-    added: 0,
-    deleted: 0,
-    file_commits: 0,
-    hosts: [],
-    files: [
-      {
-        path: 'k/dhall/home.dhall',
-        reads: 2,
-        edits: 25,
-        shell_reads: 0,
-        shell_edits: 0,
-        added: 0,
-        deleted: 0,
-        commits: 0,
-      },
-    ],
-  },
-];
+const hit = (name: string, passage: string | null = null): Hit => ({
+  name,
+  title: name,
+  description: '',
+  subject: 'river',
+  mtype: 'project',
+  reads: 3,
+  created: null,
+  passage,
+});
+const found = (hits: Hit[], extra: Partial<Found> = {}): Found => ({
+  hits,
+  found: hits.length,
+  relaxed: false,
+  ...extra,
+});
+const worker = (name: string, extra: Partial<WorkMatch> = {}): WorkMatch => ({
+  name,
+  edits: 35,
+  reads: 1,
+  matching: 1,
+  files: [{ path: `${name}/main.rs`, edits: 35, reads: 1 }],
+  ...extra,
+});
 
-describe('SearchView — who works on this', () => {
+describe('SearchView', () => {
   let fixture: ComponentFixture<SearchView>;
   let http: HttpTestingController;
 
@@ -100,143 +52,89 @@ describe('SearchView — who works on this', () => {
     http = TestBed.inject(HttpTestingController);
   });
 
-  /** Run a query, answering the memory search and the work search in turn. */
-  async function search(workers: WorkMatch[] | 'failed'): Promise<HTMLElement> {
-    fixture.componentRef.instance.query.set('dhall');
-    fixture.componentRef.instance.submit();
-    await fixture.whenStable();
-    http.expectOne((r) => r.url === '/api/search').flush({ hits: [], relaxed: false });
-    const work = http.expectOne((r) => r.url === '/api/work');
-    if (workers === 'failed') {
-      work.flush({ error: 'failed' }, { status: 500, statusText: 'Internal Server Error' });
-    } else {
-      work.flush(workers);
-    }
+  const memories = () => http.expectOne('/api/search?q=river%20boat');
+  const work = () => http.expectOne('/api/work?q=river%20boat');
+  const words = (el: Element | null) => el?.textContent.replace(/\s+/g, ' ').trim();
+
+  async function search(answer: Found, workers: WorkMatch[] = []): Promise<HTMLElement> {
+    fixture.componentRef.setInput('q', 'river boat');
+    TestBed.tick();
+    memories().flush(answer);
+    work().flush(workers);
     await fixture.whenStable();
     return fixture.nativeElement as HTMLElement;
   }
 
-  it('ranks the agents by changes and keeps reads beside, not inside', async () => {
-    const el = await search(WORKERS);
-    const names = [...el.querySelectorAll('.workers .who')].map((n) => n.textContent?.trim());
-    expect(names).toEqual(['hardware', 'home']);
-    const first = el.querySelector('.workers .counts')?.textContent ?? '';
-    expect(first).toContain('35 changed');
-    expect(first).toContain('1 read');
+  it('lists what it found, each leading to a memory that keeps the results beside it', async () => {
+    const el = await search(found([hit('project_river', 'the <b>river</b> rises')]));
+    const row = el.querySelector('app-memory-row a');
+    expect(row?.getAttribute('href')).toBe('/m/project_river?q=river%20boat');
+    expect(el.querySelector('.passage b')?.textContent).toBe('river');
+    expect(el.querySelector('.note')).toBeNull();
   });
 
-  it('keeps the evidence collapsed until asked, then shows the paths', async () => {
-    const el = await search(WORKERS);
-    expect(el.querySelector('.workers .file-list')).toBeNull();
-
-    el.querySelector<HTMLButtonElement>('.workers .worker')!.click();
-    await fixture.whenStable();
-
-    const paths = [...el.querySelectorAll('.workers .file-list code')].map((n) => n.textContent);
-    expect(paths.map((p) => p?.replace(/\s+/g, ''))).toEqual([
-      // The first carries its former name, which is part of what the file IS.
-      'xinutec-infra/plan/types.dhallwasxinutec-infra/plan/schema.dhall',
-      'xinutec-infra/plan/deploy.dhall',
-      'odin:/etc/nixos/flake.nix',
+  it('says when it answers another question than was asked, and when there is more', async () => {
+    const el = await search(
+      found([hit('project_river'), hit('project_boat')], { found: 340, relaxed: true }),
+    );
+    expect([...el.querySelectorAll('.note')].map(words)).toEqual([
+      'Nothing has every word. These have some of them.',
+      'These are the best 2 of 340.',
     ]);
   });
 
-  it('names a file that used to be called something else', async () => {
-    // Git is the only evidence that two names are one file. Without saying so,
-    // a file created last week appears to carry a year of history from nowhere.
-    const el = await search(WORKERS);
-    el.querySelector<HTMLButtonElement>('.workers .worker')!.click();
-    await fixture.whenStable();
-
-    const was = [...el.querySelectorAll('.workers .file-list .was')].map((n) =>
-      n.textContent?.trim(),
-    );
-    expect(was).toEqual(['was xinutec-infra/plan/schema.dhall']);
-  });
-
-  it('says which of a file’s changes came from the shell, and only where some did', async () => {
-    // The totals include shell work, so a file can show changes no `Edit` ever
-    // made. Unlabelled that reads as a counting bug rather than as somebody
-    // working through `sed` — and the label must not appear where it would be
-    // two zeroes of noise.
-    const el = await search(WORKERS);
-    el.querySelector<HTMLButtonElement>('.workers .worker')!.click();
-    await fixture.whenStable();
-
-    const shell = [...el.querySelectorAll('.workers .file-list .via-shell')].map((n) =>
-      n.textContent?.trim(),
-    );
-    expect(shell).toEqual(['1×w · 1×r in the shell']);
-  });
-
-  it('reports committed lines as their own measure, only where there are any', async () => {
-    // Lines are size; the counts beside them are frequency. They are never
-    // added together — that would count the same work twice — and an agent
-    // whose work was never committed shows nothing rather than a zero, which
-    // would read as "committed nothing" instead of "git cannot say".
-    const el = await search(WORKERS);
-    const rows = [...el.querySelectorAll('.workers .worker .lines')].map((n) => n.textContent);
-    expect(rows).toEqual(['+2126/\u2212433']);
-
-    el.querySelector<HTMLButtonElement>('.workers .worker')!.click();
-    await fixture.whenStable();
-    const files = [...el.querySelectorAll('.workers .file-list .lines')].map((n) => n.textContent);
-    expect(files).toEqual(['+300/\u221212 in 4 commits']);
-  });
-
-  it('renders a hit’s markdown rather than showing its punctuation', async () => {
-    // Snippets and descriptions arrive as inline HTML, because raw they read as
-    // punctuation: backticks around a path, asterisks around a bold run. The
-    // binding must place elements, not escape them into text.
-    fixture.componentRef.instance.query.set('dhall');
-    fixture.componentRef.instance.submit();
-    await fixture.whenStable();
-    http
-      .expectOne((r) => r.url === '/api/search')
-      .flush({
-        hits: [
-          {
-            name: 'project_kubes_dhall_model',
-            title: 'Kubes Dhall model',
-            subject: 'hardware',
-            reads: 3,
-            description: '<code>code/kubes/dhall/</code> models the fleet',
-            mtype: 'project',
-            created: null,
-            snippet: '…<strong>How to apply:</strong> for new automation',
-          },
+  it('names who works on it in a line, with the files behind it', async () => {
+    const el = await search(found([]), [
+      worker('boats', {
+        reads: 4,
+        matching: 12,
+        files: [
+          { path: 'boats/hull.rs', was: ['boats/keel.rs'], edits: 30, reads: 0 },
+          { path: '/etc/boat.conf', host: 'odin', edits: 5, reads: 4 },
         ],
-        relaxed: false,
-      } satisfies Found);
-    http.expectOne((r) => r.url === '/api/work').flush([]);
-    await fixture.whenStable();
+      }),
+      ...['maps', 'hills', 'rain', 'wind'].map((name) => worker(name)),
+    ]);
+    expect(words(el.querySelector('summary'))).toBe(
+      'Who works on this: boats, maps, hills and 2 more',
+    );
+    const first = el.querySelector('details section');
+    expect(first?.querySelector('a')?.getAttribute('href')).toBe('/by/boats');
+    expect(words(first?.querySelector('p') ?? null)).toBe(
+      'Changed 35 and read 4 times, in 12 files.',
+    );
+    expect([...(first?.querySelectorAll('li') ?? [])].map(words)).toEqual([
+      'boats/hull.rs was boats/keel.rs',
+      'odin:/etc/boat.conf',
+    ]);
+  });
 
+  it('says nothing of who works on it when nobody answered that', async () => {
+    fixture.componentRef.setInput('q', 'river boat');
+    TestBed.tick();
+    memories().flush(found([hit('project_river')]));
+    work().flush(null, { status: 500, statusText: 'Internal Server Error' });
+    await fixture.whenStable();
     const el = fixture.nativeElement as HTMLElement;
-    expect(el.querySelector('app-memory-row .says code')?.textContent).toBe('code/kubes/dhall/');
-    expect(el.querySelector('app-memory-row .passage strong')?.textContent).toBe('How to apply:');
-    // ...and no leftover markers anywhere in the rendered hit.
-    const row = el.querySelector('app-memory-row')?.textContent ?? '`**';
-    expect(row).not.toContain('`');
-    expect(row).not.toContain('**');
+    expect(el.querySelector('details')).toBeNull();
+    expect(el.querySelectorAll('app-memory-row').length).toBe(1);
   });
 
-  it('says which machine a file is on, and only when it is not this one', async () => {
-    // "This path is not on this computer" is the single most misreadable thing
-    // in the list: /etc/nixos/flake.nix looks local and is not.
-    const el = await search(WORKERS);
-    expect(el.querySelector('.workers .hosts')?.textContent?.trim()).toBe('on odin');
-
-    el.querySelector<HTMLButtonElement>('.workers .worker')!.click();
+  /** "No matches" is a claim about what is known, and a search that did not run has none. */
+  it('tells a search that did not run from one that found nothing, and runs it again', async () => {
+    fixture.componentRef.setInput('q', 'river boat');
+    TestBed.tick();
+    memories().flush(null, { status: 502, statusText: 'Bad Gateway' });
+    work().flush([]);
     await fixture.whenStable();
-    const hosts = [...el.querySelectorAll('.workers .file-list .host')].map((n) => n.textContent);
-    expect(hosts).toEqual(['odin:']);
-  });
-
-  it('shows no panel when the roster cannot be read, and no error either', async () => {
-    // The panel is an extra beside the hits; its failure must not read as a
-    // broken search, nor claim that nobody works on this.
-    const el = await search('failed');
-    expect(el.querySelector('.workers')).toBeNull();
-    expect(el.textContent).not.toContain('Who works on this');
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.textContent).toContain("didn't run");
+    expect(el.textContent).not.toContain('No matches');
+    el.querySelector<HTMLButtonElement>('button[type=button]')?.click();
+    TestBed.tick();
+    memories().flush(found([]));
+    await fixture.whenStable();
+    expect(el.textContent).not.toContain("didn't run");
+    expect(el.textContent).toContain('No matches');
   });
 });

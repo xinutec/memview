@@ -1,174 +1,47 @@
-.search {
-  padding: 8px 0;
-
-  .field {
-    width: 100%;
-  }
-}
-
-.empty {
-  color: var(--mat-sys-on-surface-variant);
-}
-
-// The search did not run. Styled as an error where `.relaxed` is styled as a
-// remark, because this one withholds an answer rather than qualifying it — the
-// colour is the fastest way to say "what is missing here is not a result".
-.failed {
+summary {
+  padding-block: 14px;
   font: var(--mat-sys-body-medium);
-  color: var(--mat-sys-error);
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin: 0;
-
-  // The button carries its own horizontal padding, which at phone width lands
-  // it in its own row and indented past the sentence it follows. Pulled back so
-  // the two line up on the left edge.
-  button {
-    margin-left: -8px;
-  }
+  color: var(--quiet);
+  cursor: pointer;
 }
 
-// The widened-query notice. Styled as a remark rather than an error: the
-// results below it are real, they simply answer a looser question than the one
-// that was typed.
-.relaxed {
-  font: var(--mat-sys-body-small);
-  color: var(--mat-sys-on-surface-variant);
-  margin: 0 0 8px;
-}
+h3 {
+  font: var(--mat-sys-title-small);
+  margin: 8px 0 0;
 
-// Who works on this — the roster sliced by the query, above the memories
-// because it answers a question the corpus often cannot: a subtree nobody
-// documented still has somebody who knows it.
-.workers {
-  margin: 1.2em 0 1.6em;
-
-  h2 {
-    font: var(--mat-sys-title-small);
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-    color: var(--mat-sys-on-surface-variant);
-    margin-bottom: 0.4em;
-  }
-
-  .worker-list,
-  .file-list {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-  }
-
-  .worker {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    width: 100%;
-    padding: 8px 10px;
-    border: 0;
-    border-radius: 8px;
-    background: var(--mat-sys-surface-container);
-    color: inherit;
-    font: inherit;
-    text-align: left;
-    cursor: pointer;
-
-    &:hover {
-      background: var(--mat-sys-surface-container-high);
-    }
-  }
-
-  .who {
-    font: var(--mat-sys-body-medium);
-    font-weight: 500;
-    // The names are short; let the counts take the slack so they line up.
-    flex: 0 0 auto;
-  }
-
-  .counts {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px 10px;
-    margin-left: auto;
-    font: var(--mat-sys-body-small);
-    color: var(--mat-sys-on-surface-variant);
-    // Digits in a column, so two rows can be compared at a glance.
-    font-variant-numeric: tabular-nums;
-  }
-
-  .edits {
+  a {
     color: var(--mat-sys-primary);
   }
+}
 
-  // How wide the match is, as against how heavy it is. Dimmer than both counts,
-  // because it qualifies them rather than competing: 35 changes across 9 files
-  // is a different shape of answer from 35 across one.
-  .files {
-    opacity: 0.75;
-  }
+section p,
+li {
+  font: var(--mat-sys-body-small);
+  color: var(--quiet);
+  margin: 4px 0;
+}
 
-  .hosts {
-    color: var(--mat-sys-secondary);
-  }
+ul {
+  list-style: none;
+  margin: 0 0 16px;
+  padding: 0;
+}
 
-  // Committed lines: a different measure from the counts, not a bigger one, so
-  // it reads as its own thing rather than as a louder version of `.edits`.
-  .lines {
-    color: var(--mat-sys-tertiary);
-    font-variant-numeric: tabular-nums;
-  }
+code {
+  overflow-wrap: anywhere;
+}
 
-  // The machine a file lives on. Coloured, because "this path is not on this
-  // computer" is the single most misreadable thing in the list.
-  .host {
-    color: var(--mat-sys-secondary);
-  }
+.note {
+  font: var(--mat-sys-body-medium);
+  color: var(--quiet);
+  margin: 12px 0 0;
+}
 
-  .chevron {
-    flex: 0 0 auto;
-    color: var(--mat-sys-on-surface-variant);
-  }
+.failed {
+  color: var(--mat-sys-error);
+}
 
-  .file-list {
-    margin: 4px 0 10px;
-    padding: 0 10px;
-
-    li {
-      display: flex;
-      align-items: baseline;
-      gap: 10px;
-      padding: 2px 0;
-    }
-
-    code {
-      font: var(--mat-sys-body-small);
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      // A path is the one thing here that can be long; let it wrap rather than
-      // widen the page.
-      overflow-wrap: anywhere;
-    }
-
-    .counts {
-      white-space: nowrap;
-      // Two figures for one file, so they need telling apart at a glance: the
-      // total leads, its shell share follows in the quieter colour.
-      display: flex;
-      gap: 8px;
-      margin-left: auto;
-    }
-
-    .via-shell {
-      color: var(--mat-sys-on-surface-variant);
-      font: var(--mat-sys-body-small);
-    }
-
-    // The old name, on the path itself rather than among the counts: it is part
-    // of what this file IS, not of how much was done to it.
-    .was {
-      color: var(--mat-sys-outline);
-      font-style: italic;
-      margin-left: 6px;
-    }
-  }
+// Material pads a text button; its words line up with the list's all the same.
+button {
+  margin-inline-start: -12px;
 }

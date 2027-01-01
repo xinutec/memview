@@ -1,0 +1,6 @@
+<form (ngSubmit)="search()" role="search">
+  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+    <mat-icon matPrefix>search</mat-icon>
+    <input matInput type="search" placeholder="Search what is known" name="q" [(ngModel)]="typed" />
+  </mat-form-field>
+</form>

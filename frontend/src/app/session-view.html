@@ -1,0 +1,29 @@
+@if (unanswered(); as why) {
+  <p class="failed">{{ why }}</p>
+} @else if (page.value(); as p) {
+  @if (titled()) {
+    <h1>What {{ p.name }} reads</h1>
+  }
+  @if (about().length) {
+    <p class="about">Most about <app-names [names]="about()" under="/s" /></p>
+  }
+  <p class="facts">
+    {{ p.memories.length }} {{ p.memories.length === 1 ? 'memory' : 'memories' }}.
+    @if (worksIn()) {
+      Lately works in {{ worksIn() }}.
+    }
+    @if (p.last) {
+      Last seen {{ p.last | date: 'd MMMM' }}.
+    }
+  </p>
+  <section>
+    <app-memory-list
+      [cards]="p.memories"
+      [withSubject]="true"
+      [chosen]="chosen()"
+      [from]="{ session: p.name }"
+    />
+  </section>
+} @else {
+  <mat-progress-bar mode="indeterminate" />
+}

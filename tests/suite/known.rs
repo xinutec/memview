@@ -228,6 +228,52 @@ fn reads_are_days_and_add_up_from_a_memory_to_everything() {
 
 /// What a memory is connected to has no direction for a reader, and a link
 /// written twice, to itself or to nothing is no connection.
+/// The page a session's name leads to: its own reads and nobody else's.
+#[test]
+fn a_session_has_what_it_reads_and_where_it_works() {
+    let river = Agent {
+        recent_writes: [
+            ("boats", 1.0),
+            ("river", 4.0),
+            ("weather", 0.7),
+            ("install.sh", 5.0),
+        ]
+        .map(|(project, days)| (project.to_string(), days))
+        .into(),
+        last: "2030-01-02T10:00:00Z".to_string(),
+        ..session(
+            "river",
+            &[("project_river", 2), ("feedback_measure_twice", 3)],
+        )
+    };
+    let known = known(
+        &[
+            ("project_river", ""),
+            ("feedback_measure_twice", ""),
+            ("reference_boat", ""),
+        ],
+        vec![
+            river,
+            session("boats", &[("project_river", 9), ("reference_boat", 1)]),
+        ],
+        serde_json::json!({}),
+    );
+    let page = known.session("river").expect("a session");
+    let read: Vec<(&str, usize)> = page
+        .memories
+        .iter()
+        .map(|card| (card.name.as_str(), card.reads))
+        .collect();
+    assert_eq!(read, [("feedback_measure_twice", 3), ("project_river", 2)]);
+    assert_eq!(
+        page.works_in,
+        ["river", "boats"],
+        "not a script beside them, nor where it seldom is"
+    );
+    assert_eq!(page.last, "2030-01-02T10:00:00Z");
+    assert!(known.session("nobody").is_none());
+}
+
 #[test]
 fn a_memory_is_connected_to_what_it_links_and_what_links_it() {
     let known = known(
