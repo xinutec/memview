@@ -3,15 +3,14 @@ import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 
 import {
-  GraphData,
-  IndexPage,
-  Me,
-  MemoryMeta,
-  MemoryPage,
   AgentsResult,
   CorpusRead,
   Evidence,
-  SearchResult,
+  Found,
+  IndexPage,
+  Me,
+  MemoryPage,
+  FrontPage,
   SubjectPage,
   Timeline,
   WorkMatch,
@@ -34,8 +33,8 @@ export class MemviewApi {
     return this.http.get<IndexPage>('/api/index');
   }
 
-  memories(): Observable<MemoryMeta[]> {
-    return this.http.get<MemoryMeta[]>('/api/memories');
+  overview(): Observable<FrontPage> {
+    return this.http.get<FrontPage>('/api/overview');
   }
 
   subject(name: string): Observable<SubjectPage> {
@@ -46,12 +45,8 @@ export class MemviewApi {
     return this.http.get<MemoryPage>(`/api/memory/${encodeURIComponent(name)}`);
   }
 
-  graph(): Observable<GraphData> {
-    return this.http.get<GraphData>('/api/graph');
-  }
-
-  search(q: string): Observable<SearchResult> {
-    return this.http.get<SearchResult>('/api/search', { params: { q } });
+  search(q: string): Observable<Found> {
+    return this.http.get<Found>('/api/search', { params: { q } });
   }
 
   /** Who has been changing the files a query names. */

@@ -1,0 +1,115 @@
+:host {
+  display: block;
+  // Searched for, not picked: every two apart in full colour and to red-green
+  // colour-blind eyes, and each with its name readable on it.
+  --project: light-dark(oklch(0.766 0.118 275), oklch(0.57 0.15 292));
+  --work: light-dark(oklch(0.888 0.095 76), oklch(0.548 0.125 54));
+  --tools: light-dark(oklch(0.866 0.105 187), oklch(0.543 0.075 189));
+  --you: light-dark(oklch(0.755 0.093 11), oklch(0.419 0.145 341));
+  --name: light-dark(#1d1b20, #fff);
+}
+
+[data-kind='project'] {
+  --kind: var(--project);
+}
+
+[data-kind='work'] {
+  --kind: var(--work);
+}
+
+[data-kind='tools'] {
+  --kind: var(--tools);
+}
+
+[data-kind='you'] {
+  --kind: var(--you);
+}
+
+svg {
+  display: block;
+}
+
+path {
+  fill: none;
+  stroke: var(--mat-sys-on-surface);
+  stroke-opacity: 0.25;
+  stroke-linecap: round;
+  transition: stroke-opacity 150ms;
+
+  .choosing &:not(.own) {
+    stroke-opacity: 0.08;
+  }
+
+  &.own {
+    stroke: var(--mat-sys-primary);
+    stroke-opacity: 0.7;
+  }
+}
+
+.dot {
+  fill: var(--kind, var(--mat-sys-surface-container-highest));
+  transition: fill 150ms;
+}
+
+.reach {
+  fill: transparent;
+}
+
+a {
+  cursor: pointer;
+  outline: none;
+
+  &:focus-visible .dot,
+  &.chosen .dot {
+    stroke: var(--mat-sys-on-surface);
+    stroke-width: 2;
+  }
+
+  // A finger leaves what it tapped hovered.
+  @media (hover: hover) {
+    &:hover .dot {
+      stroke: var(--mat-sys-on-surface);
+      stroke-width: 2;
+    }
+  }
+}
+
+text {
+  font: var(--mat-sys-label-medium);
+  fill: var(--name);
+  text-anchor: middle;
+  pointer-events: none;
+}
+
+ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  font: var(--mat-sys-body-small);
+  color: var(--quiet);
+}
+
+li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+
+  &::before {
+    content: '';
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--kind);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  path,
+  .dot {
+    transition: none;
+  }
+}

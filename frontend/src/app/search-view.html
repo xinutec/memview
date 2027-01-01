@@ -1,7 +1,7 @@
 <form class="search" (ngSubmit)="submit()">
   <mat-form-field appearance="outline" subscriptSizing="dynamic" class="field">
     <mat-icon matPrefix>search</mat-icon>
-    <input matInput placeholder="Search memories" name="q" [(ngModel)]="query" />
+    <input matInput placeholder="Search what is known" name="q" [(ngModel)]="query" />
     @if (query()) {
       <button matSuffix mat-icon-button type="button" (click)="clear()" aria-label="Clear">
         <mat-icon>close</mat-icon>
@@ -115,19 +115,9 @@
          to tell that is what happened. -->
     <p class="relaxed">Nothing matched every word — showing memories that match some of them.</p>
   }
-  <ul class="hit-list">
-    @for (h of hits; track h.name) {
-      <li>
-        <a [routerLink]="['/m', h.name]" [innerHTML]="h.name | slug"></a>
-        @if (h.description) {
-          <span class="desc" [innerHTML]="h.description"></span>
-        }
-        @if (h.snippet) {
-          <span class="snippet" [innerHTML]="h.snippet"></span>
-        }
-      </li>
-    } @empty {
-      <p class="empty">No matches.</p>
-    }
-  </ul>
+  @for (hit of hits; track hit.name) {
+    <app-memory-row [card]="hit" [withSubject]="true" [passage]="hit.snippet" />
+  } @empty {
+    <p class="empty">No matches.</p>
+  }
 }

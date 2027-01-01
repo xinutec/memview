@@ -49,7 +49,6 @@ jobs:
       - run: pnpm run build
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm run ui-check
-      - run: node ../scripts/graph-report.mjs
 
   # What the local gate stopped running (2026-10-02): expensive and almost never
   # the one to fail — over 30 days the two package rows cost 1,824 gate-minutes

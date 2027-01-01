@@ -20,5 +20,6 @@ export class Readers {
   protected readonly shown = computed(() =>
     this.all() || this.readers().length <= FEW + 1 ? this.readers() : this.readers().slice(0, FEW),
   );
-  protected readonly most = computed(() => this.readers()[0]?.reads ?? 1);
+  /** What a whole bar stands for. Not less than ten: one read is not a lot of reading. */
+  protected readonly most = computed(() => Math.max(10, this.readers()[0]?.reads ?? 0));
 }

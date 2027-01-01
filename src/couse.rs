@@ -21,23 +21,11 @@ pub struct Pair {
     pub npmi: f64,
 }
 
-/// Signs of life for one memory: a rule cited by six projects and never once
-/// consulted looks identical, in a link graph, to the one that governs every session.
+/// How widely one memory is used.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Usage {
-    /// Distinct sessions that mentioned it at all.
+    /// Distinct sessions with a turn that named it beside another memory.
     pub sessions: usize,
-    /// Turns that mentioned it — finer, and dominated by long pieces of work.
-    pub turns: usize,
-    /// Times it was deliberately opened with Read.
-    pub reads: usize,
-    /// Times it was written or edited.
-    pub edits: usize,
-    /// Most recent mention, ISO-8601, or absent if never seen.
-    pub last: Option<String>,
-    /// Mentions per project, by the `cwd` of the line that named it.
-    #[serde(default)]
-    pub projects: BTreeMap<String, usize>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -47,14 +35,10 @@ pub struct CoUse {
     pub generated: String,
     /// Turns that used at least two memories — the denominator.
     pub turns: usize,
-    /// Pairs above the session floor, strongest first. Every mention counts,
-    /// injected ones included: this is the layout's affinity, which wants breadth.
+    /// Pairs above the session floor, strongest first: memories used in one turn,
+    /// in turns using at most [`MAX_USED`].
     pub pairs: Vec<Pair>,
-    /// The stricter list link suggestions come from: memories used in a turn, in
-    /// turns using at most [`MAX_SUGGEST_BASKET`].
-    #[serde(default)]
-    pub suggest: Vec<Pair>,
-    /// Per-memory usage, for every memory seen at least once.
+    /// Per-memory usage, for every memory seen beside another.
     #[serde(default)]
     pub usage: BTreeMap<String, Usage>,
 }
@@ -70,8 +54,8 @@ const MAX_BASKET: usize = 40;
 /// Most memories one line may contribute; more is a listing, not use.
 const MAX_PER_LINE: usize = 6;
 
-/// Most memories one turn may hold and still suggest a link between two of them.
-pub const MAX_SUGGEST_BASKET: usize = 8;
+/// Most memories one turn may use and still say that two of them belong together.
+pub const MAX_USED: usize = 8;
 
 impl CoUse {
     pub fn load(path: &Path) -> Option<Self> {
@@ -95,8 +79,7 @@ impl CoUse {
         let neighbours = |n: &str| adjacency.get(n).unwrap_or(&empty);
         let mut worklist = Vec::new();
         let mut connected = 0usize;
-        // The strict list: a link is suggested only from memories USED together.
-        for p in &self.suggest {
+        for p in &self.pairs {
             let (a, b) = (neighbours(&p.a), neighbours(&p.b));
             if a.contains(&p.b) || b.contains(&p.a) || a.intersection(b).next().is_some() {
                 connected += 1;
@@ -159,24 +142,13 @@ fn names_in(line: &[u8], corpus: &BTreeSet<String>) -> BTreeSet<String> {
     found
 }
 
-/// The project a working directory belongs to. `code_root` is a parameter
-/// because this is a public repo.
-pub fn project_of(cwd: &str, code_root: &str) -> Option<String> {
-    let root = code_root.trim_end_matches('/');
-    let rest = cwd.strip_prefix(root)?.strip_prefix('/')?;
-    let name = rest.split('/').next()?;
-    (!name.is_empty()).then(|| name.to_string())
-}
-
 /// Scan one transcript into `(turn key) -> names used`.
 fn scan_session(
     path: &Path,
     corpus: &BTreeSet<String>,
     session: usize,
-    code_root: &str,
     out: &mut Vec<(usize, BTreeSet<String>)>,
     used_out: &mut Vec<(usize, BTreeSet<String>)>,
-    usage: &mut BTreeMap<String, Usage>,
 ) -> Result<()> {
     let text = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
 
@@ -205,39 +177,10 @@ fn scan_session(
         if named.len() > MAX_PER_LINE {
             continue;
         }
-        // Which tool, if any, this line is a call of. A line can in principle carry
-        // more than one; in practice it does not.
-        let opened = find_at(line, b"\"name\":\"Read\"", 0).is_some();
-        let written = find_at(line, b"\"name\":\"Write\"", 0).is_some()
-            || find_at(line, b"\"name\":\"Edit\"", 0).is_some();
-        let stamp =
-            field(line, "timestamp").and_then(|t| std::str::from_utf8(t).ok().map(str::to_string));
-        // Attributed per line, not per turn: a turn can move between directories.
-        let project = field(line, "cwd")
-            .and_then(|c| std::str::from_utf8(c).ok())
-            .and_then(|c| project_of(c, code_root));
+        let own = find_at(line, b"\"name\":\"Read\"", 0).is_some()
+            || find_at(line, b"\"type\":\"assistant\"", 0).is_some();
         for name in named {
-            let entry = usage.entry(name.clone()).or_default();
-            entry.turns += 1;
-            if opened {
-                entry.reads += 1;
-            }
-            if written {
-                entry.edits += 1;
-            }
-            if let Some(project) = &project {
-                *entry.projects.entry(project.clone()).or_insert(0) += 1;
-            }
-            // The maximum rather than the last seen: filename order is not chronological.
-            if let Some(stamp) = &stamp
-                && entry
-                    .last
-                    .as_deref()
-                    .is_none_or(|prev| prev < stamp.as_str())
-            {
-                entry.last = Some(stamp.clone());
-            }
-            if opened || find_at(line, b"\"type\":\"assistant\"", 0).is_some() {
+            if own {
                 used.push((uuid.clone(), name.clone()));
             }
             refs.push((uuid.clone(), name));
@@ -287,22 +230,16 @@ fn scan_session(
     used_out.extend(
         used_baskets
             .into_values()
-            .filter(|b| b.len() >= 2 && b.len() <= MAX_SUGGEST_BASKET)
+            .filter(|b| b.len() >= 2 && b.len() <= MAX_USED)
             .map(|b| (session, b)),
     );
     Ok(())
 }
 
 /// Mine every transcript in `dir` for memories used together.
-pub fn scan(
-    dir: &Path,
-    corpus: &BTreeSet<String>,
-    code_root: &str,
-    generated: &str,
-) -> Result<CoUse> {
+pub fn scan(dir: &Path, corpus: &BTreeSet<String>, generated: &str) -> Result<CoUse> {
     let mut baskets: Vec<(usize, BTreeSet<String>)> = Vec::new();
     let mut used_baskets: Vec<(usize, BTreeSet<String>)> = Vec::new();
-    let mut usage: BTreeMap<String, Usage> = BTreeMap::new();
     let mut paths: Vec<std::path::PathBuf> = std::fs::read_dir(dir)
         .with_context(|| format!("reading transcripts in {}", dir.display()))?
         .filter_map(|e| e.ok().map(|e| e.path()))
@@ -311,15 +248,7 @@ pub fn scan(
     paths.sort();
     let session_count = paths.len();
     for (i, path) in paths.iter().enumerate() {
-        scan_session(
-            path,
-            corpus,
-            i,
-            code_root,
-            &mut baskets,
-            &mut used_baskets,
-            &mut usage,
-        )?;
+        scan_session(path, corpus, i, &mut baskets, &mut used_baskets)?;
     }
 
     let total = baskets.len();
@@ -330,26 +259,24 @@ pub fn scan(
         });
     }
     // Sessions per memory: turns inside one session are one piece of work.
-    {
-        let mut per_name: BTreeMap<&str, BTreeSet<usize>> = BTreeMap::new();
-        for (session, basket) in &baskets {
-            for name in basket {
-                per_name.entry(name).or_default().insert(*session);
-            }
-        }
-        for (name, sessions) in per_name {
-            if let Some(u) = usage.get_mut(name) {
-                u.sessions = sessions.len();
-            }
+    let mut per_name: BTreeMap<String, BTreeSet<usize>> = BTreeMap::new();
+    for (session, basket) in baskets {
+        for name in basket {
+            per_name.entry(name).or_default().insert(session);
         }
     }
-    let pairs = rank(&baskets, session_count);
-    let suggest = rank(&used_baskets, session_count);
+    let usage = per_name
+        .into_iter()
+        .map(|(name, sessions)| {
+            let sessions = sessions.len();
+            (name, Usage { sessions })
+        })
+        .collect();
+    let pairs = rank(&used_baskets, session_count);
     Ok(CoUse {
         generated: generated.to_string(),
         turns: total,
         pairs,
-        suggest,
         usage,
     })
 }

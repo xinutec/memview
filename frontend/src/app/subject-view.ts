@@ -1,10 +1,17 @@
-import { Component, computed, inject, input, signal } from '@angular/core';
+import {
+  Component,
+  ElementRef,
+  afterRenderEffect,
+  computed,
+  inject,
+  input,
+  signal,
+} from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { MatButtonModule } from '@angular/material/button';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { RouterLink } from '@angular/router';
-import { scaffoldTitle } from '@xinutec/ui-scaffold';
 import { catchError, of, switchMap } from 'rxjs';
 
 import { MemoryRow } from './memory-row';
@@ -32,8 +39,11 @@ const FEW = 8;
 export class SubjectView {
   private api = inject(MemviewApi);
 
-  /** Route param (:subject), bound via withComponentInputBinding. */
   readonly subject = input.required<string>();
+  /** The memory on view beside the list, if one is. */
+  readonly chosen = input<string>();
+  /** Whether it says its own name: on a phone the bar does. */
+  readonly titled = input(false);
 
   readonly page = signal<SubjectPage | null>(null);
   /** Why there is nothing to show; a server that did not answer says nothing about the subject. */
@@ -52,14 +62,16 @@ export class SubjectView {
     TYPES.flatMap(([mtype, heading]) => {
       const all = (this.page()?.memories ?? []).filter((card) => card.mtype === mtype);
       if (!all.length) return [];
-      // One row behind a button is the button's height saved and a tap spent.
-      const shown = this.whole().has(mtype) || all.length <= FEW + 1 ? all : all.slice(0, FEW);
+      // One row behind a button is the button's height saved and a tap spent; the
+      // memory on view is never behind one.
+      const at = all.findIndex((card) => card.name === this.chosen());
+      const whole = this.whole().has(mtype) || all.length <= FEW + 1 || at >= FEW;
+      const shown = whole ? all : all.slice(0, FEW);
       return [{ mtype, heading, shown, hidden: all.length - shown.length }];
     }),
   );
 
   constructor() {
-    scaffoldTitle(() => this.subject());
     toObservable(this.subject)
       .pipe(
         switchMap((subject) => {
@@ -80,6 +92,13 @@ export class SubjectView {
         takeUntilDestroyed(),
       )
       .subscribe((page) => this.page.set(page));
+    const host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+    afterRenderEffect(() => {
+      // Beside it only: on a phone the list is out of sight, and waits as it was left.
+      if (this.titled() && this.page() && this.chosen()) {
+        host.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest' });
+      }
+    });
   }
 
   protected open(mtype: string): void {

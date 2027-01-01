@@ -28,7 +28,7 @@ it but its own report.
 
 | doc | what |
 | --- | --- |
-| [docs/viewer.md](docs/viewer.md) | routes, graph, auth, environment, deployment, gate |
+| [docs/viewer.md](docs/viewer.md) | routes, subjects, the map, auth, environment, deployment, gate |
 | [docs/reader.md](docs/reader.md) | the reading chain, what it refuses, the reports |
 | [docs/execution-model.md](docs/execution-model.md) | the syntax layer under the reader: the tree, the printer, the gates |
 | [docs/evaluator.md](docs/evaluator.md) | what a command will leave in the files it writes, predicted before it runs and checked after |

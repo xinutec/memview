@@ -138,10 +138,7 @@ fn a_name_match_outranks_a_body_mention() {
 fn usage_separates_comparable_answers_without_overriding_them() {
     // The prior is a tiebreaker. Between two memories that match identically,
     // the one the work actually leans on comes first...
-    let used = Usage {
-        sessions: 20,
-        ..Usage::default()
-    };
+    let used = Usage { sessions: 20 };
     let a = Doc {
         usage: Some(&used),
         ..doc("well_used", "", "restic")

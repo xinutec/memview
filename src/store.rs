@@ -8,7 +8,7 @@ use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
 use comrak::nodes::{NodeLink, NodeValue};
 use comrak::{Arena, Options, format_html, parse_document};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
 use crate::couse::Usage;
 use crate::rank;
@@ -40,13 +40,12 @@ struct Frontmatter {
     metadata: Option<FrontmatterMeta>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone)]
 pub struct MemoryMeta {
     /// Canonical id = filename stem; frontmatter `name` normally matches.
     pub name: String,
-    /// The frontmatter description, held as markdown and sent as HTML: ranking
-    /// tokenises it and linting measures it, and only serialising is for a reader.
-    #[serde(serialize_with = "as_inline_html")]
+    /// The frontmatter description, as markdown: ranking tokenises it and linting
+    /// measures it. A page renders it ([`crate::known::Card`]).
     pub description: String,
     /// This memory's line in the index — short, unlike `description`. Absent means
     /// it gets no line.
@@ -55,8 +54,7 @@ pub struct MemoryMeta {
     /// never safe to demote.
     pub role: Option<String>,
     /// Whether a `role:` was written under `metadata:`, where nothing reads it —
-    /// reported, not honoured. Off the wire.
-    #[serde(skip)]
+    /// reported, not honoured.
     pub misplaced_role: bool,
     /// user | feedback | project | reference (from metadata.type, falling
     /// back to the filename prefix).
@@ -79,8 +77,7 @@ pub struct MemoryDoc {
     /// Why the frontmatter did not parse, when it did not. `Some` means every field
     /// below is a DEFAULT rather than what the file says.
     pub frontmatter_error: Option<String>,
-    /// The session that wrote this memory. Not on [`MemoryMeta`], which share-link
-    /// readers see.
+    /// The session that wrote this memory.
     pub origin_session: Option<String>,
 }
 
@@ -204,13 +201,9 @@ impl Corpus {
         self.docs.get(name)
     }
 
-    pub fn list(&self) -> Vec<MemoryMeta> {
-        self.docs.values().map(|d| d.meta.clone()).collect()
-    }
-
     /// Memories matching `query`, best first. Every term is required, unless that
     /// finds nothing — then any term, and `relaxed` says so.
-    pub fn search(&self, query: &str, usage: &BTreeMap<String, Usage>) -> SearchResult {
+    pub fn search(&self, query: &str, usage: &BTreeMap<String, Usage>) -> SearchResult<'_> {
         if query.trim().is_empty() {
             return SearchResult::default();
         }
@@ -246,75 +239,13 @@ impl Corpus {
                     .max_by_key(|(len, _)| *len)
                     .map(|(_, p)| p);
                 SearchHit {
-                    meta: d.meta.clone(),
+                    doc: d,
                     snippet: pos.map(|p| snippet_around(&d.body, p, query.len())),
                     score: (s.score * 100.0).round() / 100.0,
                 }
             })
             .collect();
         SearchResult { hits, relaxed }
-    }
-
-    /// The whole corpus as a link graph. Dangling wikilinks are absent.
-    pub fn graph(&self) -> Graph {
-        let (section_of, sections) = self
-            .index_md
-            .as_deref()
-            .map(index_sections)
-            .unwrap_or_default();
-
-        let mut edges = Vec::new();
-        let mut in_degree: BTreeMap<String, usize> = BTreeMap::new();
-        let mut out_degree: BTreeMap<String, usize> = BTreeMap::new();
-        for doc in self.docs.values() {
-            let mut seen = BTreeSet::new();
-            for link in &doc.links {
-                // Twice is one relationship, self is none, and a typed mention beats an untyped
-                // one for the same pair.
-                if link.target == doc.meta.name || !self.docs.contains_key(&link.target) {
-                    continue;
-                }
-                if !seen.insert(link.target.clone()) {
-                    if let Some(relation) = link.relation.clone()
-                        && let Some(existing) = edges.iter_mut().find(|e: &&mut GraphEdge| {
-                            e.source == doc.meta.name && e.target == link.target
-                        })
-                    {
-                        existing.relation.get_or_insert(relation);
-                    }
-                    continue;
-                }
-                *out_degree.entry(doc.meta.name.clone()).or_default() += 1;
-                *in_degree.entry(link.target.clone()).or_default() += 1;
-                edges.push(GraphEdge {
-                    source: doc.meta.name.clone(),
-                    target: link.target.clone(),
-                    relation: link.relation.clone(),
-                });
-            }
-        }
-
-        let nodes = self
-            .docs
-            .values()
-            .map(|d| GraphNode {
-                meta: d.meta.clone(),
-                section: section_of.get(&d.meta.name).cloned(),
-                size: d.body.len(),
-                in_degree: in_degree.get(&d.meta.name).copied().unwrap_or(0),
-                out_degree: out_degree.get(&d.meta.name).copied().unwrap_or(0),
-            })
-            .collect();
-
-        Graph {
-            nodes,
-            edges,
-            sections,
-            // Filled by the route when a co-use artefact is loaded.
-            as_of: None,
-            usage: Default::default(),
-            affinities: Default::default(),
-        }
     }
 }
 
@@ -529,63 +460,22 @@ fn node_text<'a>(
     out.trim().to_string()
 }
 
-/// A memory as a node in the link graph: its metadata plus the structural
-/// facts a layout needs.
-#[derive(Debug, Clone, Serialize)]
-pub struct GraphNode {
-    #[serde(flatten)]
-    pub meta: MemoryMeta,
-    /// The `## section` of MEMORY.md that indexes this memory — the curated
-    /// taxonomy. `None` when the index never links it under a heading.
-    pub section: Option<String>,
-    /// Body length in bytes; spans ~50x, so radii should scale log-wise.
-    pub size: usize,
-    pub in_degree: usize,
-    pub out_degree: usize,
-}
-
-#[derive(Debug, Clone, Serialize)]
-pub struct GraphEdge {
-    pub source: String,
-    pub target: String,
-    /// What the link claims, or `None` for a plain mention. See [`RELATIONS`].
-    pub relation: Option<String>,
-}
-
-#[derive(Debug, Default, Serialize)]
-pub struct Graph {
-    pub nodes: Vec<GraphNode>,
-    pub edges: Vec<GraphEdge>,
-    /// When the co-use mine behind `usage` and `affinities` last ran.
-    pub as_of: Option<String>,
-    /// How much each memory is used, keyed by name. Empty when there is no co-use
-    /// artefact; the picture degrades to structure.
-    #[serde(default)]
-    pub usage: std::collections::BTreeMap<String, crate::couse::Usage>,
-    /// Pairs the work keeps using together — a second, weaker pull: 71% cross a
-    /// region boundary drawn from the written links alone.
-    #[serde(default)]
-    pub affinities: Vec<crate::couse::Pair>,
-    /// Section titles in MEMORY.md order, so a legend reads in the order the
-    /// index was written rather than alphabetically.
-    pub sections: Vec<String>,
-}
-
-#[derive(Debug, Serialize)]
-pub struct SearchHit {
-    #[serde(flatten)]
-    pub meta: MemoryMeta,
+/// A memory a search found.
+#[derive(Debug)]
+pub struct SearchHit<'a> {
+    pub doc: &'a MemoryDoc,
+    /// The passage that matched, as inline HTML.
     pub snippet: Option<String>,
-    /// BM25 score, exposed so a ranking regression shows in the response.
+    /// BM25 score.
     pub score: f64,
 }
 
 /// What a search found, and whether it had to widen the question to find it.
-#[derive(Debug, Default, Serialize)]
-pub struct SearchResult {
-    pub hits: Vec<SearchHit>,
+#[derive(Debug, Default)]
+pub struct SearchResult<'a> {
+    pub hits: Vec<SearchHit<'a>>,
     /// True when nothing matched every term and the query fell back to "any
-    /// term". The page says so — see the note in [`Corpus::search`].
+    /// term" — see the note in [`Corpus::search`].
     pub relaxed: bool,
 }
 
@@ -690,11 +580,6 @@ fn snippet_around(body: &str, pos: usize, match_len: usize) -> String {
     render_inline(&s)
 }
 
-/// Serialize a markdown field as inline HTML — see [`MemoryMeta::description`].
-pub(crate) fn as_inline_html<S: serde::Serializer>(md: &str, s: S) -> Result<S::Ok, S::Error> {
-    s.serialize_str(&render_inline(md))
-}
-
 /// Render a fragment of corpus markdown as inline HTML, links unwrapped to text.
 pub fn render_inline(md: &str) -> String {
     let options = markdown_options();
@@ -755,6 +640,12 @@ fn md_link_stem(url: &str) -> Option<&str> {
 /// Render corpus markdown to HTML, rewriting `[[name]]` wikilinks and
 /// relative `(file.md)` links (MEMORY.md style) to the SPA route `/m/<name>`.
 pub fn render_markdown(md: &str) -> Result<String> {
+    render_titled(md, |_| None)
+}
+
+/// The same, a wikilink that gives no words of its own reading as the title of the
+/// memory it names.
+pub fn render_titled<'t>(md: &str, title: impl Fn(&str) -> Option<&'t str>) -> Result<String> {
     let options = markdown_options();
     let arena = Arena::new();
     let root = parse_document(&arena, md, &options);
@@ -762,26 +653,24 @@ pub fn render_markdown(md: &str) -> Result<String> {
         let mut data = node.data.borrow_mut();
         match &mut data.value {
             NodeValue::WikiLink(wl) => {
-                let (relation, target) = split_relation(&wl.url);
-                match relation {
-                    None => wl.url = format!("/m/{target}"),
-                    // A typed link becomes an ordinary link with the relation as its `title`:
-                    // "governs:project_x" mid-sentence puts structure into the wording.
-                    Some(relation) => {
-                        data.value = NodeValue::Link(Box::new(NodeLink {
-                            url: format!("/m/{target}"),
-                            title: relation,
-                        }));
-                        // The label still carries the prefix comrak parsed.
-                        drop(data);
-                        for child in node.children() {
-                            let mut cd = child.data.borrow_mut();
-                            if let NodeValue::Text(text) = &mut cd.value {
-                                *text = target.clone().into();
-                                break;
-                            }
-                        }
-                        continue;
+                let written = std::mem::take(&mut wl.url);
+                let (relation, target) = split_relation(&written);
+                wl.url = format!("/m/{target}");
+                // A typed link becomes an ordinary link with the relation as its `title`:
+                // "governs:project_x" mid-sentence puts structure into the wording.
+                if let Some(relation) = relation {
+                    data.value = NodeValue::Link(Box::new(NodeLink {
+                        url: format!("/m/{target}"),
+                        title: relation,
+                    }));
+                }
+                drop(data);
+                let label = title(&target).unwrap_or(&target);
+                for child in node.children() {
+                    if let NodeValue::Text(text) = &mut child.data.borrow_mut().value
+                        && **text == *written
+                    {
+                        *text = label.to_string().into();
                     }
                 }
             }

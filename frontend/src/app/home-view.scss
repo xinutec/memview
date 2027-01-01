@@ -1,0 +1,42 @@
+// By its own width and not the window's: beside other columns it is as narrow as
+// on a phone.
+:host {
+  container-type: inline-size;
+}
+
+mat-form-field {
+  width: 100%;
+  max-width: 720px;
+}
+
+h2 {
+  font: var(--mat-sys-title-small);
+  color: var(--quiet);
+  margin: 24px 0 4px;
+}
+
+.note {
+  font: var(--mat-sys-body-small);
+  color: var(--quiet);
+  margin: 8px 0 0;
+}
+
+.map {
+  margin-top: 8px;
+}
+
+.failed {
+  color: var(--mat-sys-error);
+}
+
+@container (min-width: 900px) {
+  .parts {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 24rem;
+    gap: 48px;
+  }
+
+  .parts > div > section:first-child h2 {
+    margin-top: 8px;
+  }
+}

@@ -14,6 +14,15 @@ a {
   }
 }
 
+// The one on view stands out by its ground, which reaches past the words.
+[aria-current] {
+  margin: 0 -12px;
+  padding: 12px;
+  border-radius: 12px;
+  border-color: transparent;
+  background: var(--mat-sys-surface-container-high);
+}
+
 .title {
   font: var(--mat-sys-title-medium);
   overflow-wrap: break-word;
@@ -36,5 +45,11 @@ a {
   overflow: hidden;
   font: var(--mat-sys-body-medium);
   color: var(--quiet);
+  overflow-wrap: anywhere;
+}
+
+.passage {
+  grid-column: 1 / -1;
+  font: var(--mat-sys-body-small);
   overflow-wrap: anywhere;
 }

@@ -13,6 +13,13 @@ export default {
   api: {
     '/api/me': { user_id: 'test', display_name: 'Test', auth_enabled: false },
     '/api/index': { html: '<p>index</p>', count: 0 },
-    '/api/memories': [],
+    '/api/overview': {
+      memories: 0,
+      subjects: [],
+      ties: [],
+      readers: [],
+      latest: [],
+      counted: '',
+    },
   },
 };

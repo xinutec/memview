@@ -1,0 +1,18 @@
+@if (home()) {
+  <app-home-view
+    [hidden]="!shown().includes('home')"
+    [shown]="shown().includes('home')"
+    [chosen]="shown().length > 1 ? listed() : undefined"
+  />
+}
+@if (listed(); as subject) {
+  <app-subject-view
+    [hidden]="!shown().includes('subject')"
+    [subject]="subject"
+    [chosen]="name()"
+    [titled]="columns() > 1"
+  />
+}
+@if (name(); as memory) {
+  <app-memory-view [name]="memory" [titled]="columns() === 1" />
+}

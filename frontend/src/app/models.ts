@@ -6,37 +6,6 @@ export interface Me {
   auth_enabled: boolean;
 }
 
-export interface MemoryMeta {
-  name: string;
-  description: string;
-  /**
-   * This memory's line in the index — the cue met in a list of hundreds, not a
-   * summary read alone, which is why it is a separate field from `description`
-   * and roughly 24x shorter. Null on a memory that has none, and that absence
-   * is meaningful: it cannot be assembled into the index.
-   */
-  teaser: string | null;
-  /**
-   * What the index line is FOR — `tripwire` (acts on a session that did NOT
-   * come looking) or `pointer` (says where something is; you arrive
-   * deliberately), as the author declared it in the memory's frontmatter.
-   *
-   * Free-form because the vocabulary belongs to the Rust side: anything
-   * unrecognised resolves to no role there, so a typo reads as UNJUDGED rather
-   * than as a third kind nothing understands. Null is unexamined and never
-   * "safe to demote".
-   */
-  role: string | null;
-  /** user | feedback | project | reference (free-form fallback). */
-  mtype: string;
-  modified: string | null;
-  /**
-   * When the memory was first written — recovered from the transcripts by
-   * `memory-dated`, so absent on one no surviving transcript records.
-   */
-  created: string | null;
-}
-
 /** One memory, as a list shows it. */
 export interface Card {
   name: string;
@@ -94,15 +63,15 @@ export interface IndexPage {
   count: number;
 }
 
-export interface SearchHit extends MemoryMeta {
+/** One memory a search found. */
+export interface Hit extends Card {
+  /** The passage that matched, as inline HTML, when it is in the text. */
   snippet: string | null;
-  /** BM25 score. Exposed so a ranking regression is visible, not just felt. */
-  score: number;
 }
 
 /** What a search found — and whether it had to widen the question to find it. */
-export interface SearchResult {
-  hits: SearchHit[];
+export interface Found {
+  hits: Hit[];
   /**
    * True when nothing matched every word and the query fell back to "any word".
    * Shown to the reader rather than swallowed: results for a question they did
@@ -111,77 +80,37 @@ export interface SearchResult {
   relaxed: boolean;
 }
 
-export interface GraphNode extends MemoryMeta {
-  /** MEMORY.md `## section`, or null when the index links it under no heading. */
-  section: string | null;
-  /** Body length in bytes; ~50x range across the corpus, so scale it log-wise. */
-  size: number;
-  in_degree: number;
-  out_degree: number;
+/** A subject as the map shows it. */
+export interface SubjectDot {
+  name: string;
+  /** `project`, `work`, `tools` or `you`. */
+  kind: string;
+  /** One line on what it holds. */
+  about: string;
+  memories: number;
 }
 
-export interface GraphEdge {
-  source: string;
-  target: string;
-  /**
-   * What the link claims — `part-of`, `governs`, `because`, `refines`,
-   * `supersedes`, `contradicts` — or null for a plain mention.
-   */
-  relation: string | null;
-}
-
-/** Signs of life for one memory — mirrors couse.rs. */
-export interface Usage {
-  /** Distinct sessions that mentioned it. */
-  sessions: number;
-  /** Turns that mentioned it. */
-  turns: number;
-  /** Times deliberately opened. */
-  reads: number;
-  /** Times written or edited. */
-  edits: number;
-  /** Most recent mention, ISO-8601, or null if never seen. */
-  last: string | null;
-  /**
-   * Mentions per project, from the working directory of the line that named it.
-   *
-   * The context a memory is actually consulted in, which its own text does not
-   * say — a rule filed under "rules" may in practice be a health-sync rule.
-   * Empty for a memory never seen in a project directory, and empty for every
-   * memory when the artefact predates this field — never absent, because the
-   * server fills it in either way.
-   */
-  projects: Record<string, number>;
-}
-
-export interface GraphData {
-  nodes: GraphNode[];
-  edges: GraphEdge[];
-  /**
-   * When the co-use mine that produced `usage` and `affinities` last ran, or
-   * null when there is no artefact. The links and nodes are always current —
-   * only these two are as old as the last mine, which is nightly.
-   */
-  as_of: string | null;
-  /** Section titles in MEMORY.md order — the legend's order. */
-  sections: string[];
-  /** Usage by memory name. Empty when no co-use artefact was mined. */
-  usage: Record<string, Usage>;
-  /** Pairs the work keeps using together, whether or not either links the other. */
-  affinities: Affinity[];
-}
-
-/** A pull between two memories that the corpus never wrote down. */
-export interface Affinity {
+/** Two subjects whose memories link each other. */
+export interface Tie {
   a: string;
   b: string;
-  /** Turns in which both were used. */
-  turns: number;
-  /** Distinct sessions those turns came from — the support. */
-  sessions: number;
-  /** Normalised mutual information, in (0, 1] — the mine drops below-chance
-   * pairs, so a served affinity always pulls (memview#1307). */
-  npmi: number;
+  links: number;
+  /** Whether it is the closest either of the two has: what the map draws. */
+  closest: boolean;
+}
+
+/** Everything, on one page. */
+export interface FrontPage {
+  memories: number;
+  /** Biggest first. */
+  subjects: SubjectDot[];
+  ties: Tie[];
+  /** Who reads most, first. */
+  readers: ReadBy[];
+  /** The newest memories, newest first. */
+  latest: Card[];
+  /** When the reads were counted, ISO-8601; empty when they never were. */
+  counted: string;
 }
 
 /** One thing that happened in the client — mirrors routes/telemetry.rs. */

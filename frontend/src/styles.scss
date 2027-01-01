@@ -52,7 +52,7 @@ mat-icon {
 
 // Each page scrolls on its own, so that a new one starts at its top. The page is
 // the router's element, which no component's own styles reach.
-.content > router-outlet + * {
+.content > router-outlet + :not(app-library) {
   display: block;
   height: 100%;
   overflow-y: auto;

@@ -1,0 +1,30 @@
+<svg
+  [attr.width]="width()"
+  [attr.height]="picture().height"
+  [class.choosing]="chosen() !== undefined"
+  role="group"
+  aria-label="Subjects, and what each is closest to"
+>
+  @for (line of lines(); track $index) {
+    <path [attr.d]="line.path" [attr.stroke-width]="line.width" [class.own]="line.own" />
+  }
+  @for (s of picture().subjects; track s.name) {
+    <a
+      [routerLink]="['/s', s.name]"
+      [attr.data-kind]="s.kind"
+      [class.chosen]="s.name === chosen()"
+      [attr.aria-label]="s.name + ', ' + s.memories + (s.memories === 1 ? ' memory' : ' memories')"
+    >
+      <title>{{ s.about || s.name }}</title>
+      <!-- What a finger hits: a small circle is smaller than that. -->
+      <circle class="reach" [attr.cx]="s.x" [attr.cy]="s.y" [attr.r]="s.r < 24 ? 24 : s.r" />
+      <circle class="dot" [attr.cx]="s.x" [attr.cy]="s.y" [attr.r]="s.r" />
+      <text [attr.x]="s.x" [attr.y]="s.inside ? s.y + 4 : s.y + s.r + 13">{{ s.name }}</text>
+    </a>
+  }
+</svg>
+<ul>
+  @for (kind of kinds(); track kind[0]) {
+    <li [attr.data-kind]="kind[0]">{{ kind[1] }}</li>
+  }
+</ul>

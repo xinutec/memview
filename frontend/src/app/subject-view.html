@@ -1,4 +1,7 @@
 @if (page(); as p) {
+  @if (titled()) {
+    <h1>{{ p.name }}</h1>
+  }
   @if (p.about) {
     <p class="about">{{ p.about }}</p>
   }
@@ -21,7 +24,7 @@
         <h2>{{ group.heading }}</h2>
       }
       @for (card of group.shown; track card.name) {
-        <app-memory-row [card]="card" />
+        <app-memory-row [card]="card" [chosen]="card.name === chosen()" />
       }
       @if (group.hidden) {
         <button matButton type="button" (click)="open(group.mtype)">{{ group.hidden }} more</button>

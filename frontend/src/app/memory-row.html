@@ -1,8 +1,11 @@
-<a [routerLink]="['/m', card().name]">
+<a [routerLink]="['/m', card().name]" [attr.aria-current]="chosen() || null">
   <span class="title">{{ card().title }}</span>
   <span class="reads">{{ card().reads }} {{ card().reads === 1 ? 'read' : 'reads' }}</span>
   @if (card().description) {
     <span class="says" [innerHTML]="card().description"></span>
+  }
+  @if (passage(); as text) {
+    <span class="passage" [innerHTML]="text"></span>
   }
   @if (withSubject()) {
     <span class="subject">{{ card().subject }}</span>

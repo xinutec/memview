@@ -9,9 +9,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::access::Owner;
 use crate::error::AppError;
-use crate::known::{Card, Overview, ReadBy, SubjectPage};
+use crate::known::{Card, FrontPage, ReadBy, SubjectPage};
 use crate::state::AppState;
-use crate::store::{Graph, MemoryMeta, render_markdown};
+use crate::store::{render_markdown, render_titled};
 
 /// GET /api/reading — the corpus survey. 404 rather than an empty body when
 /// nothing has been mined, so the view can say "not mined yet".
@@ -60,20 +60,12 @@ pub async fn index(
     }))
 }
 
-/// GET /api/memories — every memory's metadata.
-pub async fn memories(
-    State(app): State<AppState>,
-    Owner(_): Owner,
-) -> Result<Json<Vec<MemoryMeta>>, AppError> {
-    Ok(Json(app.known()?.corpus.list()))
-}
-
 /// GET /api/overview — every subject, how they are tied, who reads most and what
-/// is new.
+/// is new: the front page.
 pub async fn overview(
     State(app): State<AppState>,
     Owner(_): Owner,
-) -> Result<Json<Overview>, AppError> {
+) -> Result<Json<FrontPage>, AppError> {
     Ok(Json(app.known()?.overview()))
 }
 
@@ -110,7 +102,7 @@ pub async fn memory(
     let known = app.known()?;
     let page = known.memory(&name).ok_or(AppError::NotFound)?;
     Ok(Json(MemoryPage {
-        html: render_markdown(&page.doc.body)?,
+        html: render_titled(&page.doc.body, |name| known.title(name))?,
         modified: page.doc.meta.modified,
         card: page.card,
         written_by: page.written_by,
@@ -129,28 +121,26 @@ fn roster(app: &AppState) -> crate::agents::Agents {
         .unwrap_or_default()
 }
 
-/// GET /api/graph — the corpus as a link graph, in one payload: a layout needs
-/// every node first.
-pub async fn graph(State(app): State<AppState>, Owner(_): Owner) -> Result<Json<Graph>, AppError> {
-    let known = app.known()?;
-    let mut graph = known.corpus.graph();
-    if let Some(path) = &app.cfg.couse_file
-        && let Some(couse) = crate::couse::CoUse::load(std::path::Path::new(path))
-    {
-        graph.as_of = Some(couse.generated);
-        graph.usage = couse.usage;
-        graph.affinities = couse.pairs;
-        // The roster's count: this mine sees the `Read` tool alone.
-        for (name, usage) in &mut graph.usage {
-            usage.reads = known.reads(name);
-        }
-    }
-    Ok(Json(graph))
-}
-
 #[derive(Deserialize)]
 pub struct SearchQuery {
     q: String,
+}
+
+/// One memory a search found.
+#[derive(Serialize)]
+pub struct Hit {
+    #[serde(flatten)]
+    card: Card,
+    /// The passage that matched, when it is in the text.
+    snippet: Option<String>,
+}
+
+/// What a search found, and whether it had to widen the question to find it.
+#[derive(Serialize)]
+pub struct Found {
+    hits: Vec<Hit>,
+    /// Nothing matched every term, so these match some. The page says so.
+    relaxed: bool,
 }
 
 /// GET /api/search?q=
@@ -158,9 +148,20 @@ pub async fn search(
     State(app): State<AppState>,
     Owner(_): Owner,
     Query(query): Query<SearchQuery>,
-) -> Result<Json<crate::store::SearchResult>, AppError> {
+) -> Result<Json<Found>, AppError> {
     let known = app.known()?;
-    Ok(Json(known.corpus.search(&query.q, &known.usage)))
+    let found = known.corpus.search(&query.q, &known.usage);
+    Ok(Json(Found {
+        hits: found
+            .hits
+            .into_iter()
+            .map(|hit| Hit {
+                card: known.card(hit.doc),
+                snippet: hit.snippet,
+            })
+            .collect(),
+        relaxed: found.relaxed,
+    }))
 }
 
 /// GET /api/agents — which named session works where.

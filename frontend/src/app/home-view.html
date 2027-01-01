@@ -1,0 +1,44 @@
+<form (ngSubmit)="search()" role="search">
+  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+    <mat-icon matPrefix>search</mat-icon>
+    <input matInput type="search" placeholder="Search what is known" name="q" [(ngModel)]="query" />
+  </mat-form-field>
+</form>
+
+@if (page(); as p) {
+  <div class="parts">
+    <section class="map">
+      <app-subject-map [subjects]="p.subjects" [ties]="p.ties" [chosen]="chosen()" />
+      <p class="note">
+        {{ p.memories }} memories. The bigger a circle, the more is known; a line leads to what it
+        is closest to.
+      </p>
+    </section>
+    <div>
+      @if (p.latest.length) {
+        <section>
+          <h2>Learned lately</h2>
+          @for (card of p.latest; track card.name) {
+            <app-memory-row [card]="card" [withSubject]="true" />
+          }
+        </section>
+      }
+      @if (p.readers.length) {
+        <section>
+          <h2>Who reads most</h2>
+          <app-readers [readers]="p.readers" />
+          <p class="note">
+            One read is one session opening one memory on one day.
+            @if (p.counted) {
+              Counted {{ p.counted | date: 'd MMMM, HH:mm' }}.
+            }
+          </p>
+        </section>
+      }
+    </div>
+  </div>
+} @else if (failed()) {
+  <p class="failed">This didn't load: the server didn't answer.</p>
+} @else {
+  <mat-progress-bar mode="indeterminate" />
+}

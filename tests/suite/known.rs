@@ -152,8 +152,8 @@ fn a_title_is_the_name_in_words_spelled_as_the_corpus_spells_them() {
     }
 }
 
-/// The subject always stands beside a title, so a title does not repeat it —
-/// unless there would be nothing left.
+/// A subject stands beside its memories' titles, so a title does not repeat what
+/// the record says it is called — unless there would be nothing left.
 #[test]
 fn a_title_leaves_its_subject_out() {
     let known = known(

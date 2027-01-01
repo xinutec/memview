@@ -6,20 +6,20 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
-import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { scaffoldTitle } from '@xinutec/ui-scaffold';
 import { Subject, catchError, of, switchMap } from 'rxjs';
 
+import { MemoryRow } from './memory-row';
 import { MemviewApi } from './memview-api';
-import { SearchHit, SearchResult, WorkMatch } from './models';
-import { Slug } from './slug';
+import { Found, Hit, WorkMatch } from './models';
 
 /**
  * What a failed search yields. Spelled out whole rather than as a partial
  * literal so the type stays exact — a fallback missing a field makes every read
  * of it `any`, which is how a rename slips past the gate.
  */
-const EMPTY_RESULT: SearchResult = { hits: [], relaxed: false };
+const EMPTY_RESULT: Found = { hits: [], relaxed: false };
 
 /**
  * Full-text search. The query lives in ?q= so results are linkable and the
@@ -31,14 +31,13 @@ const EMPTY_RESULT: SearchResult = { hits: [], relaxed: false };
   templateUrl: './search-view.html',
   styleUrl: './search-view.scss',
   imports: [
-    Slug,
     FormsModule,
-    RouterLink,
     MatButtonModule,
     MatFormFieldModule,
     MatIconModule,
     MatInputModule,
     MatProgressBarModule,
+    MemoryRow,
   ],
 })
 export class SearchView {
@@ -47,7 +46,7 @@ export class SearchView {
   private route = inject(ActivatedRoute);
 
   readonly query = signal('');
-  readonly results = signal<SearchHit[] | null>(null);
+  readonly results = signal<Hit[] | null>(null);
   /**
    * The search did not run. A distinct state from "no hits", because the
    * empty list is a CLAIM — the template answers it with "No matches.", which

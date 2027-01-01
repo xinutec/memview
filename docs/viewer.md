@@ -10,8 +10,8 @@ links rewritten to `/m/<name>`.
 self-contained: it must render over the VPN with no third-party fetch.
 
 ⚠ **One markdown parser.** A memory's links are parsed once at load
-(`MemoryDoc::links`) and `index_links` reads the index, so graph, backlinks,
-outlinks, index and the linter all walk comrak's AST. Hand-rolled `find("[[")`
+(`MemoryDoc::links`) and `index_links` reads the index, so a page's connections,
+the index and the linter all walk comrak's AST. Hand-rolled `find("[[")`
 scanners disagreed with comrak and each other — `[[-n "$target"]]` in a shell
 snippet was reported as a link. Do not add a fourth.
 
@@ -19,15 +19,19 @@ snippet was reported as a link. Do not add a fourth.
 
 | route | what |
 | --- | --- |
-| `/` | MEMORY.md, the curated index |
+| `/` | everything known: the map of subjects, what is new, who reads most |
 | `/s/<subject>` | everything known about one subject: its memories by type, most read first |
 | `/m/<name>` | one memory: what it says, who reads it, what it is connected to, and its text |
-| `/all` | every memory, grouped by type |
-| `/search` | substring search with snippets |
-| `/graph` | the corpus as a 3D link graph |
+| `/search` | full-text search with snippets |
+| `/index` | MEMORY.md, as a session is given it |
 | `/agents` | which named session works where |
 | `/doing` | what the fleet's sessions did, turn by turn, and which files each touched |
 | `/reader` | what the reader makes of every shell command the fleet has run |
+
+The first three are one component's (`library.ts`): the map, a subject and a memory
+each lead to the next, and as many as fit stand side by side — one on a phone, two
+on a tablet, three on a laptop. A column that is not on view is kept, so a list is
+gone back to where it was left.
 
 Search hits render inline-only, so a snippet cut from a list yields words and no
 stray `<li>`, and links are unwrapped to their text — one hit, one destination,
@@ -60,24 +64,24 @@ a session.
 The corpus is looked at on every request and read again when a file changed: a live
 session writes memories, and staleness would be worse than the look.
 
-## The graph
+## The map
 
-Every memory a node, every resolvable `[[wikilink]]` an edge (`GET /api/graph`),
-laid out by a force simulation in `graph-layout.ts`. Drag to turn, scroll to
-zoom, tap to walk a neighbourhood 1–5 hops; the section legend filters.
+Every subject a circle (`subject-map.ts`), its area the number of its memories, its
+colour its kind, and a line to the subject it is closest to. Placed by `d3-force`
+(`map-layout.ts`), the same picture each time for the same subjects, so that a place
+can be learned.
 
-- **Canvas 2D with a hand-rolled projection, not WebGL.** A few hundred nodes are
-  free to draw, text labels stay trivial, and the bundle gains no dependency.
-- **Sections are positional, not only coloured.** Each `## section` gets a sphere
-  anchor pulling its members in. With link forces alone — about half the corpus's
-  links cross sections — the colours smear through one ball.
-- **Canvas gets nothing from the stylesheet.** It does not inherit the Material
-  theme, does not repaint on an OS dark-mode flip, and a `light-dark()` token
-  assigned to `fillStyle` is ignored *silently*. So data colours are fixed
-  `hsl()`, only chrome resolves tokens (via a probe element), a
-  `prefers-color-scheme` listener repaints, and `expectCanvasLegible` reads
-  pixels in both schemes. dev-lint's `DL-CANVAS-SYSTEM-TOKEN` guards the static
-  half.
+- **Subjects, not memories.** What this replaced drew a dot for every memory and,
+  later, for every group of them: a picture of the corpus and not a way into it.
+- **Closest is not most linked.** A big subject links everything a little, so by
+  count every line leads to the same few. A tie is its links, by how much oftener two
+  subjects link than their sizes explain (`Known::ties`), and the map draws each
+  subject's best one.
+- **It is as tall as its subjects need**, names included, at the width it is given:
+  on a phone the circles keep their size and the map grows. `map-layout.spec.ts`
+  holds it to no circle on another and no name on another, at each width.
+- **SVG, so the theme reaches it** and every circle is a link: a canvas inherits no
+  stylesheet and hides its contents from a keyboard.
 
 ## Auth
 
@@ -169,7 +173,7 @@ answers verification queries with old data.
 
 Rust tests live in `tests/` against the public API, fixtures in
 `tests/fixtures/memory/`; inline `#[cfg(test)]` is banned by dev-lint. Writing
-them that way found two real bugs in the link graph.
+them that way found two real bugs in how links were read.
 
 ### The gate
 

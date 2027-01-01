@@ -1,0 +1,42 @@
+:host {
+  display: grid;
+  height: 100%;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+
+:host([data-columns='2']) {
+  grid-template-columns: minmax(20rem, 5fr) minmax(0, 7fr);
+}
+
+:host([data-columns='3']) {
+  grid-template-columns: 26rem 24rem minmax(0, 1fr);
+}
+
+// Each column scrolls on its own. Its width does not wait for the bar that shows
+// it, or the map would be drawn twice.
+:host > * {
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  padding: 12px 16px 24px;
+}
+
+:host > [hidden] {
+  display: none;
+}
+
+:host:not([data-columns='1']) > * {
+  padding-inline: 24px;
+}
+
+:host:not([data-columns='1']) > :not(:last-child) {
+  border-inline-end: 1px solid var(--mat-sys-outline-variant);
+}
+
+// A line of text stops being readable long before a wide screen ends.
+app-memory-view {
+  padding-inline: max(24px, (100% - 720px) / 2);
+}
+
+:host([data-columns='1']) app-memory-view {
+  padding-inline: max(16px, (100% - 720px) / 2);
+}

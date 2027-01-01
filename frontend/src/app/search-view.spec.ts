@@ -6,7 +6,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { provideRouter } from '@angular/router';
 
 import { SearchView } from './search-view';
-import { WorkMatch } from './models';
+import { Found, WorkMatch } from './models';
 import { routes } from './app.routes';
 
 const WORKERS: WorkMatch[] = [
@@ -197,25 +197,27 @@ describe('SearchView — who works on this', () => {
         hits: [
           {
             name: 'project_kubes_dhall_model',
+            title: 'Kubes Dhall model',
+            subject: 'hardware',
+            reads: 3,
             description: '<code>code/kubes/dhall/</code> models the fleet',
             mtype: 'project',
-            modified: null,
             created: null,
             snippet: '…<strong>How to apply:</strong> for new automation',
-            score: 1,
           },
         ],
         relaxed: false,
-      });
+      } satisfies Found);
     http.expectOne((r) => r.url === '/api/work').flush([]);
     await fixture.whenStable();
 
     const el = fixture.nativeElement as HTMLElement;
-    expect(el.querySelector('.hit-list .desc code')?.textContent).toBe('code/kubes/dhall/');
-    expect(el.querySelector('.hit-list .snippet strong')?.textContent).toBe('How to apply:');
+    expect(el.querySelector('app-memory-row .says code')?.textContent).toBe('code/kubes/dhall/');
+    expect(el.querySelector('app-memory-row .passage strong')?.textContent).toBe('How to apply:');
     // ...and no leftover markers anywhere in the rendered hit.
-    expect(el.querySelector('.hit-list')?.textContent).not.toContain('`');
-    expect(el.querySelector('.hit-list')?.textContent).not.toContain('**');
+    const row = el.querySelector('app-memory-row')?.textContent ?? '`**';
+    expect(row).not.toContain('`');
+    expect(row).not.toContain('**');
   });
 
   it('says which machine a file is on, and only when it is not this one', async () => {

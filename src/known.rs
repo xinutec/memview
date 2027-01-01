@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use crate::agents::Agents;
 use crate::config::Config;
 use crate::couse::{CoUse, Usage};
-use crate::store::{Corpus, MemoryDoc, as_inline_html};
+use crate::store::{Corpus, MemoryDoc, render_inline};
 
 /// What each memory is about: a record a session keeps beside the corpus, since a
 /// memory's own file is its author's to change. What it does not name is placed by
@@ -36,8 +36,9 @@ pub struct Subject {
     /// One line on what it holds.
     #[serde(default)]
     pub about: String,
-    /// What the names of its memories call it, longest first; its own name by
-    /// default. A title leaves these out.
+    /// What the names of its memories call it, longest first. A title leaves these
+    /// out, as the subject stands beside it: for a project, whose name is no part of
+    /// what the title says.
     #[serde(default)]
     pub called: Vec<String>,
 }
@@ -48,7 +49,7 @@ pub struct Card {
     pub name: String,
     /// Its name in words.
     pub title: String,
-    #[serde(serialize_with = "as_inline_html")]
+    /// Inline HTML.
     pub description: String,
     pub subject: String,
     /// user | feedback | project | reference.
@@ -86,7 +87,7 @@ pub struct Tie {
 
 /// Everything, on one page.
 #[derive(Debug, Serialize)]
-pub struct Overview {
+pub struct FrontPage {
     pub memories: usize,
     /// Biggest first.
     pub subjects: Vec<SubjectDot>,
@@ -225,13 +226,10 @@ impl Known {
         let title = subject
             .iter()
             .map(|(name, of)| {
-                let own = [of.clone()];
                 let called = record
                     .subjects
                     .get(of)
-                    .map(|s| s.called.as_slice())
-                    .filter(|called| !called.is_empty())
-                    .unwrap_or(&own);
+                    .map_or(&[][..], |s| s.called.as_slice());
                 let title = record.titles.get(name).cloned();
                 (
                     name.clone(),
@@ -274,7 +272,7 @@ impl Known {
         let name = doc.meta.name.clone();
         Card {
             title: self.title.get(&name).cloned().unwrap_or_default(),
-            description: doc.meta.description.clone(),
+            description: render_inline(&doc.meta.description),
             subject: self.subject.get(&name).cloned().unwrap_or_default(),
             mtype: doc.meta.mtype.clone(),
             reads: self.reads(&name),
@@ -283,7 +281,7 @@ impl Known {
         }
     }
 
-    pub fn overview(&self) -> Overview {
+    pub fn overview(&self) -> FrontPage {
         let mut sizes: BTreeMap<&str, usize> = BTreeMap::new();
         for of in self.subject.values() {
             *sizes.entry(of).or_default() += 1;
@@ -308,7 +306,7 @@ impl Known {
             .filter(|doc| doc.meta.created.is_some())
             .collect();
         dated.sort_by_key(|doc| std::cmp::Reverse(doc.meta.created));
-        Overview {
+        FrontPage {
             memories: self.subject.len(),
             subjects,
             ties: self.ties(),
@@ -370,6 +368,11 @@ impl Known {
                 .and_then(|id| self.sessions.get(id).cloned()),
             doc,
         })
+    }
+
+    /// A memory's name in words.
+    pub fn title(&self, name: &str) -> Option<&str> {
+        self.title.get(name).map(String::as_str)
     }
 
     fn about(&self, subject: &str) -> Subject {

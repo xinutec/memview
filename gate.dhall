@@ -192,7 +192,7 @@ in  { name = "memview"
           , G.Check::{
             , {-  **Lanes, run beside each other** (2026-10-02, about 9 minutes of
                   medians in one lane): cargo in the main lane; the frontend from here
-                  to the graph reports, which read its node_modules; dev-lint in its
+                  to its browser tests, which read its node_modules; dev-lint in its
                   own.
 
                   `--frozen-lockfile` is pnpm ci: install exactly pnpm-lock.yaml, or
@@ -341,39 +341,6 @@ in  { name = "memview"
               [ "test-results" ]
             , env = G.oneAngularWorker # G.nonInteractive
             , timeout_s = 1800
-            }
-          , G.Check::{
-            , {-  The graph layout, measured rather than looked at. Every bug this view
-                  has had was a picture that looked plausible — a zoom that was a silent
-                  no-op, labels that overprinted, sections that smeared into one ball —
-                  and none of them threw or failed a lint. These thresholds are the only
-                  gate that can catch the next one before it ships.
-              -}
-              name = "graph layout report"
-            , lane = Some "frontend"
-            , argv = G.inDevShell [ "node", "scripts/graph-report.mjs" ]
-            , timeout_s = 900
-            }
-          , G.Check::{
-            , {-  The same report over a corpus that HAS co-use, because the affinity
-                  guards cannot fire without one.
-
-                  ⚠ The row above runs the plain synthetic graph, which carries no
-                  affinities deliberately — the layout has to be sane without them. But
-                  `affinityPull` returns null on an empty list, so every co-use
-                  threshold short-circuited, and `graph-layout.ts`'s promise that this
-                  "fails the build if this goes inert again" was never once evaluated
-                  BY the build. Both properties are wanted, so both are run. Verified
-                  by ablation: with the spring at zero this row fails and the row above
-                  still passes (memview#1307).
-              -}
-              name =
-                "graph layout report (with co-use, so the affinity guards run)"
-            , lane = Some "frontend"
-            , argv =
-                G.inDevShell
-                  [ "node", "scripts/graph-report.mjs", "--affinities" ]
-            , timeout_s = 900
             }
           , G.Check::{
             , {-  The corpus itself. Locally this is the check that matters most: the

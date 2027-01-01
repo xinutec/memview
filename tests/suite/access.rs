@@ -275,11 +275,9 @@ async fn no_credential_reaches_nothing() {
     for path in [
         "/api/me",
         "/api/index",
-        "/api/memories",
         "/api/overview",
         "/api/subject/project",
         "/api/memory/project_alpha",
-        "/api/graph",
         "/api/search?q=x",
         "/api/agents",
         "/api/work?q=x",
@@ -305,7 +303,7 @@ async fn a_share_token_is_no_credential() {
     let state = app(dir.path());
 
     assert_eq!(
-        status(&state, "/api/graph", Some(("X-Share-Token", "a-token"))).await,
+        status(&state, "/api/overview", Some(("X-Share-Token", "a-token"))).await,
         StatusCode::UNAUTHORIZED,
     );
     assert_eq!(

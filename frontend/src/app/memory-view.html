@@ -2,7 +2,9 @@
   <mat-progress-bar mode="indeterminate" />
 } @else if (page(); as p) {
   <header>
-    <a class="subject" [routerLink]="['/s', p.subject]">{{ p.subject }}</a>
+    @if (titled()) {
+      <a class="subject" [routerLink]="['/s', p.subject]">{{ p.subject }}</a>
+    }
     <h1>{{ p.title }}</h1>
     @if (p.description) {
       <p class="lead" [innerHTML]="p.description"></p>

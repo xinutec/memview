@@ -73,7 +73,7 @@
                 <!-- Wrapped rather than bare, because loose text in a flex box
                      becomes an anonymous item that no selector reaches — and it
                      would be the one figure still able to break in half. -->
-                <span class="both">{{ p.reads }}r {{ p.writes }}w</span>
+                <span>{{ p.reads }}r {{ p.writes }}w</span>
                 @if (p.shellWrites) {
                   <span class="via-shell">{{ p.shellWrites }}w in the shell</span>
                 }

@@ -1,8 +1,8 @@
-//! Corpus loading, link graph, search and rendering — exercised through the
+//! Corpus loading, links, search and rendering — exercised through the
 //! public API against fixture memories shaped like the real corpus
 //! (frontmatter + `[[wikilinks]]` + a MEMORY.md index).
 
-use memview::store::{Corpus, Graph, GraphNode, has_section, render_markdown};
+use memview::store::{Corpus, has_section, render_markdown};
 
 fn corpus() -> Corpus {
     Corpus::load(concat!(
@@ -10,14 +10,6 @@ fn corpus() -> Corpus {
         "/tests/fixtures/memory"
     ))
     .expect("fixture corpus loads")
-}
-
-fn node<'a>(graph: &'a Graph, name: &str) -> &'a GraphNode {
-    graph
-        .nodes
-        .iter()
-        .find(|n| n.meta.name == name)
-        .unwrap_or_else(|| panic!("{name} is a node"))
 }
 
 #[test]
@@ -104,7 +96,7 @@ fn a_memorys_links_are_what_its_rendering_links() {
 
 /// `Corpus::search` with no mined usage — which is what CI has, and what every
 /// test here means by "search".
-fn search(corpus: &memview::store::Corpus, q: &str) -> Vec<memview::store::SearchHit> {
+fn search<'a>(corpus: &'a Corpus, q: &str) -> Vec<memview::store::SearchHit<'a>> {
     corpus.search(q, &std::collections::BTreeMap::new()).hits
 }
 
@@ -112,7 +104,7 @@ fn search(corpus: &memview::store::Corpus, q: &str) -> Vec<memview::store::Searc
 fn search_ranks_name_and_description_hits_above_body_hits() {
     let corpus = corpus();
     let hits = search(&corpus, "beta");
-    let names: Vec<&str> = hits.iter().map(|h| h.meta.name.as_str()).collect();
+    let names: Vec<&str> = hits.iter().map(|h| h.doc.meta.name.as_str()).collect();
     // reference_beta matches on name+description; project_alpha only in body.
     assert_eq!(names, ["reference_beta", "project_alpha"]);
     // The body hit quotes its surroundings, rendered — the wikilink around the
@@ -198,136 +190,6 @@ fn missing_corpus_directory_is_an_error_not_an_empty_corpus() {
 }
 
 #[test]
-fn graph_nodes_carry_the_curated_section_size_and_degrees() {
-    let graph = corpus().graph();
-    assert_eq!(graph.nodes.len(), 3);
-
-    let alpha = node(&graph, "project_alpha");
-    assert_eq!(alpha.section.as_deref(), Some("Projects"));
-    // Alpha wikilinks three names but only two are written; a dangling link has
-    // no node to point at, so it is not out-degree either.
-    assert_eq!(alpha.out_degree, 2);
-    // reference_beta's body ends "Related: [[project_alpha]]", which resolves.
-    assert_eq!(alpha.in_degree, 1);
-    assert!(alpha.size > 0, "body length feeds node radius");
-
-    let gamma = node(&graph, "feedback_gamma");
-    assert_eq!(gamma.section.as_deref(), Some("Working rules"));
-    assert_eq!(gamma.in_degree, 1);
-    assert_eq!(gamma.out_degree, 0);
-}
-
-#[test]
-fn graph_edges_are_the_resolvable_wikilinks_only() {
-    let graph = corpus().graph();
-    let mut pairs: Vec<(&str, &str)> = graph
-        .edges
-        .iter()
-        .map(|e| (e.source.as_str(), e.target.as_str()))
-        .collect();
-    pairs.sort_unstable();
-    assert_eq!(
-        pairs,
-        [
-            ("project_alpha", "feedback_gamma"),
-            ("project_alpha", "reference_beta"),
-            ("reference_beta", "project_alpha"),
-        ]
-    );
-}
-
-#[test]
-fn graph_sections_keep_the_index_order_not_alphabetical() {
-    // A legend follows the order the user curated in MEMORY.md.
-    assert_eq!(corpus().graph().sections, ["Projects", "Working rules"]);
-}
-
-#[test]
-fn graph_ignores_self_links_collapses_repeats_and_reports_unindexed_memories() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    std::fs::write(
-        dir.path().join("MEMORY.md"),
-        "# Memory index\n\npreamble [why](project_b.md)\n\n## Only section\n- [a](project_a.md)\n",
-    )
-    .expect("write index");
-    std::fs::write(
-        dir.path().join("project_a.md"),
-        "---\nname: project_a\ndescription: a\nmetadata:\n  type: project\n---\n\n\
-         Cites [[project_b]] twice: [[project_b]]. And itself, [[project_a]].\n",
-    )
-    .expect("write a");
-    std::fs::write(
-        dir.path().join("project_b.md"),
-        "---\nname: project_b\ndescription: b\nmetadata:\n  type: project\n---\n\nNothing.\n",
-    )
-    .expect("write b");
-
-    let graph = Corpus::load(dir.path()).expect("loads").graph();
-    let pairs: Vec<(&str, &str)> = graph
-        .edges
-        .iter()
-        .map(|e| (e.source.as_str(), e.target.as_str()))
-        .collect();
-    // Two mentions of the same target are one relationship; a self-link is none.
-    assert_eq!(pairs, [("project_a", "project_b")]);
-    assert_eq!(node(&graph, "project_a").out_degree, 1);
-    assert_eq!(
-        node(&graph, "project_a").section.as_deref(),
-        Some("Only section")
-    );
-    // project_b is linked only from the preamble, above any `##` heading. It has
-    // no section — reported as such rather than bucketed into a fake catch-all,
-    // because "indexed nowhere" is a real thing to be able to see.
-    assert_eq!(node(&graph, "project_b").section, None);
-}
-
-#[test]
-fn graph_of_a_corpus_without_an_index_still_has_nodes_and_edges() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    std::fs::write(
-        dir.path().join("project_a.md"),
-        "---\nname: project_a\ndescription: a\n---\n\nSee [[project_b]].\n",
-    )
-    .expect("write a");
-    std::fs::write(
-        dir.path().join("project_b.md"),
-        "---\nname: project_b\ndescription: b\n---\n\nNothing.\n",
-    )
-    .expect("write b");
-
-    let graph = Corpus::load(dir.path()).expect("loads").graph();
-    assert_eq!(graph.nodes.len(), 2);
-    assert_eq!(graph.edges.len(), 1);
-    assert!(graph.sections.is_empty());
-    assert!(graph.nodes.iter().all(|n| n.section.is_none()));
-}
-
-#[test]
-fn a_typed_link_records_its_relation_on_the_edge() {
-    let graph = corpus().graph();
-    let edge = graph
-        .edges
-        .iter()
-        .find(|e| e.source == "project_alpha" && e.target == "feedback_gamma")
-        .expect("alpha links gamma");
-    // The body mentions gamma twice: once plainly and once as `governs:`. A
-    // claim beats a passing mention, whichever the parser reaches first.
-    assert_eq!(edge.relation.as_deref(), Some("governs"));
-}
-
-#[test]
-fn an_untyped_link_claims_nothing() {
-    let graph = corpus().graph();
-    let edge = graph
-        .edges
-        .iter()
-        .find(|e| e.source == "project_alpha" && e.target == "reference_beta")
-        .expect("alpha links beta");
-    // beta is linked plainly first, then as `because:`. Same rule as above.
-    assert_eq!(edge.relation.as_deref(), Some("because"));
-}
-
-#[test]
 fn rendering_puts_the_relation_on_the_link_not_in_the_sentence() {
     let html = render_markdown("A rule that [[governs:project_alpha]] the work.").unwrap();
     // The prose must read "…that project_alpha the work", never
@@ -342,6 +204,30 @@ fn an_untyped_wikilink_renders_exactly_as_before() {
     let html = render_markdown("See [[project_alpha]].").unwrap();
     assert!(html.contains(r#"href="/m/project_alpha""#), "{html}");
     assert!(!html.contains("title="), "{html}");
+}
+
+/// A memory's name is a file's. Where the link says something of its own, that
+/// stands; a name nothing knows stays itself.
+#[test]
+fn a_wikilink_reads_as_the_title_of_what_it_names() {
+    let html = memview::store::render_titled(
+        "See [[project_alpha]], [[project_alpha|the service]], [[governs:project_alpha]], [[project_gone]].",
+        |name| (name == "project_alpha").then_some("The alpha service"),
+    )
+    .unwrap();
+    for part in [
+        r#">The alpha service</a>, <a"#,
+        r#">the service</a>"#,
+        r#"title="governs">The alpha service</a>"#,
+        r#">project_gone</a>"#,
+    ] {
+        assert!(html.contains(part), "{part} in {html}");
+    }
+    assert_eq!(
+        html.matches(r#"href="/m/project_alpha""#).count(),
+        3,
+        "{html}"
+    );
 }
 
 #[test]

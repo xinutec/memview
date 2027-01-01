@@ -5,7 +5,6 @@ import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { MatChipsModule } from '@angular/material/chips';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { RouterLink } from '@angular/router';
-import { scaffoldTitle } from '@xinutec/ui-scaffold';
 import { catchError, of, switchMap } from 'rxjs';
 
 import { ContentNav } from './content-nav';
@@ -33,8 +32,9 @@ export class MemoryView {
   private api = inject(MemviewApi);
   private host = inject<ElementRef<HTMLElement>>(ElementRef);
 
-  /** Route param (:name), bound via withComponentInputBinding. */
   readonly name = input.required<string>();
+  /** Whether it says its subject: beside that subject's list it need not. */
+  readonly titled = input(true);
 
   readonly page = signal<MemoryPage | null>(null);
   readonly missing = signal(false);
@@ -63,8 +63,6 @@ export class MemoryView {
   );
 
   constructor() {
-    // Its title is the page's own heading, and too long for the bar.
-    scaffoldTitle(() => 'memory');
     toObservable(this.name)
       .pipe(
         switchMap((n) => {

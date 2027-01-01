@@ -7,12 +7,11 @@ import type {
   Card,
   CorpusRead,
   Evidence,
-  GraphData,
+  Found,
   IndexPage,
   Me,
-  MemoryMeta,
   MemoryPage,
-  SearchResult,
+  FrontPage,
   SubjectPage,
   Timeline,
 } from '../src/app/models';
@@ -22,7 +21,6 @@ import {
   expectBackGoesUp,
   expectIconFontLoaded,
   expectCleanLayout,
-  expectCanvasLegible,
   expectRecoversFromMissingBundle,
   expectUpInTheBar,
   expectViewportIsPhone,
@@ -53,79 +51,57 @@ const INDEX = {
   count: 284,
 } satisfies IndexPage;
 
-/** One row per `mtype`, so every filter chip has something to show. These are
- *  real index rows — the layout only gets stressed honestly by real slug
- *  lengths and real teaser widths. Keep them to the *technical* end of the
- *  corpus: this file is committed, and a `user_`/`feedback_` teaser about the
- *  person rather than the work has no business travelling with the source. */
+/** One memory of each type. These are real rows, as the layout is only stressed
+ *  honestly by real title lengths and descriptions. Keep them to the *technical* end
+ *  of the corpus: this file is committed, and a row about the person rather than the
+ *  work has no business travelling with the source. */
 const LEAN = {
   name: 'project_health_verified_core_lean',
+  title: 'Verified core Lean',
   description: 'Lean 4 port of the health matcher — bit-exact against the TypeScript quant twin',
+  subject: 'health',
   mtype: 'project',
-  modified: '2026-07-20T09:00:00Z',
-  teaser: null,
-  role: null,
+  reads: 412,
   created: '2026-06-01T09:00:00Z',
-} satisfies MemoryMeta;
+} satisfies Card;
 const LAUNCHD = {
   name: 'reference_launchd_tcc_external_volume',
+  title: 'launchd on an external volume',
   description:
-    'launchd jobs on /Volumes/Backup die with spawn exit 78; the child exec HANGS in dyld',
+    'launchd jobs on <code>/Volumes/Backup</code> die with spawn exit 78; the child exec HANGS in dyld',
+  subject: 'mac',
   mtype: 'reference',
-  modified: '2026-07-11T09:00:00Z',
-  teaser: null,
-  role: null,
+  reads: 96,
   created: '2026-06-01T09:00:00Z',
-} satisfies MemoryMeta;
+} satisfies Card;
 const MAGIC = {
   name: 'feedback_no_magic_strings_use_upstream_taxonomy',
+  title: "No magic strings: use the upstream project's taxonomy",
   description:
     "Don't hard-code a magic string from another service; use/extend its taxonomy at the source",
+  subject: 'code',
   mtype: 'feedback',
-  modified: '2026-07-02T09:00:00Z',
-  teaser: null,
-  role: null,
+  reads: 7,
   created: '2026-06-01T09:00:00Z',
-} satisfies MemoryMeta;
+} satisfies Card;
 const CYCLING = {
   name: 'user_cycling',
+  title: 'Cycling',
   description: '"cycling" from the classifier is a misclassification',
+  subject: 'health',
   mtype: 'user',
-  modified: '2026-06-28T09:00:00Z',
-  teaser: null,
-  role: null,
+  reads: 1,
   created: '2026-06-01T09:00:00Z',
-} satisfies MemoryMeta;
-const MEMORIES = [LEAN, LAUNCHD, MAGIC, CYCLING] satisfies MemoryMeta[];
-
-/** The same memories as a list shows them: by title, under a subject. */
-const card = (of: MemoryMeta, title: string, subject: string, reads: number): Card => ({
-  name: of.name,
-  title,
-  description: of.description,
-  subject,
-  mtype: of.mtype,
-  reads,
-  created: of.created,
-});
-const CARDS = [
-  card(LEAN, 'Verified core Lean', 'health', 412),
-  card(LAUNCHD, 'launchd on an external volume', 'mac', 96),
-  card(MAGIC, "No magic strings: use the upstream project's taxonomy", 'code', 7),
-  card(CYCLING, 'Cycling', 'health', 1),
-];
+} satisfies Card;
+const CARDS = [LEAN, LAUNCHD, MAGIC, CYCLING];
 
 /** A memory page with everything that can crowd the column: a long title,
  *  a long description, prose with inline code, a fenced block, a table, and
  *  connections over several subjects. */
 const MEMORY_PAGE = {
-  ...card(
-    LEAN,
-    'A startup migration longer than the liveness probe restarts the pod',
-    'health',
-    412,
-  ),
-  modified: LEAN.modified,
+  ...LEAN,
+  title: 'A startup migration longer than the liveness probe restarts the pod',
+  modified: '2026-07-20T09:00:00Z',
   written_by: 'health',
   readers: [
     { session: 'health', reads: 321 },
@@ -153,23 +129,51 @@ const SUBJECT = {
   readers: MEMORY_PAGE.readers,
 } satisfies SubjectPage;
 
+/** As many subjects as the real corpus has, of its sizes, under short plain words. */
+const SUBJECTS = [
+  ...[80, 69, 37, 28, 28, 26, 21, 18, 15, 12, 10, 9, 8, 5, 5, 4, 2, 1, 1].map((n) => [
+    'project',
+    n,
+  ]),
+  ...[65, 24, 23, 20, 20, 20, 19, 16, 15].map((n) => ['work', n]),
+  ...[35, 31, 24, 21, 20, 16, 14, 13, 10].map((n) => ['tools', n]),
+  ...[30, 9].map((n) => ['you', n]),
+].map(([kind, memories], i) => ({
+  name: i === 0 ? 'health' : `${['rain', 'harbour', 'hill', 'lighthouse', 'boats'][i % 5]}${i}`,
+  kind: String(kind),
+  about: 'What is known about it.',
+  memories: Number(memories),
+}));
+
+const OVERVIEW = {
+  memories: 824,
+  subjects: SUBJECTS,
+  ties: SUBJECTS.slice(1).map((s, i) => ({
+    a: SUBJECTS[i]?.name ?? '',
+    b: s.name,
+    links: 3 + i,
+    closest: i % 3 !== 0,
+  })),
+  readers: MEMORY_PAGE.readers,
+  latest: CARDS,
+  counted: '2026-08-07T12:00:00Z',
+} satisfies FrontPage;
+
 const SEARCH = {
   hits: [
     {
       ...LEAN,
       snippet:
         '…proved bit-exact against the BigInt quant twin; the flip gate records accepted deltas rather than silently breaking golden byte-identity…',
-      score: 12.4,
     },
     {
       ...LAUNCHD,
       snippet:
         '…launchd + /Volumes/Backup: spawn exit 78; the child exec HANGS in dyld before main…',
-      score: 7.9,
     },
   ],
   relaxed: false,
-} satisfies SearchResult;
+} satisfies Found;
 
 /**
  * Agents at the sizes the real artefact reaches, because the totals line is a
@@ -231,80 +235,6 @@ const AGENTS = {
     },
   ],
 } satisfies AgentsResult;
-
-/** A graph shaped like the real one: three groups that link densely inside
- *  themselves and thinly across, so the clustering has something to find and the
- *  legend has more than one row. Long slugs throughout — a cluster is named
- *  after its most-connected member, so the legend carries the same unbreakable
- *  snake_case tokens the rest of the app does. */
-const GRAPH_SECTIONS = [
-  'Infrastructure & data services',
-  'Rules — deploy & infra ops',
-  'health-sync',
-];
-const GRAPH = {
-  sections: GRAPH_SECTIONS,
-  nodes: Array.from({ length: 12 }, (_, i) => ({
-    name: `project_health_verified_core_lean_${i}`,
-    description: 'Lean 4 port of the health matcher — bit-exact against the quant twin',
-    mtype: i % 2 === 0 ? 'project' : 'feedback',
-    modified: '2026-07-20T09:00:00Z',
-    teaser: null,
-    role: null,
-    created: '2026-06-01T09:00:00Z',
-    // One memory deliberately carries no section: the index links it above any
-    // `##` heading, and the legend has to say so rather than inventing a bucket.
-    section: i === 11 ? null : (GRAPH_SECTIONS[i % GRAPH_SECTIONS.length] ?? null),
-    size: 1800 + i * 3200,
-    in_degree: i === 0 ? 9 : 1,
-    out_degree: i === 0 ? 3 : 1,
-  })),
-  // Usage is what the size selector reads. Varied on purpose: one memory
-  // heavily used, one never touched, so "used" and "fresh" draw differently and
-  // a control that silently did nothing would show up as an unchanged picture.
-  usage: Object.fromEntries(
-    Array.from({ length: 12 }, (_, i) => [
-      `project_health_verified_core_lean_${i}`,
-      {
-        sessions: i === 0 ? 11 : i % 4,
-        turns: i === 0 ? 180 : i * 3,
-        reads: i % 3,
-        edits: i === 0 ? 40 : i,
-        last: i === 11 ? null : `2026-07-${String(10 + i).padStart(2, '0')}T09:00:00Z`,
-        projects: {},
-      },
-    ]),
-  ),
-  edges: [
-    // Three dense groups of four…
-    ...[0, 4, 8].flatMap((base) =>
-      [
-        [base, base + 1],
-        [base + 1, base + 2],
-        [base + 2, base + 3],
-        [base + 3, base],
-        [base, base + 2],
-      ].map(([a, b]) => ({
-        source: `project_health_verified_core_lean_${a}`,
-        target: `project_health_verified_core_lean_${b}`,
-        relation: null,
-      })),
-    ),
-    // …joined by two single links, which is what makes them separable at all.
-    {
-      source: 'project_health_verified_core_lean_0',
-      target: 'project_health_verified_core_lean_4',
-      relation: null,
-    },
-    {
-      source: 'project_health_verified_core_lean_4',
-      target: 'project_health_verified_core_lean_8',
-      relation: null,
-    },
-  ],
-  as_of: '2026-07-20T09:00:00Z',
-  affinities: [],
-} satisfies GraphData;
 
 /**
  * A timeline page whose every row is a wrapping risk at 390px: a minute, a
@@ -554,10 +484,9 @@ async function mockApi(page: Page): Promise<void> {
   await page.route('**/api/**', (r) => r.fulfill({ status: 204, body: '' }));
   await page.route('**/api/me', (r) => r.fulfill({ json: ME }));
   await page.route('**/api/index', (r) => r.fulfill({ json: INDEX }));
-  await page.route('**/api/memories', (r) => r.fulfill({ json: MEMORIES }));
+  await page.route('**/api/overview', (r) => r.fulfill({ json: OVERVIEW }));
   await page.route('**/api/subject/**', (r) => r.fulfill({ json: SUBJECT }));
   await page.route('**/api/memory/**', (r) => r.fulfill({ json: MEMORY_PAGE }));
-  await page.route('**/api/graph', (r) => r.fulfill({ json: GRAPH }));
   await page.route('**/api/search**', (r) => r.fulfill({ json: SEARCH }));
   await page.route('**/api/agents', (r) => r.fulfill({ json: AGENTS }));
   await page.route('**/api/doing**', (r) => r.fulfill({ json: DOING }));
@@ -601,12 +530,94 @@ test('the suite really runs at phone geometry', async ({ page }) => {
 // `src/index.html`; this is the check that it is there and works.
 test('a bundle a deploy removed reloads into the app, not a blank screen', async ({ page }) => {
   await mockApi(page);
-  await expectRecoversFromMissingBundle(page, '/', 'text=Memory index');
+  await expectRecoversFromMissingBundle(page, '/', 'text=Learned lately');
 });
 
-test('index — dense link runs lay out cleanly @ phone width', async ({ page }, testInfo) => {
+test('front page — every subject on the map, a name on each @ phone width', async ({
+  page,
+}, testInfo) => {
   await mockApi(page);
   await page.goto('/');
+  const map = page.locator('app-subject-map');
+  await expect(map.getByRole('link')).toHaveCount(SUBJECTS.length);
+  await expect(map.locator('li')).toHaveText([
+    'projects',
+    'how we work',
+    'how tools behave',
+    'you',
+  ]);
+  await expect(page.locator('app-memory-row')).toHaveCount(CARDS.length);
+  await expectIconFontLoaded(page);
+  await expectCleanLayout(page, testInfo);
+  await map.getByRole('link', { name: 'health, 80 memories' }).click();
+  await page.waitForURL('**/s/health');
+});
+
+test('front page — a search goes to its results @ phone width', async ({ page }) => {
+  await mockApi(page);
+  await page.goto('/');
+  await page.getByPlaceholder('Search what is known').fill('lean');
+  await page.keyboard.press('Enter');
+  await page.waitForURL('**/search?q=lean');
+  await page.getByText('BigInt quant twin', { exact: false }).waitFor();
+});
+
+/** A list is read down and gone back to: a phone that opens it again at its top
+ *  loses the reader's place every time they look at one memory. */
+test('a list is where it was left when a memory is closed @ phone width', async ({ page }) => {
+  await mockApi(page);
+  await page.route('**/api/subject/**', (r) =>
+    r.fulfill({
+      json: {
+        ...SUBJECT,
+        memories: Array.from({ length: 9 }, (_, i) => ({ ...LEAN, name: `project_${i}` })),
+      } satisfies SubjectPage,
+    }),
+  );
+  await page.goto('/s/health');
+  const list = page.locator('app-subject-view');
+  await page.locator('app-memory-row').nth(8).waitFor();
+  await list.evaluate((el) => (el.scrollTop = 200));
+  await page.locator('app-memory-row a').nth(5).click();
+  await page.getByRole('heading', { name: MEMORY_PAGE.title }).waitFor();
+  await expect(list).toBeHidden();
+  await page.goBack();
+  await expect(list).toBeVisible();
+  await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBe(200);
+});
+
+/** What fits stands side by side; nothing scrolls sideways at any of the widths. */
+for (const { width, height, memory, front } of [
+  { width: 820, height: 1180, memory: ['app-subject-view', 'app-memory-view'], front: 1 },
+  {
+    width: 1440,
+    height: 900,
+    memory: ['app-home-view', 'app-subject-view', 'app-memory-view'],
+    front: 1,
+  },
+]) {
+  test(`columns — as many as fit ${width} pixels`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width, height });
+    await mockApi(page);
+    await page.goto('/m/project_health_verified_core_lean');
+    const columns = page.locator('app-library > :visible');
+    await expect(columns).toHaveCount(memory.length);
+    for (const column of memory) await expect(page.locator(column)).toBeVisible();
+    // The memory on view is marked in its subject's list.
+    await expect(page.locator('app-subject-view [aria-current]')).toHaveCount(1);
+    await expectCleanLayout(page, testInfo, { allow: MD_SCROLLERS });
+    await page.goto('/');
+    await page.getByText('Who reads most').waitFor();
+    await expect(columns).toHaveCount(front);
+    await expectCleanLayout(page, testInfo);
+  });
+}
+
+test('what a session starts with — dense link runs lay out cleanly @ phone width', async ({
+  page,
+}, testInfo) => {
+  await mockApi(page);
+  await page.goto('/index');
   await page.getByText('Memory index').waitFor();
   // The toolbar is where an icon-font fallback shows up as a literal word —
   // now "menu", since the destinations moved inside it and a closed mat-menu
@@ -668,22 +679,6 @@ test('subject page — long titles beside counts, groups by type @ phone width',
   ]);
   await expectUpInTheBar(page);
   await expectCleanLayout(page, testInfo);
-});
-
-test('all list — type filters + long slugs @ phone width', async ({ page }, testInfo) => {
-  await mockApi(page);
-  await page.goto('/all');
-  // A single-choice toggle group, which Material exposes as radios.
-  const reference = page.getByRole('radio', { name: 'reference', exact: true });
-  await reference.waitFor();
-  await page.getByText('user_cycling').waitFor();
-  await expectCleanLayout(page, testInfo);
-  await reference.click();
-  await expect(reference).toBeChecked();
-  await expect(
-    page.getByText('user_cycling'),
-    'a user memory under the reference filter',
-  ).toHaveCount(0);
 });
 
 /**
@@ -766,88 +761,12 @@ test('timeline — seven facts on a row, and a turn opened @ phone width', async
   await expectCleanLayout(page, testInfo);
 });
 
-test('search results — snippets under long slugs @ phone width', async ({ page }, testInfo) => {
+test('search results — passages under long titles @ phone width', async ({ page }, testInfo) => {
   await mockApi(page);
   await page.goto('/search?q=lean');
   await page.getByText('BigInt quant twin', { exact: false }).waitFor();
   await expectCleanLayout(page, testInfo);
 });
-
-test('graph — cluster legend of long slugs under the canvas @ phone width', async ({
-  page,
-}, testInfo) => {
-  await mockApi(page);
-  await page.goto('/graph');
-  // Every reading of the size control, because each one re-renders the canvas
-  // and any of them can be the one that throws on a memory with no usage.
-  for (const label of ['edited', 'fresh', 'linked', 'used']) {
-    await page.getByRole('button', { name: label, exact: true }).click();
-  }
-  // The legend names each cluster after its most-connected member, so what has
-  // to fit is a full memory slug, not a hand-written section title.
-  await page.getByRole('heading', { name: 'clusters' }).waitFor();
-  await page.locator('.legend button').first().waitFor();
-  await expectCleanLayout(page, testInfo);
-});
-
-/**
- * The trail scrolls sideways BY DESIGN. A walk of six memories is six
- * unbreakable snake_case slugs, which is wider than a phone at any font size,
- * and truncating the walk would throw away how the reader got where they are —
- * which is half of what a path through the corpus tells you.
- */
-const TRAIL_SCROLLER = ['.trail ol'];
-
-test('graph — a walk: trail crumbs and hop list @ phone width', async ({ page }, testInfo) => {
-  await mockApi(page);
-  // Entered by URL, then walked by clicking a hop. Clicking the canvas instead
-  // would mean picking a pixel, and which pixel a node lands on depends on where
-  // the force layout happened to settle — that measures the simulation.
-  await page.goto('/graph?walk=project_health_verified_core_lean_0');
-  await page.getByText('one hop away').waitFor();
-  await page.locator('.hops button').first().click();
-  // Two crumbs now: the walk was extended, not replaced.
-  await page.locator('.trail li').nth(1).waitFor();
-  await expectCleanLayout(page, testInfo, { allow: TRAIL_SCROLLER });
-});
-
-test('graph — a linked walk survives a cold load @ phone width', async ({ page }, testInfo) => {
-  await mockApi(page);
-  await page.goto(
-    '/graph?walk=project_health_verified_core_lean_0,project_health_verified_core_lean_3',
-  );
-  // Both crumbs, and the walk standing on the second one. The ordering this
-  // pins is the whole risk: the URL is read before the corpus arrives, and a
-  // walk checked against an empty graph drops every name it has and lands on
-  // an unfocused picture with no sign the link ever said otherwise.
-  await page.locator('.trail li').nth(1).waitFor();
-  await page
-    .getByRole('heading', { name: 'project_health_verified_core_lean_3', exact: true })
-    .waitFor();
-  await expectCleanLayout(page, testInfo, { allow: TRAIL_SCROLLER });
-});
-
-/**
- * The graph is painted on a canvas, which is the one place the stylesheet does
- * not reach: an unparseable colour assigned to `fillStyle` is ignored in
- * SILENCE, leaving the previous value (black on a fresh context). Nothing else
- * in this suite can see that — the layout checks measure geometry, the unit
- * tests never rasterise, and the page is perfectly valid. So this reads pixels.
- *
- * Both schemes, because the classic form of the bug (a Material token, which
- * computes to `light-dark(...)`) is invisible in light mode.
- */
-for (const scheme of ['light', 'dark'] as const) {
-  test(`graph canvas stays legible in ${scheme} mode`, async ({ page }, testInfo) => {
-    await page.emulateMedia({ colorScheme: scheme });
-    await mockApi(page);
-    await page.goto('/graph');
-    await page.locator('app-graph-view canvas').waitFor();
-    // The force layout settles over a few frames; measure once it has drawn.
-    await page.waitForTimeout(1200);
-    await expectCanvasLegible(page, testInfo, 'app-graph-view canvas');
-  });
-}
 
 // The failure states, which no other case reaches: every test above mocks a
 // backend that answers. They are the states most likely to be wrong on a phone,
@@ -864,6 +783,16 @@ test('search — a failed search says so rather than "No matches." @ phone width
   // rendering only the wrong one.
   await expect(page.locator('.empty')).toHaveCount(0);
   await expectCleanLayout(page, testInfo);
+});
+
+test('front page — a server that does not answer is not an empty memory @ phone width', async ({
+  page,
+}) => {
+  await mockApi(page);
+  await page.route('**/api/overview', (r) => r.fulfill({ status: 502, body: '' }));
+  await page.goto('/');
+  await page.getByText("This didn't load").waitFor();
+  await expect(page.locator('app-subject-map')).toHaveCount(0);
 });
 
 test('memory — a failed load is not "there is no memory" @ phone width', async ({

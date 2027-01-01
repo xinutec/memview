@@ -55,12 +55,9 @@ fn main() -> Result<()> {
         println!("no memory holds every word; these hold some of them");
     }
     for hit in found.hits.iter().take(cli.limit) {
-        let cue = hit
-            .meta
-            .teaser
-            .as_deref()
-            .unwrap_or(hit.meta.description.as_str());
-        println!("{}/{}.md", dir.trim_end_matches('/'), hit.meta.name);
+        let meta = &hit.doc.meta;
+        let cue = meta.teaser.as_deref().unwrap_or(&meta.description);
+        println!("{}/{}.md", dir.trim_end_matches('/'), meta.name);
         println!("    {}", one_line(cue, 150));
     }
     let more = found.hits.len().saturating_sub(cli.limit);
