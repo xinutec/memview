@@ -15,7 +15,7 @@
 use anyhow::Result;
 use clap::Parser;
 use memview::couse::CoUse;
-use memview::store::Corpus;
+use memview::store::{Beside, Corpus};
 
 #[derive(Parser)]
 struct Cli {
@@ -46,7 +46,10 @@ fn main() -> Result<()> {
         .map(|c| c.usage)
         .unwrap_or_default();
     let query = cli.query.join(" ");
-    let found = corpus.search(&query, &usage);
+    let found = corpus.search(&query, |name| Beside {
+        usage: usage.get(name),
+        ..Default::default()
+    });
     if found.hits.is_empty() {
         println!("nothing matches {query:?}");
         return Ok(());

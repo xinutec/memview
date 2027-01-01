@@ -40,6 +40,11 @@ pattern-matched: a window cut out of the markdown left one in four with stray
 asterisks, and most opened in the middle of a word. The best 50 are sent, as a common
 word is in hundreds.
 
+**It weighs what a card shows as well as what the file says** (`Known::search`): by the
+file alone, two words read on a card found that memory in half of the tries. And the
+name counts once more apart from the text (`rank::NAME`), or the texts that say a word
+often come before the memory named for it.
+
 ⚠ **`/doing` is not in the menu: opening it takes the site down.** It and `/api/effects`
 hold the nightly mine's two exports whole, over 300 MB where the pod may have 256, and
 the kernel stops the server.

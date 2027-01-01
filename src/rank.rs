@@ -10,8 +10,14 @@ const K1: f64 = 1.2;
 /// Length normalisation, 0 = off, 1 = full. The standard 0.75.
 const B: f64 = 0.75;
 
-/// How much a term in the memory's name counts over one in its body.
-const NAME_BOOST: f64 = 3.0;
+/// How much a term in what a memory is known by — its name, its title, its line in the
+/// index, its plain sentence — counts over one in its body.
+const CUE_BOOST: f64 = 3.0;
+
+/// What a term in the name adds besides, apart from what the text scores: a long text
+/// has every word as often, and saturates as high. Less for each other word of the
+/// name, so that of two named for a term the plainer is first.
+const NAME: f64 = 2.0;
 
 /// The description is also chosen, and is a summary rather than a title.
 const DESC_BOOST: f64 = 2.0;
@@ -99,19 +105,38 @@ fn weighted(hits: (usize, usize)) -> f64 {
 /// What the caller supplies per candidate memory.
 pub struct Doc<'a> {
     pub name: &'a str,
-    /// The memory's line in the index, or empty. Chosen like the name, and
-    /// weighed like it: it is the cue a session remembers.
+    /// The name in words, as the user's pages have it, or empty.
+    pub title: &'a str,
+    /// The memory's line in the index, or empty: the cue a session remembers.
     pub teaser: &'a str,
     pub description: &'a str,
+    /// The description in plain words, as the user's pages have it, or empty: the cue
+    /// the user remembers.
+    pub plain: &'a str,
     pub body: &'a str,
     /// How much the work actually uses it, when a co-use artefact was mined.
     pub usage: Option<&'a Usage>,
 }
 
+impl Doc<'_> {
+    fn texts(&self) -> [&str; 6] {
+        [
+            self.name,
+            self.title,
+            self.teaser,
+            self.description,
+            self.plain,
+            self.body,
+        ]
+    }
+}
+
 /// One candidate's tokenised fields, and its total length for the BM25 norm.
 struct Tokens {
     name: Vec<String>,
-    teaser: Vec<String>,
+    title: Vec<String>,
+    /// The teaser and the plain sentence.
+    cues: Vec<String>,
     description: Vec<String>,
     body: Vec<String>,
     len: usize,
@@ -147,11 +172,7 @@ pub fn rank(docs: &[Doc<'_>], query: &str, require_all: bool) -> Vec<Scored> {
     let mut df: HashMap<&str, usize> = HashMap::new();
     let mut candidates: Vec<usize> = Vec::new();
     for (i, doc) in docs.iter().enumerate() {
-        let hay = format!(
-            "{} {} {} {}",
-            doc.name, doc.teaser, doc.description, doc.body
-        )
-        .to_lowercase();
+        let hay = doc.texts().join(" ").to_lowercase();
         // Hyphens stripped as well, so the joined form of a compound survives the
         // prefilter.
         let joined = hay.replace('-', "");
@@ -181,14 +202,17 @@ pub fn rank(docs: &[Doc<'_>], query: &str, require_all: bool) -> Vec<Scored> {
     let mut total_len = 0usize;
     for &i in &candidates {
         let name = tokenize(docs[i].name);
-        let teaser = tokenize(docs[i].teaser);
+        let title = tokenize(docs[i].title);
+        let mut cues = tokenize(docs[i].teaser);
+        cues.extend(tokenize(docs[i].plain));
         let description = tokenize(docs[i].description);
         let body = tokenize(docs[i].body);
-        let len = name.len() + teaser.len() + description.len() + body.len();
+        let len = name.len() + title.len() + cues.len() + description.len() + body.len();
         total_len += len;
         prepared.push(Tokens {
             name,
-            teaser,
+            title,
+            cues,
             description,
             body,
             len,
@@ -202,16 +226,22 @@ pub fn rank(docs: &[Doc<'_>], query: &str, require_all: bool) -> Vec<Scored> {
     for (slot, &i) in candidates.iter().enumerate() {
         let doc = &docs[i];
         let t = &prepared[slot];
+        let named = match t.title.len() {
+            0 => t.name.len().max(1),
+            words => words,
+        };
         let mut score = 0.0;
         let mut matched_any = false;
 
         for term in &terms {
-            let in_name = weighted(term_hits(&t.name, term)) + weighted(term_hits(&t.teaser, term));
+            let in_name = weighted(term_hits(&t.name, term));
+            let in_title = weighted(term_hits(&t.title, term));
+            let in_cues = in_name + in_title + weighted(term_hits(&t.cues, term));
             let in_desc = weighted(term_hits(&t.description, term));
             let in_body = weighted(term_hits(&t.body, term));
-            // Field weights applied to the frequency, so a name hit behaves like
+            // Field weights applied to the frequency, so a hit in a cue behaves like
             // several body hits and still saturates rather than running away.
-            let tf = in_name * NAME_BOOST + in_desc * DESC_BOOST + in_body;
+            let tf = in_cues * CUE_BOOST + in_desc * DESC_BOOST + in_body;
             if tf <= 0.0 {
                 continue;
             }
@@ -222,6 +252,7 @@ pub fn rank(docs: &[Doc<'_>], query: &str, require_all: bool) -> Vec<Scored> {
             let idf = (((n - d + 0.5) / (d + 0.5)) + 1.0).ln().max(0.0);
             let norm = 1.0 - B + B * (t.len as f64 / avg_len);
             score += idf * (tf * (K1 + 1.0)) / (tf + K1 * norm);
+            score += idf * NAME * in_name.max(in_title).min(1.0) / (named as f64).sqrt();
         }
 
         // The substring prefilter is looser than the scoring rule — "vpn" sits inside
@@ -233,10 +264,10 @@ pub fn rank(docs: &[Doc<'_>], query: &str, require_all: bool) -> Vec<Scored> {
         // The terms as typed, adjacent, checked on the raw text so punctuation inside a
         // phrase still counts.
         if terms.len() > 1
-            && (doc.name.to_lowercase().contains(&phrase)
-                || doc.teaser.to_lowercase().contains(&phrase)
-                || doc.description.to_lowercase().contains(&phrase)
-                || doc.body.to_lowercase().contains(&phrase))
+            && doc
+                .texts()
+                .iter()
+                .any(|text| text.to_lowercase().contains(&phrase))
         {
             score *= PHRASE_BOOST;
         }

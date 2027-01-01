@@ -12,7 +12,7 @@ use sha2::{Digest, Sha256};
 use crate::agents::{Agent, Agents};
 use crate::config::Config;
 use crate::couse::{CoUse, Usage};
-use crate::store::{Corpus, MemoryDoc, render_inline};
+use crate::store::{Beside, Corpus, MemoryDoc, SearchResult, render_inline};
 
 /// What each memory is about: a record a session keeps beside the corpus, since a
 /// memory's own file is its author's to change. What it does not name is placed by
@@ -173,7 +173,7 @@ const PROJECTS: usize = 3;
 pub struct Known {
     pub corpus: Corpus,
     /// How much each memory is used, for ranking a search.
-    pub usage: BTreeMap<String, Usage>,
+    usage: BTreeMap<String, Usage>,
     record: Record,
     /// Every memory's subject.
     subject: BTreeMap<String, String>,
@@ -426,6 +426,19 @@ impl Known {
                 .as_ref()
                 .and_then(|id| self.sessions.get(id).cloned()),
             doc,
+        })
+    }
+
+    /// The memories that have these words, in their text or as their cards put it.
+    pub fn search(&self, query: &str) -> SearchResult<'_> {
+        self.corpus.search(query, |name| Beside {
+            title: self.title(name).unwrap_or_default(),
+            plain: self
+                .corpus
+                .get(name)
+                .and_then(|doc| self.plain(doc))
+                .unwrap_or_default(),
+            usage: self.usage.get(name),
         })
     }
 

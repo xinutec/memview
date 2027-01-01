@@ -9,8 +9,10 @@ use memview::rank::{Doc, rank, stem, tokenize};
 fn doc<'a>(name: &'a str, description: &'a str, body: &'a str) -> Doc<'a> {
     Doc {
         name,
+        title: "",
         teaser: "",
         description,
+        plain: "",
         body,
         usage: None,
     }
@@ -131,6 +133,27 @@ fn a_name_match_outranks_a_body_mention() {
     assert_eq!(
         order(&docs, "rrsync", true).first(),
         Some(&"reference_rrsync")
+    );
+}
+
+/// A text that says a word forty times counts for little more than one that says it ten
+/// times, so among such texts the memory named for the word was seldom the first.
+#[test]
+fn a_name_is_not_drowned_by_a_text_that_says_it_often() {
+    let often = "river ".repeat(40);
+    let docs = vec![
+        doc("project_notes", "all about the river", &often),
+        doc("project_river_boat_engine_repair", "", "the river"),
+        doc("project_river", "", "where it runs, in other words"),
+    ];
+    assert_eq!(
+        order(&docs, "river", true),
+        [
+            "project_river",
+            "project_river_boat_engine_repair",
+            "project_notes"
+        ],
+        "and the one named for nothing else comes before the one named for more"
     );
 }
 

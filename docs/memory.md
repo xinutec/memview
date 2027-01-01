@@ -122,9 +122,9 @@ Two consequences worth stating plainly:
     is the whole safety of the operation.
 
 **A search is a third way to reach a memory, and it does not replace the other
-two.** `memory-find <words>` ranks the corpus with the page's own search — BM25
-over name, teaser, description and body, inflections folded — and prints each
-hit's path (memview#1542). It finds a memory only through words that memory
+two.** `memory-find <words>` ranks the corpus as the page's search does — BM25
+over name, teaser, description and body, inflections folded, the name once more by
+itself — and prints each hit's path (memview#1542). It finds a memory only through words that memory
 uses: every word must be present, so a session asking about a *process* misses
 one that says *producer*. The invariant still asks for a link.
 

@@ -97,7 +97,7 @@ fn a_memorys_links_are_what_its_rendering_links() {
 /// `Corpus::search` with no mined usage — which is what CI has, and what every
 /// test here means by "search".
 fn search<'a>(corpus: &'a Corpus, q: &str) -> Vec<memview::store::SearchHit<'a>> {
-    corpus.search(q, &std::collections::BTreeMap::new()).hits
+    corpus.search(q, |_| Default::default()).hits
 }
 
 #[test]

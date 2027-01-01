@@ -203,19 +203,28 @@ impl Corpus {
 
     /// Memories matching `query`, best first. Every term is required, unless that
     /// finds nothing — then any term, and `relaxed` says so.
-    pub fn search(&self, query: &str, usage: &BTreeMap<String, Usage>) -> SearchResult<'_> {
+    pub fn search<'a>(
+        &'a self,
+        query: &str,
+        beside: impl Fn(&str) -> Beside<'a>,
+    ) -> SearchResult<'a> {
         if query.trim().is_empty() {
             return SearchResult::default();
         }
         let docs: Vec<rank::Doc<'_>> = self
             .docs
             .values()
-            .map(|d| rank::Doc {
-                name: &d.meta.name,
-                teaser: d.meta.teaser.as_deref().unwrap_or(""),
-                description: &d.meta.description,
-                body: &d.body,
-                usage: usage.get(&d.meta.name),
+            .map(|d| {
+                let beside = beside(&d.meta.name);
+                rank::Doc {
+                    name: &d.meta.name,
+                    title: beside.title,
+                    teaser: d.meta.teaser.as_deref().unwrap_or(""),
+                    description: &d.meta.description,
+                    plain: beside.plain,
+                    body: &d.body,
+                    usage: beside.usage,
+                }
             })
             .collect();
 
@@ -450,6 +459,15 @@ fn node_text<'a>(
         }
     }
     out.trim().to_string()
+}
+
+/// What a search weighs of a memory that its own file does not say.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct Beside<'a> {
+    /// As [`rank::Doc`] has them.
+    pub title: &'a str,
+    pub plain: &'a str,
+    pub usage: Option<&'a Usage>,
 }
 
 /// A memory a search found.

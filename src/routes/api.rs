@@ -164,7 +164,7 @@ pub async fn search(
     Query(query): Query<SearchQuery>,
 ) -> Result<Json<Found>, AppError> {
     let known = app.known()?;
-    let found = known.corpus.search(&query.q, &known.usage);
+    let found = known.search(&query.q);
     Ok(Json(Found {
         found: found.hits.len(),
         hits: found

@@ -431,3 +431,32 @@ fn plain_words_stand_until_the_description_changes() {
     assert_eq!(of(plain("000000000000")), "about project_river");
     assert_eq!(of(plain("")), "about project_river");
 }
+
+/// What stands on a card can be searched for, though the memory's own file has it in
+/// other words. A sentence its page no longer shows finds nothing.
+#[test]
+fn a_memory_is_found_by_the_words_of_its_card() {
+    let known = known(
+        &[("reference_ph", "Calibrate it."), ("project_boat", "")],
+        vec![],
+        serde_json::json!({
+            "titles": {"reference_ph": "Acid test"},
+            // By the sha256 of the description, as above.
+            "plain": {
+                "reference_ph": {
+                    "of": "7cc6d8681a43",
+                    "says": "How sour the water is.",
+                },
+                "project_boat": {"of": "what it said before", "says": "It leaks."},
+            },
+        }),
+    );
+    let found = |query: &str| -> Vec<String> {
+        let hits = known.search(query).hits;
+        hits.iter().map(|hit| hit.doc.meta.name.clone()).collect()
+    };
+    assert_eq!(found("acid"), ["reference_ph"]);
+    assert_eq!(found("sour water"), ["reference_ph"]);
+    assert_eq!(found("calibrate"), ["reference_ph"]);
+    assert!(found("leaks").is_empty());
+}
