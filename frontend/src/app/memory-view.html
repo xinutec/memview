@@ -48,7 +48,12 @@
     }
   }
 
-  <div class="md-content" appContentNav [innerHTML]="p.html"></div>
+  <div class="text">
+    @if (p.written) {
+      <p class="written" [innerHTML]="p.written"></p>
+    }
+    <div class="md-content" appContentNav [innerHTML]="p.html"></div>
+  </div>
 } @else if (failed()) {
   <!-- Deliberately NOT the "there is no memory of this name" copy below: a
        server that is down says nothing about whether the memory exists. -->

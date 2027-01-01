@@ -28,6 +28,7 @@ function page(extra: Partial<MemoryPage> = {}): MemoryPage {
     written_by: null,
     readers: [],
     near: [],
+    written: null,
     html: '<p>Body.</p>',
     ...extra,
   };
@@ -67,6 +68,12 @@ describe('MemoryView', () => {
   it('shows no line of facts when there are none', async () => {
     const el = await load(page());
     expect(el.querySelector('.meta')).toBeNull();
+  });
+
+  it('keeps what the author wrote where plain words stand in its place', async () => {
+    const el = await load(page({ description: 'Where it runs.', written: 'river: <b>HUB</b>' }));
+    expect(el.querySelector('.lead')?.textContent).toBe('Where it runs.');
+    expect(el.querySelector('.text .written')?.textContent).toBe('river: HUB');
   });
 
   it('leads to its subject', async () => {

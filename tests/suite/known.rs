@@ -366,3 +366,22 @@ fn a_missing_record_is_empty_and_a_broken_one_is_an_error() {
     std::fs::write(&record, r#"{"memories": {"project_river": "#).expect("writes");
     assert!(Known::load(&cfg).is_err());
 }
+
+/// A description is written for sessions; the record may have it in plain words. They
+/// stand only for the description they were written from.
+#[test]
+fn plain_words_stand_until_the_description_changes() {
+    let of = |record: serde_json::Value| {
+        let known = known(&[("project_river", "")], vec![], record);
+        known
+            .memory("project_river")
+            .expect("a page")
+            .card
+            .description
+    };
+    // sha256 of "about project_river", as every fixture here describes itself.
+    let plain = |digest: &str| serde_json::json!({"plain": {"project_river": {"of": digest, "says": "Where the river runs."}}});
+    assert_eq!(of(plain("3fee0aaf7dcf")), "Where the river runs.");
+    assert_eq!(of(plain("000000000000")), "about project_river");
+    assert_eq!(of(plain("")), "about project_river");
+}

@@ -46,7 +46,7 @@ a session.
 
 - **A memory is about one subject**, which a record beside the corpus says
   (`SUBJECTS_FILE`): `{"subjects": {name: {kind, about, called}}, "memories":
-  {memory: subject}, "titles": {memory: title}}`. A session writes it. It is not in the
+  {memory: subject}, "titles": {memory: title}, "plain": {memory: {of, says}}}`. A session writes it. It is not in the
   memories' own files because those are their authors' to change, and not in this
   repository because it names them.
 - **Who reads a memory most is not what it is about.** That was the first design:
@@ -54,6 +54,11 @@ a session.
   lessons any session may need, and belong to none.
 - **A memory the record does not name** goes where its links and the memories named
   like it are (`place`). To sort it otherwise, add a line to the record.
+- **A description is written for sessions**, so the record may have it in plain words
+  (`plain`: `{memory: {of, says}}`), for the lists and the top of its page; what the
+  author wrote stands above the text. `of` is the digest of the description the
+  sentence was made from, and a description that has changed since is shown itself: a
+  plain sentence that outlived its truth would be worse than an obscure one.
 - **A title is the memory's name in words**, spelled as the corpus spells them and
   without its subject, which always stands beside it.
 - **One read is one session opening a memory on one day.** Opening a long file in

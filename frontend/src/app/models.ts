@@ -11,7 +11,7 @@ export interface Card {
   name: string;
   /** Its name in words. */
   title: string;
-  /** Inline HTML, rendered by the server. */
+  /** Inline HTML: in plain words where a session wrote them. */
   description: string;
   subject: string;
   /** user | feedback | project | reference. */
@@ -55,6 +55,8 @@ export interface MemoryPage extends Card {
   readers: ReadBy[];
   /** What it links and what links it, most read first. */
   near: Card[];
+  /** Its description as its author wrote it, when `description` is in plain words. */
+  written: string | null;
   html: string;
 }
 

@@ -43,9 +43,15 @@ h2 {
   margin-inline-start: 4px;
 }
 
-.md-content {
+.text {
   margin-top: 24px;
   border-top: 1px solid var(--mat-sys-outline-variant);
+}
+
+// What the author told other sessions it is: above the text, as part of it.
+.written {
+  color: var(--quiet);
+  overflow-wrap: break-word;
 }
 
 .missing {

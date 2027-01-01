@@ -11,7 +11,7 @@ use crate::access::Owner;
 use crate::error::AppError;
 use crate::known::{Card, FrontPage, ReadBy, SubjectPage};
 use crate::state::AppState;
-use crate::store::{render_markdown, render_titled};
+use crate::store::{render_inline, render_markdown, render_titled};
 
 /// GET /api/reading — the corpus survey. 404 rather than an empty body when
 /// nothing has been mined, so the view can say "not mined yet".
@@ -90,6 +90,9 @@ pub struct MemoryPage {
     readers: Vec<ReadBy>,
     /// What it links and what links it, most read first.
     near: Vec<Card>,
+    /// Its description as its author wrote it, as inline HTML, when the card has it
+    /// in plain words.
+    written: Option<String>,
     html: String,
 }
 
@@ -108,6 +111,9 @@ pub async fn memory(
         written_by: page.written_by,
         readers: page.readers,
         near: page.near,
+        written: known
+            .plain(page.doc)
+            .map(|_| render_inline(&page.doc.meta.description)),
     }))
 }
 

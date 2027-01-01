@@ -7,6 +7,7 @@ use std::path::Path;
 use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 use crate::agents::Agents;
 use crate::config::Config;
@@ -26,6 +27,24 @@ pub struct Record {
     /// Memory name to title, where the words of its name make a poor one.
     #[serde(default)]
     pub titles: BTreeMap<String, String>,
+    /// Memory name to its description in plain words.
+    #[serde(default)]
+    pub plain: BTreeMap<String, Plain>,
+}
+
+/// A memory's description put plainly for the user, where its author wrote it for
+/// other sessions.
+#[derive(Debug, Deserialize)]
+pub struct Plain {
+    /// The description it was written from, as [`digest`] has it. One that changed
+    /// since speaks for itself again: the sentence may no longer be true.
+    pub of: String,
+    pub says: String,
+}
+
+/// The first 12 hex digits of a description's SHA-256.
+fn digest(description: &str) -> String {
+    hex::encode(Sha256::digest(description))[..12].to_string()
 }
 
 #[derive(Debug, Default, Clone, Deserialize)]
@@ -49,7 +68,7 @@ pub struct Card {
     pub name: String,
     /// Its name in words.
     pub title: String,
-    /// Inline HTML.
+    /// Inline HTML: in plain words where the record has them.
     pub description: String,
     pub subject: String,
     /// user | feedback | project | reference.
@@ -272,7 +291,7 @@ impl Known {
         let name = doc.meta.name.clone();
         Card {
             title: self.title.get(&name).cloned().unwrap_or_default(),
-            description: render_inline(&doc.meta.description),
+            description: render_inline(self.plain(doc).unwrap_or(&doc.meta.description)),
             subject: self.subject.get(&name).cloned().unwrap_or_default(),
             mtype: doc.meta.mtype.clone(),
             reads: self.reads(&name),
@@ -368,6 +387,13 @@ impl Known {
                 .and_then(|id| self.sessions.get(id).cloned()),
             doc,
         })
+    }
+
+    /// A memory's description in plain words, if the record has them for what it
+    /// says now.
+    pub fn plain(&self, doc: &MemoryDoc) -> Option<&str> {
+        let plain = self.record.plain.get(&doc.meta.name)?;
+        (plain.of == digest(&doc.meta.description)).then_some(plain.says.as_str())
     }
 
     /// A memory's name in words.

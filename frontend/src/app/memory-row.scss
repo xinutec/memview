@@ -36,12 +36,12 @@ a {
   white-space: nowrap;
 }
 
-// Two lines are enough to choose by; the memory's page has all of it.
+// Enough for a sentence in plain words; the memory's page has all of a longer one.
 .says {
   grid-column: 1 / -1;
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 3;
   overflow: hidden;
   font: var(--mat-sys-body-medium);
   color: var(--quiet);

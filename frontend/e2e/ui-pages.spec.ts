@@ -109,6 +109,8 @@ const MEMORY_PAGE = {
     { session: 'memview', reads: 31 },
   ],
   near: CARDS,
+  written:
+    'health verified core in Lean 4 — V1–V4 shipped; read <code>docs/verified-core.md</code> FIRST',
   html: `<p>The <strong>verified core</strong> is a Lean 4 port of the walk matcher, proved
 bit-exact against the BigInt quant twin. Run it with <code>LEAN_PASSES=1</code>.</p>
 <pre><code>nix develop -c lake build &amp;&amp; ./verified_cli match --serve --timeout 30000ms</code></pre>
