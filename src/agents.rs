@@ -327,11 +327,11 @@ fn shell_written_after(path: &Path, generated: &str, home: &str) -> Vec<String> 
             continue;
         };
         for command in bash_commands(&row) {
-            let Ok(parsed) = reader::project::read(&command) else {
+            let cwd = row["cwd"].as_str();
+            let Some(used) = reader::shell_files::used(&command, cwd, home, &[]) else {
                 continue;
             };
-            let cwd = row["cwd"].as_str();
-            for use_ in reader::shell_files::extract(&parsed, cwd, home).files {
+            for use_ in used.files {
                 // A read of a memory cannot change what a mine should have seen.
                 if !use_.write {
                     continue;
@@ -1125,15 +1125,12 @@ fn scan_transcript(
                 id: call, command, ..
             } in calls
             {
-                let Ok(parsed) = reader::project::read(&command) else {
+                let refused = refusals.get(&call).map_or(&[][..], Vec::as_slice);
+                let Some(found) =
+                    reader::shell_files::used(&command, cwd.as_deref(), home, refused)
+                else {
                     continue;
                 };
-                let found = reader::shell_files::extract_knowing(
-                    &parsed,
-                    cwd.as_deref(),
-                    home,
-                    refusals.get(&call).map_or(&[][..], Vec::as_slice),
-                );
                 // A path counts only if its command certainly ran.
                 let verdict = outcomes
                     .get(&call)

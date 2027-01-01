@@ -203,7 +203,7 @@ impl Reading {
             self.unparsed += 1;
             return;
         };
-        let found = shell_files::extract_knowing(&parsed, row.cwd, home, row.refused);
+        let found = shell_files::extract(&parsed, row.cwd, home, row.refused);
         self.handled += found.handled;
         for (reason, n) in &found.nested_unparsed {
             *self.nested_unparsed.entry(reason.clone()).or_insert(0) += n;

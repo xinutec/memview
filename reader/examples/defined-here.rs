@@ -67,7 +67,7 @@ fn main() -> anyhow::Result<()> {
             continue;
         };
         let cwd = row["cwd"].as_str().filter(|c| !c.is_empty());
-        let found = shell_files::extract_knowing(&parsed, cwd, &home, &[]);
+        let found = shell_files::extract(&parsed, cwd, &home, &[]);
         for (name, n) in &found.unhandled {
             unread += n;
             let entry = by_name.entry(name.clone()).or_default();

@@ -374,7 +374,7 @@ fn a_loop_over_a_glob_is_undercounted_and_never_invented() {
     // not. Needs no old filesystem: the language is in the text.
     let cmds = reader::project::read(script).unwrap();
     let root = scratch.0.to_string_lossy().to_string();
-    let found = reader::shell_files::extract(&cmds, Some(&root), HOME);
+    let found = reader::shell_files::extract(&cmds, Some(&root), HOME, &[]);
     let patterns: Vec<&String> = found.bounded.keys().collect();
     assert_eq!(patterns, [&format!("{root}/*.log")]);
     // A matcher that admitted everything would pass the loop below without

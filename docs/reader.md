@@ -48,6 +48,14 @@ interpretation_ below says what it refuses to do. The evaluator is concrete:
 given the file, it computes the file. The two share the tree, the operation
 tables and the subjects; they do not share a domain.
 
+One question is put to both, by `shell_files::used`: which files a command
+**changed**. The reading misses a name a program works out, `save(name + ".md")`,
+and the evaluator follows it. Only a write followed to the end counts, whether or
+not its text could be told without the file's earlier one: git committed 98% of
+those within two days, the same share as of the changes the reading names. What
+the evaluator refused for any other reason may be no more than what an unknown
+call was handed.
+
 ## Chain
 
 Each stage's authoritative explanation is its module doc-comment.

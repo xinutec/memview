@@ -82,8 +82,7 @@ fn main() -> anyhow::Result<()> {
         }
         let mut flat = BTreeSet::new();
         if let Ok(parsed) = reader::project::read(cmd) {
-            let found =
-                reader::shell_files::extract_knowing(&parsed, row["cwd"].as_str(), &home, &[]);
+            let found = reader::shell_files::extract(&parsed, row["cwd"].as_str(), &home, &[]);
             for op in found.ops {
                 if let Op::Python { source } = op {
                     flat.insert(source);

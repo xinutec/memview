@@ -14,7 +14,7 @@ const CWD: &str = "/home/example/Code/health";
 /// What one script's commands were doing, in order.
 fn doing(script: &str) -> Vec<String> {
     let cmds = parse(script).unwrap_or_else(|at| panic!("failed to parse, stopped at {at:?}"));
-    extract(&cmds, Some(CWD), HOME)
+    extract(&cmds, Some(CWD), HOME, &[])
         .activities
         .iter()
         .map(|a| a.label().to_string())

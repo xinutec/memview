@@ -71,7 +71,8 @@ fn main() -> Result<()> {
             .and_then(|t| serde_json::from_str(&t).ok());
     // The one-word tripwires judged and kept (memview#1784). Private, beside the
     // roles record: it names memories.
-    let accepted = lint::Accepted::load(&reader::home::file("accepted-labels.json"))?;
+    let accepted: Option<lint::Accepted> =
+        lint::record(&reader::home::file("accepted-labels.json"))?;
     let (corpus, mut findings) = settle(corpus, &dir, roles.as_ref(), accepted.as_ref())?;
 
     // The one pass that leaves the corpus and asks whether what it says is still
@@ -80,7 +81,12 @@ fn main() -> Result<()> {
         let home = std::env::var("HOME").unwrap_or_default();
         format!("{home}/Code")
     });
-    findings.extend(lint::check_world(&corpus, std::path::Path::new(&code_root)));
+    let absent = lint::record(&reader::home::file("absent-commits.json"))?.unwrap_or_default();
+    findings.extend(lint::check_world(
+        &corpus,
+        std::path::Path::new(&code_root),
+        &absent,
+    ));
 
     // The second outside-the-corpus pass, and the only referee for a stated birthday.
     findings.extend(lint::check_created(

@@ -33,7 +33,9 @@ RUN GIT_SHA="$GIT_SHA" node scripts/stamp-version.mjs
 # console. Nothing that can drive Claude Code belongs in an image that runs on
 # an internet-facing host. See docs/agent-console.md. ⚠ `ng build` directly means
 # npm's prebuild hook does not run, which is why the stamp is its own step above.
-RUN pnpm exec ng build --configuration production
+# The commit alone is served at /version, by which a deploy sees what it put there.
+RUN pnpm exec ng build --configuration production \
+    && printf %s "$GIT_SHA" > dist/memview-web/browser/version
 
 # --- backend (deps cached in their own layer) ---
 FROM rust:1.98-bookworm AS backend

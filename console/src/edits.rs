@@ -905,7 +905,7 @@ fn named_files(command: &str, cwd: &str, home: &str, files: &mut Files) {
     let Ok(parsed) = reader::project::read(command) else {
         return;
     };
-    let named = reader::shell_files::extract_knowing(&parsed, Some(cwd), home, &[]);
+    let named = reader::shell_files::extract(&parsed, Some(cwd), home, &[]);
     let mut budget = NAMED_KEPT;
     for file in named.files {
         // Under the name the evaluator asks for it by.

@@ -54,7 +54,7 @@ fn main() -> anyhow::Result<()> {
         let Ok(parsed) = reader::project::read(cmd) else {
             continue;
         };
-        let found = reader::shell_files::extract_knowing(&parsed, row["cwd"].as_str(), &home, &[]);
+        let found = reader::shell_files::extract(&parsed, row["cwd"].as_str(), &home, &[]);
         for op in found.ops {
             if let Op::Python { source } = op {
                 programs.insert(source);

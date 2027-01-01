@@ -85,7 +85,7 @@ fn main() -> anyhow::Result<()> {
         let Ok(parsed) = reader::project::read(cmd) else {
             continue;
         };
-        for op in &shell_files::extract(&parsed, cwd, &home).ops {
+        for op in &shell_files::extract(&parsed, cwd, &home, &[]).ops {
             let Op::Python { source } = op else { continue };
             // Both directions, or the claim is only half-checked. Without
             // `--all` this prints what the reader discards, and a real parser

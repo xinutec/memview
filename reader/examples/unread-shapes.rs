@@ -70,7 +70,7 @@ fn main() -> anyhow::Result<()> {
             continue;
         };
         let cwd = row["cwd"].as_str().filter(|c| !c.is_empty());
-        let found = shell_files::extract_knowing(&parsed, cwd, &home, &[]);
+        let found = shell_files::extract(&parsed, cwd, &home, &[]);
         for (name, n) in &found.unhandled {
             if !want.iter().any(|w| w == name) {
                 continue;

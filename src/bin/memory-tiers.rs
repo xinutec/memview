@@ -85,8 +85,7 @@ fn main() -> Result<()> {
     // `Entry`'s builder: one parsed pass over the index, as `index_entries` says.
     let labels: BTreeMap<String, String> = memview::store::index_entries(&index)
         .into_iter()
-        // As written: bold marks a claim, and the rendered label has lost it.
-        .map(|entry| (entry.name, entry.source))
+        .map(|entry| (entry.name, entry.label))
         .collect();
     let listed: BTreeSet<String> = index_links(&index).into_iter().collect();
     let reached = reachable_without(&corpus.docs, &index, &BTreeSet::new());

@@ -24,10 +24,11 @@ pub fn role_of(roles: &serde_json::Value, name: &str) -> Option<Role> {
 /// Whether an index line states its claim, which is what lets it fire on a reader
 /// who did not come looking.
 ///
-/// One definition: `memory-lint` and `memory-tiers` must agree about a line, or
+/// By its words alone: bold is how a hub stands out among its neighbours, and says
+/// nothing. One definition: `memory-lint` and `memory-tiers` must agree about a line, or
 /// one offers a demotion the other reports as a defect.
 pub fn states_a_claim(label: &str) -> bool {
-    label.contains("**") || label.split_whitespace().count() >= 4
+    label.split_whitespace().count() >= 4
 }
 
 /// Whether an index line is only a topic word (`gods`, `SMTP`), which names a

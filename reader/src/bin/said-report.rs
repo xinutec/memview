@@ -89,7 +89,7 @@ fn main() -> anyhow::Result<()> {
         let Ok(script) = reader::project::read(cmd) else {
             continue;
         };
-        let found = shell_files::extract_knowing(&script, cwd, &home, &[]);
+        let found = shell_files::extract(&script, cwd, &home, &[]);
         // One command can be several activities — a `&&` chain, a nested
         // shell — and the description is written about the WHOLE call. So the
         // call is filed under each DISTINCT kind of work it did: a chain that

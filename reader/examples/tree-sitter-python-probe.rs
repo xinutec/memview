@@ -88,7 +88,7 @@ fn main() -> anyhow::Result<()> {
         let Ok(parsed) = reader::project::read(cmd) else {
             continue;
         };
-        for op in &shell_files::extract(&parsed, cwd, &home).ops {
+        for op in &shell_files::extract(&parsed, cwd, &home, &[]).ops {
             let Op::Python { source } = op else { continue };
             programs += 1;
             let uses = python::read(source).uses.len();

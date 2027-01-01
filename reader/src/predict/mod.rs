@@ -282,6 +282,22 @@ pub fn predict(script: &Script, cwd: &str, home: &str, sight: &dyn Sight) -> Pre
     }
 }
 
+/// The files `script` changes, as far as its text alone says: each one followed to the end,
+/// whether or not its new text could be told without the earlier one. A write refused for
+/// any other reason is not among them, since what it names may be only what an unknown call
+/// was handed.
+pub fn changes(script: &Script, cwd: &str, home: &str) -> BTreeSet<String> {
+    let found = predict(script, cwd, home, &Files::new());
+    let followed = found.written.into_iter().map(|file| file.path);
+    let unread = found
+        .unfollowed
+        .into_iter()
+        .filter(|write| write.why == Why::NotRead)
+        .filter_map(|write| write.path);
+    let assuming = found.conditional.into_iter().map(|file| file.written.path);
+    followed.chain(unread).chain(assuming).collect()
+}
+
 /// How many texts one file is kept as at most: what four undecided `if`s make of
 /// it. Each one more may double them, and nobody reads that many diffs.
 const MOST_TEXTS: usize = 16;

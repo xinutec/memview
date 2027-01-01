@@ -5,7 +5,7 @@
 //! putting a path into an agent's record that the command never named.
 
 use reader::project::read as parse;
-use reader::shell_files::extract;
+use reader::shell_files::{extract, used};
 
 const HOME: &str = "/home/example";
 const CWD: &str = "/home/example/Code/health";
@@ -13,7 +13,7 @@ const CWD: &str = "/home/example/Code/health";
 /// Every file one script used, as `(path, wrote)` pairs.
 fn uses(script: &str) -> Vec<(String, bool)> {
     let cmds = parse(script).unwrap_or_else(|at| panic!("failed to parse, stopped at {at:?}"));
-    extract(&cmds, Some(CWD), HOME)
+    extract(&cmds, Some(CWD), HOME, &[])
         .files
         .into_iter()
         .map(|f| (f.path, f.write))
@@ -24,13 +24,13 @@ fn uses(script: &str) -> Vec<(String, bool)> {
 /// the files.
 fn extracted(script: &str) -> reader::shell_files::Extract {
     let cmds = parse(script).unwrap_or_else(|at| panic!("failed to parse, stopped at {at:?}"));
-    extract(&cmds, Some(CWD), HOME)
+    extract(&cmds, Some(CWD), HOME, &[])
 }
 
 /// The subjects the text did not determine, in the order they were met.
 fn unnamed(script: &str) -> Vec<String> {
     let cmds = parse(script).unwrap();
-    extract(&cmds, Some(CWD), HOME)
+    extract(&cmds, Some(CWD), HOME, &[])
         .unnamed
         .into_iter()
         .flat_map(|(word, count)| std::iter::repeat_n(word, count))
@@ -40,7 +40,7 @@ fn unnamed(script: &str) -> Vec<String> {
 /// The commands the table could not read, by name.
 fn unread(script: &str) -> Vec<String> {
     let cmds = parse(script).unwrap();
-    extract(&cmds, Some(CWD), HOME)
+    extract(&cmds, Some(CWD), HOME, &[])
         .unhandled
         .into_keys()
         .collect()
@@ -739,7 +739,7 @@ fn a_value_that_must_be_run_binds_nothing() {
         "ADB=`which adb`\n$ADB shell ls",
     ] {
         let cmds = parse(script).unwrap();
-        let found = extract(&cmds, Some(CWD), HOME);
+        let found = extract(&cmds, Some(CWD), HOME, &[]);
         assert!(
             unread(script).is_empty(),
             "still on the worklist: {:?}",
@@ -906,7 +906,7 @@ fn another_machines_script_is_read_but_never_filed_here() {
     // local index clean by knowing nothing at all about 6,068 calls. What those
     // scripts do to `/etc/nixos` is real knowledge — it just belongs to the host.
     let cmds = parse("ssh root@isis.xinutec.org 'cat /etc/nixos/configuration.nix'").unwrap();
-    let found = extract(&cmds, Some(CWD), HOME);
+    let found = extract(&cmds, Some(CWD), HOME, &[]);
     assert!(found.files.is_empty(), "nothing local: {:?}", found.files);
     assert_eq!(found.remote.len(), 1);
     assert_eq!(found.remote[0].host, "isis");
@@ -919,10 +919,10 @@ fn a_remote_script_has_no_local_working_directory() {
     // This machine's directory means nothing there, so a relative path is
     // unusable — unless the script goes somewhere first, which many do.
     let cmds = parse("ssh odin 'sed -i s/a/b/ hosts'").unwrap();
-    assert!(extract(&cmds, Some(CWD), HOME).remote.is_empty());
+    assert!(extract(&cmds, Some(CWD), HOME, &[]).remote.is_empty());
 
     let cmds = parse("ssh odin 'cd /etc/nixos && sed -i s/a/b/ flake.nix'").unwrap();
-    let found = extract(&cmds, Some(CWD), HOME);
+    let found = extract(&cmds, Some(CWD), HOME, &[]);
     assert_eq!(found.remote.len(), 1);
     assert_eq!(found.remote[0].path, "/etc/nixos/flake.nix");
     assert!(found.remote[0].write);
@@ -937,7 +937,7 @@ fn one_machine_under_its_several_names() {
     // which three machines would share.
     let host = |cmd: &str| {
         let cmds = parse(cmd).unwrap();
-        extract(&cmds, Some(CWD), HOME).remote[0].host.clone()
+        extract(&cmds, Some(CWD), HOME, &[]).remote[0].host.clone()
     };
     assert_eq!(host("ssh root@isis.xinutec.org 'cat /etc/hosts'"), "isis");
     assert_eq!(host("ssh isis 'cat /etc/hosts'"), "isis");
@@ -950,7 +950,7 @@ fn a_host_named_by_a_variable_is_not_a_host() {
     // `ssh "$h" '…'` cannot be resolved to a machine, and a use filed against
     // `$h` is filed against nothing.
     let cmds = parse("ssh \"$h\" 'cat /etc/hosts'").unwrap();
-    let found = extract(&cmds, Some(CWD), HOME);
+    let found = extract(&cmds, Some(CWD), HOME, &[]);
     assert!(found.remote.is_empty());
     assert!(found.files.is_empty());
 }
@@ -958,7 +958,7 @@ fn a_host_named_by_a_variable_is_not_a_host() {
 #[test]
 fn a_container_is_another_machine_too() {
     let cmds = parse("kubectl -n home exec deploy/home-db -- sh -c 'cat /etc/my.cnf'").unwrap();
-    let found = extract(&cmds, Some(CWD), HOME);
+    let found = extract(&cmds, Some(CWD), HOME, &[]);
     assert!(found.files.is_empty());
     assert_eq!(found.remote.len(), 1);
     assert_eq!(found.remote[0].host, "deploy/home-db");
@@ -1013,7 +1013,7 @@ fn python_run_on_another_machine_stays_on_that_machine() {
     let cmds =
         parse("ssh root@isis.xinutec.org 'python3 - <<PY\nopen(\"/etc/nixos/x.nix\", \"w\")\nPY'")
             .unwrap();
-    let found = extract(&cmds, Some(CWD), HOME);
+    let found = extract(&cmds, Some(CWD), HOME, &[]);
     assert!(found.files.is_empty(), "no local file was touched");
     assert_eq!(found.remote.len(), 1);
     assert_eq!(found.remote[0].host, "isis");
@@ -1042,7 +1042,7 @@ fn a_cd_into_the_directory_it_is_already_in_moves_nothing() {
     // Applying the move is wrong either way, and refusing it is right either way.
     let cmds = parse("cd health && sed -n '1,5p' src/geo/osm.ts").unwrap();
     assert_eq!(
-        extract(&cmds, Some(CWD), HOME)
+        extract(&cmds, Some(CWD), HOME, &[])
             .files
             .into_iter()
             .map(|f| f.path)
@@ -1062,7 +1062,7 @@ fn a_cd_into_the_directory_it_is_already_in_moves_nothing() {
 /// Every file use, as `(path, wrote, what had to hold)`.
 fn conditions(script: &str) -> Vec<(String, bool, reader::shell::Reached)> {
     let cmds = parse(script).unwrap_or_else(|at| panic!("failed to parse, stopped at {at:?}"));
-    extract(&cmds, Some(CWD), HOME)
+    extract(&cmds, Some(CWD), HOME, &[])
         .files
         .into_iter()
         .map(|f| (f.path, f.write, f.reached))
@@ -1194,7 +1194,7 @@ fn tracing_changes_nothing_about_what_was_found() {
     // devshell wrapper, a redirect on it, a `cd` inside, and a use after.
     let script = "nix develop -c bash -c 'cd frontend && cp a.ts b.ts' > /tmp/log 2>&1";
     let cmds = parse(script).unwrap();
-    let plain = extract(&cmds, Some(CWD), HOME);
+    let plain = extract(&cmds, Some(CWD), HOME, &[]);
     let traced = trace(&cmds, Some(CWD), HOME);
     assert_eq!(plain.files, traced.files);
     assert_eq!(plain.remote, traced.remote);
@@ -1426,7 +1426,7 @@ fn a_download_to_a_redirect_is_still_counted_once() {
 fn uses_knowing(script: &str, refused: &[&str]) -> Vec<(String, bool)> {
     let cmds = parse(script).unwrap_or_else(|at| panic!("failed to parse, stopped at {at:?}"));
     let refused: Vec<String> = refused.iter().map(|it| (*it).to_string()).collect();
-    reader::shell_files::extract_knowing(&cmds, Some(CWD), HOME, &refused)
+    reader::shell_files::extract(&cmds, Some(CWD), HOME, &refused)
         .files
         .into_iter()
         .map(|f| (f.path, f.write))
@@ -1519,6 +1519,7 @@ fn a_multi_segment_cd_the_line_already_ends_with_moves_nothing_either() {
         &cmds,
         Some("/home/example/Code/health/frontend/src/app"),
         HOME,
+        &[],
     )
     .files
     .into_iter()
@@ -1847,7 +1848,7 @@ fn a_command_named_by_a_variable_is_not_an_unread_command() {
 fn a_variable_the_script_binds_is_not_filed_as_unnameable() {
     let script = "A=\"frobnicate -s host\"; $A run";
     let cmds = parse(script).unwrap();
-    let found = extract(&cmds, Some(CWD), HOME);
+    let found = extract(&cmds, Some(CWD), HOME, &[]);
     assert_eq!(unread(script), ["frobnicate"]);
     assert!(
         found.from_a_variable.is_empty(),
@@ -1861,7 +1862,7 @@ fn a_variable_the_script_binds_is_not_filed_as_unnameable() {
 #[test]
 fn a_variable_named_command_is_counted_rather_than_dropped() {
     let cmds = parse("$BIN one.txt").unwrap();
-    let found = extract(&cmds, Some(CWD), HOME);
+    let found = extract(&cmds, Some(CWD), HOME, &[]);
     assert_eq!(found.from_a_variable.values().sum::<usize>(), 1);
     assert!(
         found.files.is_empty(),
@@ -1878,7 +1879,7 @@ fn a_variable_named_command_is_counted_rather_than_dropped() {
 #[test]
 fn a_nested_scripts_variable_named_calls_are_not_lost() {
     let cmds = parse("bash -c '$BIN one; $BIN two'").unwrap();
-    let found = extract(&cmds, Some(CWD), HOME);
+    let found = extract(&cmds, Some(CWD), HOME, &[]);
     assert_eq!(found.from_a_variable.get("$BIN"), Some(&2));
 }
 
@@ -1927,7 +1928,7 @@ fn the_words_a_split_produces_are_read_as_arguments() {
 fn a_variable_holding_an_ssh_command_is_not_a_local_file() {
     let script = "SSH=\"ssh -o StrictHostKeyChecking=no root@10.0.0.1\"; $SSH cat /etc/hostname";
     let cmds = parse(script).unwrap();
-    let found = extract(&cmds, Some(CWD), HOME);
+    let found = extract(&cmds, Some(CWD), HOME, &[]);
     assert!(
         !found.files.iter().any(|file| file.path.contains("ssh -o")),
         "a command line was resolved into a local path: {:?}",
@@ -1946,7 +1947,7 @@ fn a_variable_holding_an_ssh_command_is_not_a_local_file() {
 #[test]
 fn several_files_in_one_variable_are_counted_separately() {
     let cmds = parse("FILES=\"one.py two.py\"; wc -l $FILES").unwrap();
-    let found = extract(&cmds, Some(CWD), HOME);
+    let found = extract(&cmds, Some(CWD), HOME, &[]);
     let mut paths: Vec<_> = found.files.iter().map(|file| file.path.clone()).collect();
     paths.sort();
     assert_eq!(
@@ -1972,7 +1973,7 @@ fn quoted_whitespace_beside_an_expansion_does_not_split_the_word() {
     let script =
         "S=/home/example/out; awk '/^# page/{p=1;next} {print > \"'$S'/p.pg\"}' $S/in.words";
     let cmds = parse(script).unwrap();
-    let found = extract(&cmds, Some(CWD), HOME);
+    let found = extract(&cmds, Some(CWD), HOME, &[]);
     assert!(
         !found.files.iter().any(|file| file.path.contains("p=1")),
         "a program body was cut into paths: {:?}",
@@ -1996,7 +1997,7 @@ fn quoted_whitespace_beside_an_expansion_does_not_split_the_word() {
 fn an_unevaluated_substitution_is_not_cut_into_paths() {
     let script = "SC=/home/example/s; du -sk $(cat $SC/todelete.txt)";
     let cmds = parse(script).unwrap();
-    let found = extract(&cmds, Some(CWD), HOME);
+    let found = extract(&cmds, Some(CWD), HOME, &[]);
     assert!(
         !found.files.iter().any(|file| file.path.ends_with(')')),
         "a substitution was cut into paths: {:?}",
@@ -2199,4 +2200,53 @@ fn a_package_runner_is_looked_through() {
         [("/home/example/Code/health/a.py".to_string(), true)]
     );
     assert!(uses("pnpm install").is_empty());
+}
+
+/// Every file a script changed by either reader, where the shell refused to enter `refused`.
+fn changed(script: &str, refused: &[&str]) -> Vec<String> {
+    let refused: Vec<String> = refused.iter().map(|dir| dir.to_string()).collect();
+    let did = used(script, Some(CWD), HOME, &refused).expect("parses");
+    let changed = did.files.into_iter().filter(|file| file.write);
+    changed.map(|file| file.path).collect()
+}
+
+const EDIT_BY_NAME: &str = r#"python3 - <<'E'
+def edit(name, pairs):
+    p = name + ".md"
+    s = open(p).read()
+    for was, now in pairs:
+        assert s.count(was) == 1, name
+        s = s.replace(was, now)
+    open(p, "w").write(s)
+edit("one", [("a", "b")])
+edit("two", [("a", "b"), ("c", "d")])
+E"#;
+
+#[test]
+fn a_file_whose_name_a_program_works_out_is_changed_by_it() {
+    assert_eq!(
+        changed(&format!("cd ~/notes && {EDIT_BY_NAME}"), &[]),
+        ["/home/example/notes/one.md", "/home/example/notes/two.md"]
+    );
+}
+
+#[test]
+fn a_file_both_readers_see_is_changed_once() {
+    let script = "python3 - <<'E'\nopen('one.md', 'w').write('x')\nE";
+    assert_eq!(changed(script, &[]), [format!("{CWD}/one.md")]);
+}
+
+/// An unknown call may change the file it is handed, and mostly does not.
+#[test]
+fn a_file_only_handed_to_an_unknown_call_is_not_changed() {
+    let script = "python3 - <<'E'\nimport os, zoneinfo\n\
+        size = os.path.getsize('big.log')\nzone = zoneinfo.ZoneInfo('Europe/London')\nE";
+    assert!(changed(script, &[]).is_empty());
+}
+
+#[test]
+fn a_program_run_after_a_refused_cd_names_no_file_in_the_wrong_place() {
+    let script = format!("cd gone; {EDIT_BY_NAME}");
+    assert_eq!(changed(&script, &[]).len(), 2, "the control");
+    assert!(changed(&script, &["gone"]).is_empty());
 }

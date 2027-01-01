@@ -79,12 +79,9 @@ pub fn attribute(root: &Path, wanted: &[String], home: &str) -> BTreeMap<String,
 /// reader: a scan for `>` argues with the shell about `tee`, heredocs and
 /// redirects glued to the word before.
 pub fn writes(command: &str, cwd: Option<&str>, home: &str, name: &str) -> bool {
-    let Ok(parsed) = reader::project::read(command) else {
-        return false;
-    };
-    reader::shell_files::extract(&parsed, cwd, home)
-        .files
-        .iter()
+    reader::shell_files::used(command, cwd, home, &[])
+        .into_iter()
+        .flat_map(|did| did.files)
         .any(|used| used.write && used.path.ends_with(name))
 }
 
@@ -205,10 +202,10 @@ pub fn all_first_writes(root: &Path, memory_dir: &str, home: &str) -> BTreeMap<S
                             continue;
                         };
                         let cwd = row["cwd"].as_str().filter(|c| !c.is_empty());
-                        let Ok(parsed) = reader::project::read(command) else {
+                        let Some(did) = reader::shell_files::used(command, cwd, home, &[]) else {
                             continue;
                         };
-                        for used in reader::shell_files::extract(&parsed, cwd, home).files {
+                        for used in did.files {
                             if used.write
                                 && let Some(name) = stem(&used.path)
                             {

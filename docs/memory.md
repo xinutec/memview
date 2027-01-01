@@ -268,7 +268,8 @@ top of it:
     record, so the disagreement costs that claim its only firing place. The
     record is one model's 2026-08 classification and cannot keep up with the
     corpus (memview#1537), which is why the LINE decides and the judgement is
-    reported. `memory-tiers` holds these as `Held::Claims`.
+    reported. `memory-tiers` holds these as `Held::Claims`. Four words make a
+    claim; bold does not, it is how a hub stands out among its neighbours.
   * **The ratchet.** Being listed causes opens; demoting cuts opens, which then
     justifies staying demoted. The DEMOTED BUT STILL CONSULTED section exists as
     the counter-evidence.

@@ -651,22 +651,37 @@ fn split_produced(expanded: &str, produced: &[(usize, usize)]) -> Vec<String> {
 /// every line, and it is the one piece of context a relative path cannot be read
 /// without. `None` where it is unknown, in which case only absolute paths
 /// survive.
-pub fn extract(ran: &Ran, cwd: Option<&str>, home: &str) -> Extract {
-    extract_nested(ran, cwd, home, None, 0, false, &[])
-}
-
-/// As [`extract`], told which `cd` targets the shell refused.
 ///
-/// **The one thing about a script that the script cannot say.** `cd nope; cat x`
+/// `refused` is which `cd` targets the shell refused, by a caller that has the call's
+/// output: **the one thing about a script that the script cannot say.** `cd nope; cat x`
 /// reads `x` in the directory it was already in, and nothing in the text says so —
 /// the parser applies the move, and every relative path after it is filed under a
 /// directory the command never entered. The shell reports the refusal in its output;
 /// [`crate::outcome::refused_dirs`] reads it out.
-///
-/// A caller with the call's output should use this. `extract` remains for the callers
-/// that have none.
-pub fn extract_knowing(ran: &Ran, cwd: Option<&str>, home: &str, refused: &[String]) -> Extract {
+pub fn extract(ran: &Ran, cwd: Option<&str>, home: &str, refused: &[String]) -> Extract {
     extract_nested(ran, cwd, home, None, 0, false, refused)
+}
+
+/// What a command did to files, by both readers: the tables here, and the evaluator for
+/// a file whose name a program works out, `save(name + ".md")`. `None` when the text
+/// does not parse.
+///
+/// The evaluator takes every `cd` to have worked, so it is not asked where one was refused.
+pub fn used(command: &str, cwd: Option<&str>, home: &str, refused: &[String]) -> Option<Extract> {
+    let script = crate::syntax::parse(command).ok()?;
+    let mut found = extract(&crate::project::run_out(&script), cwd, home, refused);
+    if let (Some(cwd), true) = (cwd, refused.is_empty()) {
+        let mut changed = crate::predict::changes(&script, cwd, home);
+        for named in found.files.iter().filter(|file| file.write) {
+            changed.remove(&named.path);
+        }
+        found.files.extend(changed.into_iter().map(|path| FileUse {
+            path,
+            write: true,
+            reached: crate::shell::Reached::OnSuccess,
+        }));
+    }
+    Some(found)
 }
 
 /// Whether this `cd` is one the shell reported it could not carry out.

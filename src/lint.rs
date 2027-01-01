@@ -311,15 +311,13 @@ pub struct Accepted {
     pub labels: BTreeMap<String, String>,
 }
 
-impl Accepted {
-    /// The record at `path`; `None` when there is none, which reports every
-    /// one-word tripwire as before.
-    pub fn load(path: &std::path::Path) -> anyhow::Result<Option<Self>> {
-        match std::fs::read_to_string(path) {
-            Ok(text) => Ok(Some(serde_json::from_str(&text)?)),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            Err(error) => Err(error.into()),
-        }
+/// A record kept beside the corpus, of what was judged; `None` when there is none, which
+/// reports everything it would have settled.
+pub fn record<T: serde::de::DeserializeOwned>(path: &std::path::Path) -> anyhow::Result<Option<T>> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => Ok(Some(serde_json::from_str(&text)?)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error.into()),
     }
 }
 
@@ -546,9 +544,7 @@ pub fn check(
                 };
                 // Each role is accused from its own side: a pointer that states a
                 // claim, a tripwire that states nothing.
-                // Judged as written: bold marks a claim, and the rendered label has lost it.
-                if role == crate::study::Role::Pointer
-                    && crate::study::states_a_claim(&entry.source)
+                if role == crate::study::Role::Pointer && crate::study::states_a_claim(&entry.label)
                 {
                     push(
                         "loud-pointer",
@@ -929,7 +925,13 @@ fn git_batch_check(repo: &std::path::Path, input: &str) -> std::io::Result<Strin
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
-pub fn check_world(corpus: &Corpus, code_root: &std::path::Path) -> Vec<Finding> {
+/// Whether what the corpus says of the machine is true: its repositories and its commits,
+/// less the `absent` ones, which are known to be in no repository here and why.
+pub fn check_world(
+    corpus: &Corpus,
+    code_root: &std::path::Path,
+    absent: &BTreeMap<String, String>,
+) -> Vec<Finding> {
     let mut findings = Vec::new();
 
     // A root that cannot be read must report that, not pass.
@@ -984,7 +986,11 @@ pub fn check_world(corpus: &Corpus, code_root: &std::path::Path) -> Vec<Finding>
             cited.entry(sha).or_default().insert(name.clone());
         }
     }
-    let all: BTreeSet<String> = cited.keys().cloned().collect();
+    let all: BTreeSet<String> = cited
+        .keys()
+        .filter(|sha| !absent.contains_key(*sha))
+        .cloned()
+        .collect();
     if !all.is_empty() {
         let repos = repos_under(code_root);
         for sha in unresolved_in_any(&all, &repos) {

@@ -57,7 +57,7 @@ fn main() -> anyhow::Result<()> {
         let Ok(parsed) = reader::project::read(cmd) else {
             continue;
         };
-        let found = shell_files::extract_knowing(&parsed, cwd, &home, &refused);
+        let found = shell_files::extract(&parsed, cwd, &home, &refused);
         // Taken from the extractor rather than re-derived here: it is the only
         // place an operation and the command it came from are paired, nested
         // shells included.

@@ -833,8 +833,8 @@ fn a_pointer_whose_line_states_a_claim_is_reported_and_a_tripwires_is_not() {
         "## Rules\n",
         "- [amun](bare_pointer.md)\n",
         "- [the exe's `main` SILENTLY WINS](loud_pointer.md)\n",
-        // Short, so only the emphasis can mark it — the rendered label has lost it.
-        "- [**SILENTLY WINS**](bold_pointer.md)\n",
+        // How a hub stands out among its neighbours: bold is not a claim.
+        "- [**cal HUB**](bold_pointer.md)\n",
         "- [a tripwire states its claim, correctly](loud_trip.md)\n"
     );
     for name in ["bare_pointer", "loud_pointer", "bold_pointer", "loud_trip"] {
@@ -855,13 +855,9 @@ fn a_pointer_whose_line_states_a_claim_is_reported_and_a_tripwires_is_not() {
         .filter(|f| f.rule == "loud-pointer")
         .map(|f| f.memory)
         .collect();
-    // Both ways of stating a claim — a four-word clause and an emphasised run —
-    // and NEITHER the bare pointer, which is correct, nor the tripwire, whose
-    // loud line is its job.
-    assert_eq!(
-        flagged,
-        vec!["bold_pointer".to_string(), "loud_pointer".to_string()]
-    );
+    // Neither the bare pointer, which is correct, nor the tripwire, whose loud line is
+    // its job.
+    assert_eq!(flagged, vec!["loud_pointer".to_string()]);
 }
 
 /// A `role:` under `metadata:` is dropped by serde without a word, so the memory

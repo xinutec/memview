@@ -106,7 +106,7 @@ fn main() -> anyhow::Result<()> {
             && found.unfollowed.is_empty()
             && let Ok(parsed) = reader::project::read(cmd)
         {
-            let recon = reader::shell_files::extract_knowing(&parsed, Some(cwd), &home, &[]);
+            let recon = reader::shell_files::extract(&parsed, Some(cwd), &home, &[]);
             unseen_here = recon
                 .files
                 .iter()

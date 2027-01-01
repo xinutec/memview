@@ -70,7 +70,7 @@ fn main() -> anyhow::Result<()> {
         let Ok(parsed) = reader::project::read(cmd) else {
             continue;
         };
-        let found = shell_files::extract_knowing(&parsed, cwd, &home, &refused);
+        let found = shell_files::extract(&parsed, cwd, &home, &refused);
         for op in &found.ops {
             let Op::Python { source } = op else { continue };
             let program = python::read(source);

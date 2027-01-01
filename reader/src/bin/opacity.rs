@@ -137,7 +137,7 @@ fn main() -> anyhow::Result<()> {
             }
         }
 
-        let found = shell_files::extract_knowing(&parsed, cwd, &home, &refused);
+        let found = shell_files::extract(&parsed, cwd, &home, &refused);
         // Only the bodies nobody read. The first run of this counted every
         // heredoc, so 6.1 MB of Python that `python.rs` reads in full was filed
         // under opacity — and a census that counts work already done ranks the

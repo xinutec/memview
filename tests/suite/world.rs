@@ -6,8 +6,16 @@
 //! to `~/Archive/lares` and recorded in one memory while fifteen others still
 //! sent a reader to `~/Code/lares`.
 
-use memview::lint::{Severity, check_world};
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use memview::lint::{self, Finding, Severity};
 use memview::store::Corpus;
+
+/// Nothing is known to be absent.
+fn check_world(corpus: &Corpus, code: &Path) -> Vec<Finding> {
+    lint::check_world(corpus, code, &BTreeMap::new())
+}
 
 /// Build a corpus of one memory whose body is `body`, plus a matching index.
 fn corpus_saying(dir: &std::path::Path, body: &str) -> Corpus {
@@ -284,6 +292,23 @@ fn a_commit_that_exists_is_not_a_finding() {
         .filter(|f| f.rule == "unresolvable-commit")
         .collect();
     assert!(findings.is_empty(), "{findings:?}");
+}
+
+#[test]
+fn a_commit_known_to_be_in_no_repository_here_is_not_a_finding() {
+    let corpus_dir = tempfile::tempdir().expect("tempdir");
+    let code = tempfile::tempdir().expect("tempdir");
+    repo_with_a_commit(code.path(), "observe");
+    let corpus = corpus_saying(corpus_dir.path(), "Fixed in `5f975c2`, and in `666b06d`.");
+    let found = |absent: &[&str]| -> Vec<String> {
+        let why = |sha: &&str| (sha.to_string(), "cloned elsewhere".to_string());
+        lint::check_world(&corpus, code.path(), &absent.iter().map(why).collect())
+            .into_iter()
+            .map(|finding| finding.detail.split('`').nth(1).unwrap_or("").to_string())
+            .collect()
+    };
+    assert_eq!(found(&[]), ["5f975c2", "666b06d"]);
+    assert_eq!(found(&["5f975c2"]), ["666b06d"]);
 }
 
 /// The memory does NOT say which repo a sha belongs to, and its name does not
