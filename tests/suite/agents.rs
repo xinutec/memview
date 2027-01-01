@@ -121,6 +121,15 @@ fn mine_corpus(
     delegated: &[(&str, Vec<String>)],
     registry: &[(&str, &str)],
 ) -> Vec<Agent> {
+    mine_roster(transcripts, delegated, registry).agents
+}
+
+/// The same, with what stands beside the agents.
+fn mine_roster(
+    transcripts: &[(&str, Vec<String>)],
+    delegated: &[(&str, Vec<String>)],
+    registry: &[(&str, &str)],
+) -> Agents {
     let dir: PathBuf = std::env::temp_dir().join(format!(
         "agents-test-{}-{:?}",
         std::process::id(),
@@ -152,7 +161,7 @@ fn mine_corpus(
     )
     .unwrap();
     std::fs::remove_dir_all(&dir).unwrap();
-    found.agents
+    found
 }
 
 #[test]
@@ -389,14 +398,9 @@ fn an_agent_records_the_session_ids_filed_under_it_but_not_its_subagents() {
 /// A roster from mined agents, for the query tests.
 fn roster_of(agents: Vec<Agent>) -> Agents {
     Agents {
-        doing: Default::default(),
-        effects: Default::default(),
-        renames: Default::default(),
-        memory_days: Default::default(),
         generated: "2026-08-01T00:00:00Z".into(),
-        commits: 0,
-        unattributed: 0,
         agents,
+        ..Default::default()
     }
 }
 
@@ -535,17 +539,12 @@ fn an_empty_query_asks_nothing_and_is_answered_with_nothing() {
 fn a_session_resolves_to_its_agent_and_a_forgotten_one_to_nobody() {
     let lines = vec![call(Tool::Write, "/code/thing/x", "2026-07-01T10:00:00Z")];
     let roster = Agents {
-        doing: Default::default(),
-        effects: Default::default(),
-        renames: Default::default(),
-        memory_days: Default::default(),
         generated: "2026-07-31T00:00:00Z".into(),
-        commits: 0,
-        unattributed: 0,
         agents: mine(
             &[("s1", lines)],
             &[("100", r#"{"pid":100,"sessionId":"s1","name":"builder"}"#)],
         ),
+        ..Default::default()
     };
 
     assert_eq!(roster.name_of_session("s1"), Some("builder"));
@@ -1014,14 +1013,9 @@ fn a_file_changed_from_the_shell_is_counted_as_its_own_dimension() {
 
     // ...and the query sums them.
     let roster = Agents {
-        doing: Default::default(),
-        effects: Default::default(),
-        renames: Default::default(),
-        memory_days: Default::default(),
         generated: String::new(),
-        commits: 0,
-        unattributed: 0,
         agents: agents.clone(),
+        ..Default::default()
     };
     let found = roster.who_works_on("osm.ts");
     assert_eq!(found[0].edits, 2);
@@ -1054,108 +1048,6 @@ fn build_output_is_not_work_anyone_is_credited_with() {
     );
     let paths: Vec<&String> = agents[0].shell_paths.keys().collect();
     assert_eq!(paths, ["health/src/a.ts", "health/x.ts"]);
-}
-
-/// A throwaway git repository with one commit, and the hash it produced.
-fn one_commit(dir: &std::path::Path, file: &str, body: &str) -> String {
-    let run = |args: &[&str]| {
-        std::process::Command::new("git")
-            .arg("-C")
-            .arg(dir)
-            .args(args)
-            // `-C` sets the directory; it does NOT clear the inherited GIT_*
-            // environment, and GIT_DIR/GIT_INDEX_FILE win over it. A commit made
-            // with `git commit -a` or with explicit paths exports GIT_INDEX_FILE
-            // for its hooks, so this suite — run by the pre-commit gate — built
-            // its scratch repositories against the *committing* repository and
-            // failed two tests that pass on their own. Cleared here rather than
-            // in the gate, because a test must not care how it was invoked.
-            .env_remove("GIT_DIR")
-            .env_remove("GIT_INDEX_FILE")
-            .env_remove("GIT_WORK_TREE")
-            .env_remove("GIT_OBJECT_DIRECTORY")
-            .env_remove("GIT_COMMON_DIR")
-            .env("GIT_AUTHOR_NAME", "Test")
-            .env("GIT_AUTHOR_EMAIL", "test@example.com")
-            .env("GIT_COMMITTER_NAME", "Test")
-            .env("GIT_COMMITTER_EMAIL", "test@example.com")
-            // **Fixed dates, or the hash differs every run.** It did, and the
-            // test flaked in CI about one run in thirty: a short hash of seven
-            // digits and no letter is refused on purpose (see
-            // `commits::hash_candidates`), so a hash that came out all-digit
-            // attributed nothing. Pinning the dates pins the hash.
-            .env("GIT_AUTHOR_DATE", "2026-07-01T10:00:00Z")
-            .env("GIT_COMMITTER_DATE", "2026-07-01T10:00:00Z")
-            .output()
-            .expect("git runs in the devshell")
-    };
-    std::fs::create_dir_all(dir).unwrap();
-    run(&["init", "-q"]);
-    std::fs::write(dir.join(file), body).unwrap();
-    run(&["add", file]);
-    run(&["commit", "-qm", "one"]);
-    String::from_utf8(run(&["rev-parse", "HEAD"]).stdout)
-        .unwrap()
-        .trim()
-        .to_string()
-}
-
-#[test]
-fn a_commit_belongs_to_whoever_saw_its_hash_first() {
-    // Every commit here has the same git author, so the repository cannot say
-    // who wrote it. The hash does not exist until the commit is made, which
-    // makes the earliest mention the author and every later one a quotation.
-    //
-    // Both wrong versions of this rule looked fine. Matching nine characters
-    // found almost nothing, because `git commit` prints seven. Matching *any*
-    // mention put five agents on one commit — including the session that was
-    // only reading the history that afternoon, which is what this test pins.
-    let dir = std::env::temp_dir().join(format!("commits-test-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    let code = dir.join("code");
-    let sha = one_commit(&code.join("demo"), "a.rs", "one\ntwo\nthree\n");
-    let short = &sha[..7];
-
-    let projects = dir.join("projects/-code");
-    let sessions = dir.join("sessions");
-    std::fs::create_dir_all(&projects).unwrap();
-    std::fs::create_dir_all(&sessions).unwrap();
-    let mention = |stamp: &str| {
-        format!(
-            "{{\"type\":\"assistant\",\"timestamp\":\"{stamp}\",\"message\":{{\"content\":[{{\"type\":\"text\",\"text\":\"[main {short}] one\"}}]}}}}"
-        )
-    };
-    // The reader quotes the hash later, and at greater length.
-    std::fs::write(projects.join("s1.jsonl"), mention("2026-07-01T12:00:00Z")).unwrap();
-    std::fs::write(projects.join("s2.jsonl"), mention("2026-07-01T10:00:00Z")).unwrap();
-    for (pid, id, name) in [("1", "s1", "reader"), ("2", "s2", "author")] {
-        std::fs::write(
-            sessions.join(format!("{pid}.json")),
-            format!(r#"{{"sessionId":"{id}","name":"{name}"}}"#),
-        )
-        .unwrap();
-    }
-
-    let found = scan(
-        &dir.join("projects"),
-        &sessions,
-        code.to_str().unwrap(),
-        "/mem",
-        "/home/example",
-        "2026-07-31T00:00:00Z",
-    )
-    .unwrap();
-    std::fs::remove_dir_all(&dir).unwrap();
-
-    assert_eq!(found.commits, 1);
-    assert_eq!(found.unattributed, 0);
-    let author = found.agents.iter().find(|a| a.name == "author").unwrap();
-    let reader = found.agents.iter().find(|a| a.name == "reader").unwrap();
-    assert_eq!(author.commits, 1);
-    assert_eq!(author.commit_lines["demo/a.rs"].added, 3);
-    // The reader mentioned the same hash and is credited with nothing.
-    assert_eq!(reader.commits, 0);
-    assert!(reader.commit_lines.is_empty());
 }
 
 #[test]
@@ -1214,98 +1106,55 @@ fn work_on_another_machine_is_kept_under_that_machine() {
 }
 
 /// A repository whose one file was written, then renamed, in two commits.
-/// Returns both hashes, newest last.
-fn commit_then_rename(dir: &std::path::Path, from: &str, to: &str) -> (String, String) {
+fn write_then_rename(dir: &std::path::Path, from: &str, to: &str) {
     let run = |args: &[&str]| {
-        std::process::Command::new("git")
-            .arg("-C")
-            .arg(dir)
-            .args(args)
-            // `-C` sets the directory; it does NOT clear the inherited GIT_*
-            // environment, and GIT_DIR/GIT_INDEX_FILE win over it. A commit made
-            // with `git commit -a` or with explicit paths exports GIT_INDEX_FILE
-            // for its hooks, so this suite — run by the pre-commit gate — built
-            // its scratch repositories against the *committing* repository and
-            // failed two tests that pass on their own. Cleared here rather than
-            // in the gate, because a test must not care how it was invoked.
-            .env_remove("GIT_DIR")
-            .env_remove("GIT_INDEX_FILE")
-            .env_remove("GIT_WORK_TREE")
-            .env_remove("GIT_OBJECT_DIRECTORY")
-            .env_remove("GIT_COMMON_DIR")
-            .env("GIT_AUTHOR_NAME", "Test")
+        let mut git = std::process::Command::new("git");
+        git.arg("-C").arg(dir).args(args);
+        // `-C` sets the directory and does not clear the inherited `GIT_*`, which win
+        // over it: run by a commit's own hook, this would build its repository in the
+        // one being committed.
+        for (key, _) in std::env::vars() {
+            if key.starts_with("GIT_") {
+                git.env_remove(key);
+            }
+        }
+        git.env("GIT_AUTHOR_NAME", "Test")
             .env("GIT_AUTHOR_EMAIL", "test@example.com")
             .env("GIT_COMMITTER_NAME", "Test")
-            .env("GIT_COMMITTER_EMAIL", "test@example.com")
-            // Fixed dates pin the hashes, for the reason `one_commit` explains.
-            .env("GIT_AUTHOR_DATE", "2026-07-01T10:00:00Z")
-            .env("GIT_COMMITTER_DATE", "2026-07-01T10:00:00Z")
-            .output()
-            .expect("git runs in the devshell")
-    };
-    let head = || {
-        String::from_utf8(run(&["rev-parse", "HEAD"]).stdout)
-            .unwrap()
-            .trim()
-            .to_string()
+            .env("GIT_COMMITTER_EMAIL", "test@example.com");
+        let out = git.output().expect("git runs in the devshell");
+        assert!(out.status.success(), "git {args:?}: {out:?}");
     };
     std::fs::create_dir_all(dir.join(from).parent().unwrap()).unwrap();
     run(&["init", "-q"]);
     std::fs::write(dir.join(from), "one\ntwo\nthree\n").unwrap();
     run(&["add", from]);
     run(&["commit", "-qm", "write"]);
-    let first = head();
     run(&["mv", from, to]);
     run(&["commit", "-qm", "rename"]);
-    (first, head())
 }
 
 #[test]
 fn a_renamed_file_keeps_the_history_it_had_under_its_old_name() {
     // The failure this pins is silent: ask who works on the file and you are
     // told about the days since it was renamed, with no sign that the rest
-    // exists. Git is the only one of the three dimensions that knows the two
-    // names are one file, so its answer is applied to all of them.
-    //
-    // And a pure move must not read as writing the file: `git mv` of a
-    // three-line file used to count three lines added and three deleted.
+    // exists. Only git knows that the two names are one file.
     let dir = std::env::temp_dir().join(format!("renames-test-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let code = dir.join("code");
-    let (wrote, moved) = commit_then_rename(&code.join("demo"), "src/osm.ts", "src/overpass.ts");
+    write_then_rename(&code.join("demo"), "src/osm.ts", "src/overpass.ts");
 
     let projects = dir.join("projects/-code");
     let sessions = dir.join("sessions");
     std::fs::create_dir_all(&projects).unwrap();
     std::fs::create_dir_all(&sessions).unwrap();
-    // One session: it edited the file under its old name, then made both
-    // commits, so every dimension has evidence under both names.
-    let line = |stamp: &str, text: &str| {
-        format!(
-            "{{\"type\":\"assistant\",\"timestamp\":\"{stamp}\",\"message\":{{\"content\":[{{\"type\":\"text\",\"text\":\"{text}\"}}]}}}}"
-        )
-    };
     // The path has to sit under the temporary code root, or the miner drops it
     // as work outside the fleet — which is exactly what it should do.
     let edit = format!(
         "{{\"type\":\"assistant\",\"timestamp\":\"2026-07-01T09:00:00Z\",\"cwd\":\"{root}/demo\",\"message\":{{\"content\":[{{\"type\":\"tool_use\",\"name\":\"Edit\",\"input\":{{\"replace_all\":false,\"file_path\":\"{root}/demo/src/osm.ts\"}}}}]}}}}",
         root = code.display()
     );
-    std::fs::write(
-        projects.join("s1.jsonl"),
-        format!(
-            "{edit}\n{}\n{}\n",
-            line(
-                "2026-07-01T10:00:00Z",
-                &format!("[main {}] write", &wrote[..7])
-            ),
-            line(
-                "2026-07-01T11:00:00Z",
-                &format!("[main {}] rename", &moved[..7])
-            ),
-        ),
-    )
-    .unwrap();
+    std::fs::write(projects.join("s1.jsonl"), edit).unwrap();
     std::fs::write(
         sessions.join("1.json"),
         r#"{"sessionId":"s1","name":"geo"}"#,
@@ -1332,11 +1181,6 @@ fn a_renamed_file_keeps_the_history_it_had_under_its_old_name() {
     // The tool edit was filed under the old name and now belongs to the new one.
     assert!(!agent.paths.contains_key("demo/src/osm.ts"));
     assert_eq!(agent.paths["demo/src/overpass.ts"].edits, 1);
-    // Three lines written once — not written twice and deleted once, which is
-    // what a rename read as a delete-plus-add came to.
-    let lines = &agent.commit_lines["demo/src/overpass.ts"];
-    assert_eq!((lines.added, lines.deleted), (3, 0));
-
     // Asked about the name it no longer has, the file still answers.
     let old = found.who_works_on("osm.ts");
     assert_eq!(old.len(), 1, "the old name finds the work");
@@ -1345,238 +1189,52 @@ fn a_renamed_file_keeps_the_history_it_had_under_its_old_name() {
     assert_eq!(found.who_works_on("overpass").len(), 1);
 }
 
+/// What `staged-check` warns by. It knew the shell's writes alone, and named whoever
+/// ran the last command on a file that another session had edited since.
 #[test]
-fn the_timeline_records_what_was_done_and_how_it_turned_out() {
-    // The verdict comes from a LATER line: the result names the call's id, so a
-    // row is written unresolved and filled in when the answer arrives. A
-    // corpus of 90,166 Bash calls has 12 that never got one.
-    let dir = std::env::temp_dir().join(format!("doing-test-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    let projects = dir.join("projects/-code");
-    let sessions = dir.join("sessions");
-    std::fs::create_dir_all(&projects).unwrap();
-    std::fs::create_dir_all(&sessions).unwrap();
-    let call = |id: &str, cmd: &str, stamp: &str| {
-        let input = serde_json::json!({ "command": cmd });
-        format!(
-            "{{\"type\":\"assistant\",\"cwd\":\"/code/health\",\"timestamp\":\"{stamp}\",\"message\":{{\"content\":[{{\"type\":\"tool_use\",\"id\":\"{id}\",\"name\":\"Bash\",\"input\":{input}}}]}}}}"
-        )
-    };
-    let result = |id: &str, failed: bool| {
-        format!(
-            "{{\"type\":\"user\",\"message\":{{\"content\":[{{\"type\":\"tool_result\",\"tool_use_id\":\"{id}\",\"is_error\":{failed},\"content\":\"…\"}}]}}}}"
-        )
-    };
-    std::fs::write(
-        projects.join("s1.jsonl"),
-        [
-            call("t1", "cargo test -p geo", "2026-07-01T10:00:00Z"),
-            result("t1", true),
-            call(
-                "t2",
-                "sed -i '' 's/a/b/' src/geo/osm.ts",
-                "2026-07-01T10:05:00Z",
-            ),
-            result("t2", false),
-            // Navigation is not work and never reaches the timeline.
-            call("t3", "cd src && ls", "2026-07-01T10:06:00Z"),
-            result("t3", false),
-        ]
-        .join("\n"),
-    )
-    .unwrap();
-    std::fs::write(
-        sessions.join("1.json"),
-        r#"{"sessionId":"s1","name":"geo"}"#,
-    )
-    .unwrap();
-
-    let found = scan(
-        &dir.join("projects"),
-        &sessions,
-        "/code",
-        "/mem",
-        "/home/example",
-        "2026-07-31T00:00:00Z",
-    )
-    .unwrap();
-    std::fs::remove_dir_all(&dir).unwrap();
-
-    let doing = &found.doing;
-    let rows: Vec<(&str, &str, reader::doing::Verdict)> = doing
-        .rows
-        .iter()
-        .map(|row| {
+fn who_last_wrote_a_file_is_known_from_its_tools_and_from_its_commands() {
+    let at = |path: &str| format!("/code/health/src/{path}");
+    let found = mine_roster(
+        &[
             (
-                doing.kinds[row.k as usize].as_str(),
-                doing.projects[row.p.expect("under a project") as usize].as_str(),
-                row.v,
-            )
-        })
-        .collect();
-    assert_eq!(
-        rows,
-        [
-            ("test", "health", reader::doing::Verdict::Failed),
-            ("edit", "health", reader::doing::Verdict::Ok),
-        ]
+                "s1",
+                vec![
+                    bash(
+                        "sed -i s/a/b/ src/a.ts",
+                        "/code/health",
+                        "2026-07-01T10:00:00Z",
+                    ),
+                    // Looking at it later is no writing.
+                    bash("cat src/a.ts", "/code/health", "2026-07-01T10:10:00Z"),
+                    call(Tool::Read, &at("a.ts"), "2026-07-01T10:11:00Z"),
+                    // It failed somewhere, perhaps before the file: it may have.
+                    failed_bash(
+                        "cargo test && sed -i s/a/b/ src/d.ts",
+                        "/code/health",
+                        "2026-07-01T10:12:00Z",
+                    ),
+                ],
+            ),
+            (
+                "s2",
+                vec![
+                    call(Tool::Edit, &at("a.ts"), "2026-07-01T10:05:00Z"),
+                    call(Tool::Write, &at("new.ts"), "2026-07-01T10:06:00Z"),
+                    failed_call(Tool::Edit, &at("b.ts"), "2026-07-01T10:07:00Z"),
+                ],
+            ),
+        ],
+        &[],
+        &[
+            ("100", r#"{"pid":100,"sessionId":"s1","name":"geo"}"#),
+            ("101", r#"{"pid":101,"sessionId":"s2","name":"maps"}"#),
+        ],
     );
-    assert_eq!(doing.agents, ["geo"]);
-    // Oldest first, so a reader walks it forwards.
-    assert!(doing.rows[0].t < doing.rows[1].t);
-}
-
-#[test]
-fn the_effects_say_which_file_and_which_command_did_it() {
-    // The question a reader asks standing on a timeline row. `doing.json`
-    // says "this turn was editing, in health, and it worked"; this says which
-    // files, and shows the command, so the claim can be checked rather than
-    // taken. Keyed by `(agent, minute)` — the key a timeline row already has —
-    // so opening a turn is a filter and no published format changes.
-    let dir = std::env::temp_dir().join(format!("effects-test-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    let projects = dir.join("projects/-code");
-    let sessions = dir.join("sessions");
-    std::fs::create_dir_all(&projects).unwrap();
-    std::fs::create_dir_all(&sessions).unwrap();
-    let call = |id: &str, cmd: &str, stamp: &str| {
-        let input = serde_json::json!({ "command": cmd });
-        format!(
-            "{{\"type\":\"assistant\",\"cwd\":\"/code/health\",\"timestamp\":\"{stamp}\",\"message\":{{\"content\":[{{\"type\":\"tool_use\",\"id\":\"{id}\",\"name\":\"Bash\",\"input\":{input}}}]}}}}"
-        )
-    };
-    let result = |id: &str| {
-        format!(
-            "{{\"type\":\"user\",\"message\":{{\"content\":[{{\"type\":\"tool_result\",\"tool_use_id\":\"{id}\",\"is_error\":false,\"content\":\"…\"}}]}}}}"
-        )
-    };
-    std::fs::write(
-        projects.join("s1.jsonl"),
-        [
-            call(
-                "t1",
-                "sed -i '' 's/a/b/' src/osm.ts",
-                "2026-07-01T10:00:00Z",
-            ),
-            result("t1"),
-            call(
-                "t2",
-                "grep -rn hsmm src/velocity.ts",
-                "2026-07-01T10:01:00Z",
-            ),
-            result("t2"),
-            // THREE admissions, which have to travel or the artefact reads as
-            // a complete account of the work: one subject a glob BOUNDS, one the
-            // text LOCATES, and one nothing places at all.
-            call("t3", "wc -l \"$OUT/report.txt\"", "2026-07-01T10:02:00Z"),
-            result("t3"),
-            call(
-                "t4",
-                "for f in logs/*.log; do wc -l \"$f\"; done",
-                "2026-07-01T10:03:00Z",
-            ),
-            result("t4"),
-            // The case that was emitted by nothing. The
-            // directory is written down and the basename is a hole, so the
-            // reader locates it without naming it. `Step` has carried these all
-            // along; the writer knew about the two above and not this one, and
-            // the fixture having no locus is why an exhaustive assert_eq! below
-            // could not notice.
-            call("t5", "wc -l \"src/$name.ts\"", "2026-07-01T10:04:00Z"),
-            result("t5"),
-        ]
-        .join("\n"),
-    )
-    .unwrap();
-    std::fs::write(
-        sessions.join("1.json"),
-        r#"{"sessionId":"s1","name":"geo"}"#,
-    )
-    .unwrap();
-
-    let found = scan(
-        &dir.join("projects"),
-        &sessions,
-        "/code",
-        "/mem",
-        "/home/example",
-        "2026-07-31T00:00:00Z",
-    )
-    .unwrap();
-    std::fs::remove_dir_all(&dir).unwrap();
-
-    let effects = &found.effects;
-    let rows: Vec<(reader::effects::Did, Option<&str>, Option<&str>, &str)> = effects
-        .rows
-        .iter()
-        .map(|row| {
-            (
-                row.k,
-                row.p.map(|at| effects.paths[at as usize].as_str()),
-                row.q.map(|at| effects.patterns[at as usize].as_str()),
-                effects.commands[row.c as usize].as_str(),
-            )
-        })
-        .collect();
-    assert_eq!(
-        rows,
-        [
-            (
-                reader::effects::Did::Wrote,
-                Some("/code/health/src/osm.ts"),
-                None,
-                "sed -i  s/a/b/ src/osm.ts",
-            ),
-            (
-                reader::effects::Did::Searched,
-                Some("/code/health/src/velocity.ts"),
-                Some("hsmm"),
-                "grep -rn hsmm src/velocity.ts",
-            ),
-            // Nothing determines `$OUT`, and nothing bounds it either — so the
-            // row carries no path at all, and still exists.
-            (
-                reader::effects::Did::Unnamed,
-                None,
-                None,
-                "wc -l $OUT/report.txt",
-            ),
-            // A glob DOES bound it: the row carries the pattern the subject is a
-            // subset of, which is a different fact from the one above.
-            (
-                reader::effects::Did::Unnamed,
-                Some("/code/health/logs/*.log"),
-                None,
-                "wc -l $f",
-            ),
-            // Located, and a THIRD fact again. The path is the directory
-            // the subject is rooted AT — not a pattern it is a subset of, and
-            // `Located` rather than `Unnamed` for exactly that reason: filing it
-            // as a pattern would claim containment the text never gave.
-            (
-                reader::effects::Did::Located,
-                Some("/code/health/src"),
-                None,
-                "wc -l src/$name.ts",
-            ),
-        ]
-    );
-    // The verdict arrives on a later line and is filled in afterwards, as in the
-    // timeline — a row written before its result is not a row without one.
-    assert!(
-        effects
-            .rows
-            .iter()
-            .all(|row| row.v == reader::doing::Verdict::Ok)
-    );
-    assert_eq!(effects.agents, ["geo"]);
-    // Oldest first, so a reader walks it forwards.
-    assert!(effects.rows.windows(2).all(|w| w[0].t <= w[1].t));
-    // The command is a dictionary index, not a string per row. That is
-    // where the artefact's size went — measured over the real corpus, the
-    // commands that bear an effect are 9.7 MB against 41.5 MB for every distinct
-    // whole call.
-    assert!(effects.commands.len() <= effects.rows.len());
+    let who = |path: &str| found.wrote.who_wrote(&at(path)).map(|w| w.who.as_str());
+    assert_eq!(who("a.ts"), Some("maps"), "the edit came after the command");
+    assert_eq!(who("new.ts"), Some("maps"));
+    assert_eq!(who("d.ts"), Some("geo"));
+    assert_eq!(who("b.ts"), None, "an edit that failed changed nothing");
 }
 
 #[test]
@@ -1584,10 +1242,6 @@ fn a_call_the_user_refused_names_no_files() {
     // A refused call never ran, so every path in it is an intention and
     // not an act. 76 such calls in the corpus name 105 file uses — 21 of them
     // *writes*, to files that nothing ever wrote.
-    //
-    // The refusal still reaches the timeline, with its own verdict. That an
-    // agent tried and was told no is worth seeing; crediting it with the work
-    // is not. Knowing a command did not run is knowledge, not absence.
     let dir = std::env::temp_dir().join(format!("refused-test-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let projects = dir.join("projects/-code");
@@ -1654,12 +1308,10 @@ fn a_call_the_user_refused_names_no_files() {
         found.who_works_on("never.ts").is_empty(),
         "the refused call must not put a path in anyone's record"
     );
-    // Refused is its own verdict, not a kind of failure: the two mean different
-    // things about whether a process existed.
-    let verdicts: Vec<reader::doing::Verdict> = found.doing.rows.iter().map(|row| row.v).collect();
     assert_eq!(
-        verdicts,
-        [reader::doing::Verdict::Ok, reader::doing::Verdict::Rejected]
+        found.wrote.who_wrote("/code/health/src/geo/never.ts"),
+        None,
+        "nor is anybody its last writer"
     );
 }
 
@@ -1869,7 +1521,7 @@ fn a_glob_over_the_corpus_names_no_memory() {
     assert_eq!(names, vec!["project_real"], "{names:?}");
 }
 
-/// The episode boundary: which `user` line is somebody typing.
+/// Where an instruction begins: which `user` line is somebody typing.
 ///
 /// This is the one predicate whose failure MERGES two instructions, and a
 /// merge is unrecoverable downstream where a duplicate bracket is only noise.
@@ -2198,31 +1850,6 @@ fn reading_a_memory_does_not_make_the_mine_stale() {
     let fresh =
         memview::agents::freshness("2026-08-26T23:33:31Z", &[dir.path()], None, "/home/example");
     assert!(!fresh.is_stale(), "{:?}", fresh.unseen);
-}
-
-/// The accumulator that decides commit authorship is order-INDEPENDENT,
-/// and that is what makes a resumed or split scan possible: it keeps the
-/// earliest TIMESTAMP, not the first transcript walked. #1240 recorded the
-/// opposite, on a reading of the call site rather than of the rule.
-#[test]
-fn commit_authorship_is_the_same_whichever_sighting_comes_first() {
-    use memview::agents::{FirstSeen, note_earliest};
-
-    let early = ("2026-08-01T10:00:00Z", "memview");
-    let late = ("2026-08-05T10:00:00Z", "recall");
-    let told = |order: [(&str, &str); 2]| {
-        let mut first = FirstSeen::new();
-        for (stamp, who) in order {
-            note_earliest(&mut first, "abc123", stamp, who);
-        }
-        first
-    };
-    let one = told([early, late]);
-    assert_eq!(one, told([late, early]));
-    assert_eq!(
-        one["abc123"].1, "memview",
-        "the earliest sighting owns the commit"
-    );
 }
 
 /// A corpus grep is an open of what it MATCHED — memview#1238. Counting

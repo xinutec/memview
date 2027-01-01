@@ -11,7 +11,6 @@ use sha2::{Digest, Sha256};
 
 use crate::agents::{Agent, Agents};
 use crate::config::Config;
-use crate::couse::{CoUse, Usage};
 use crate::store::{Beside, Corpus, MemoryDoc, SearchResult, render_inline};
 
 /// What each memory is about: a record a session keeps beside the corpus, since a
@@ -172,8 +171,6 @@ const PROJECTS: usize = 3;
 
 pub struct Known {
     pub corpus: Corpus,
-    /// How much each memory is used, for ranking a search.
-    usage: BTreeMap<String, Usage>,
     record: Record,
     /// Every memory's subject.
     subject: BTreeMap<String, String>,
@@ -191,9 +188,7 @@ pub struct Known {
 impl Known {
     /// The files beside the corpus that this is built from.
     pub fn mined(cfg: &Config) -> impl Iterator<Item = &String> {
-        [&cfg.agents_file, &cfg.subjects_file, &cfg.couse_file]
-            .into_iter()
-            .flatten()
+        [&cfg.agents_file, &cfg.subjects_file].into_iter().flatten()
     }
 
     /// From the files the configuration names. Only the corpus has to be there.
@@ -209,26 +204,10 @@ impl Known {
             .as_ref()
             .and_then(|path| Agents::load(Path::new(path)))
             .unwrap_or_default();
-        let usage = cfg
-            .couse_file
-            .as_ref()
-            .and_then(|path| CoUse::load(Path::new(path)))
-            .map(|couse| couse.usage)
-            .unwrap_or_default();
-        Ok(Self::new(
-            Corpus::load(&cfg.memory_dir)?,
-            &roster,
-            record,
-            usage,
-        ))
+        Ok(Self::new(Corpus::load(&cfg.memory_dir)?, &roster, record))
     }
 
-    pub fn new(
-        corpus: Corpus,
-        roster: &Agents,
-        record: Record,
-        usage: BTreeMap<String, Usage>,
-    ) -> Self {
+    pub fn new(corpus: Corpus, roster: &Agents, record: Record) -> Self {
         let mut links: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
         for (name, doc) in &corpus.docs {
             for link in &doc.links {
@@ -289,7 +268,6 @@ impl Known {
             }
         }
         Self {
-            usage,
             record,
             subject,
             title,
@@ -438,7 +416,7 @@ impl Known {
                 .get(name)
                 .and_then(|doc| self.plain(doc))
                 .unwrap_or_default(),
-            usage: self.usage.get(name),
+            readers: self.readers.get(name).map_or(0, BTreeMap::len),
         })
     }
 

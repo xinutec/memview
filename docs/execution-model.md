@@ -686,7 +686,7 @@ reads and 0 writes**: its payload is refused for an unterminated quote, so
 nothing downstream ever consults the tree.
 
 The rule underneath outlives the instance. A syntax error started *nothing*, and
-[`Verdict::admits`](../reader/src/doing.rs) cannot tell it from a command that
+[`Verdict::admits`](../reader/src/outcome.rs) cannot tell it from a command that
 ran and returned non-zero — the distinction `Rejected` exists for, which bash
 declining does not reach. It costs nothing at one command and is a trap at two,
 and **only gate 2 can see that count move**: such a tree parses, round-trips, and

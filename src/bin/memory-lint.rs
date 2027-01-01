@@ -1,17 +1,11 @@
 //! Static analysis for the memory corpus.
 //!
-//!     cargo run --bin memory-lint [-- [--co-use] <corpus dir>]
+//!     cargo run --bin memory-lint [-- <corpus dir>]
 //!
 //! Defaults to the live corpus. Exits non-zero only on ERROR findings; a rule is
 //! introduced as a warning, worked to zero, and promoted in `lint.rs`.
-//!
-//! `--co-use` adds the link suggestions mined from the transcripts
-//! (`unlinked-co-use`). They are not on by default because a suggestion is not a
-//! defect: on 2026-10-04 two of the twenty shown were real, and a lint that always
-//! lists twenty things nobody should act on teaches its reader to skip it.
 use anyhow::Result;
 use clap::Parser;
-use memview::couse::CoUse;
 use memview::lint;
 use memview::store::Corpus;
 
@@ -38,11 +32,10 @@ use memview::lint::RACY;
 fn settle(
     corpus: Corpus,
     dir: &str,
-    couse: Option<&CoUse>,
     roles: Option<&serde_json::Value>,
     accepted: Option<&lint::Accepted>,
 ) -> Result<(Corpus, Vec<lint::Finding>)> {
-    let findings = lint::check_judged(&corpus, couse, roles, accepted);
+    let findings = lint::check(&corpus, roles, accepted);
     let racy = findings.iter().any(|f| RACY.contains(&f.rule));
     if !racy {
         return Ok((corpus, findings));
@@ -52,7 +45,7 @@ fn settle(
     );
     std::thread::sleep(SETTLE);
     let corpus = Corpus::load(dir)?;
-    let findings = lint::check_judged(&corpus, couse, roles, accepted);
+    let findings = lint::check(&corpus, roles, accepted);
     Ok((corpus, findings))
 }
 
@@ -61,9 +54,6 @@ fn settle(
 struct Cli {
     /// The memory directory [default: the corpus].
     dir: Option<String>,
-    /// Also suggest links between memories used together in the transcripts.
-    #[arg(long)]
-    co_use: bool,
 }
 
 fn main() -> Result<()> {
@@ -72,13 +62,6 @@ fn main() -> Result<()> {
         .dir
         .unwrap_or_else(|| reader::home::memory_dir().to_string_lossy().into_owned());
     let corpus = Corpus::load(&dir)?;
-    // Only when asked (`--co-use`). Optional even then: the artefact reads
-    // gigabytes of transcripts and is absent on any machine but the Mac.
-    let couse = std::path::Path::new(&dir)
-        .parent()
-        .filter(|_| cli.co_use)
-        .map(|p| p.join("couse.json"))
-        .and_then(|p| CoUse::load(&p));
     // Absent is tolerated here and NOT in `memory-rank`: that tool decides what to
     // PROPOSE demoting, this one only reports a gap, and a lint that cannot run on a
     // fresh checkout is a lint nobody runs.
@@ -89,13 +72,7 @@ fn main() -> Result<()> {
     // The one-word tripwires judged and kept (memview#1784). Private, beside the
     // roles record: it names memories.
     let accepted = lint::Accepted::load(&reader::home::file("accepted-labels.json"))?;
-    let (corpus, mut findings) = settle(
-        corpus,
-        &dir,
-        couse.as_ref(),
-        roles.as_ref(),
-        accepted.as_ref(),
-    )?;
+    let (corpus, mut findings) = settle(corpus, &dir, roles.as_ref(), accepted.as_ref())?;
 
     // The one pass that leaves the corpus and asks whether what it says is still
     // true. `CODE_ROOT` overrides for a checkout elsewhere.

@@ -42,9 +42,8 @@ product that needs a brand of its own.
 
 memview keeps the watching half and does not gain the talking half.
 
-memview already answers "what are the Claudes doing": `/by/<session>` (what a named
-session reads and where it works), `reader/src/doing.rs` (the timeline, with a verdict per stretch of
-work), `/api/work?q=` (who owns a subtree). That is the distilled view and it
+memview answers who knows what: `/by/<session>` (what a named session reads and where
+it works) and `/api/work?q=` (who owns a subtree). That is the distilled view and it
 should keep growing there.
 
 The talking half goes in a separate Mac-side app, for three reasons.
@@ -59,11 +58,9 @@ execution on the root-of-truth machine. Keeping them in one binary means the two
 privilege levels are one environment variable apart, and that is a mistake that
 only has to happen once.
 
-**The display rule.** `feedback_memview_distils_never_serves_history` was lifted
-in part on 2026-08-02 — timelines are allowed — and the surviving half is _never
-verbatim_: no prompt, no reply, no command line, no output. `reader/src/doing.rs`
-carries that rule in its module documentation. A console is verbatim by
-definition, and `--resume` puts a past session's scrollback one tap from a live
+**The display rule.** What memview shows is distilled: no prompt, no reply, no command
+line, no output (`feedback_memview_distils_never_serves_history`). A console is verbatim
+by definition, and `--resume` puts a past session's scrollback one tap from a live
 one. That is the path back to the `/history` page that was cut after it shipped.
 
 **What memview does gain:** a link out. A session's page gets a _talk to this one_

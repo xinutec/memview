@@ -86,11 +86,7 @@ fn main() -> Result<()> {
 
     // Refreshed rather than read off disk: a session started since the last mine
     // would show as a bare uuid. About 0.3s — see `memview::fresh`.
-    let mined = memview::fresh::mined(
-        &memview::fresh::Where::from_env(),
-        memview::agents::Needs::MEMORIES,
-    )
-    .ok();
+    let mined = memview::fresh::mined(&memview::fresh::Where::from_env()).ok();
     let named = |session: &str| -> String {
         mined
             .as_ref()

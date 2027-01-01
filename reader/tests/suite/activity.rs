@@ -50,7 +50,7 @@ fn a_redirect_is_an_edit_however_the_command_is_named() {
 
 /// Discarding output is not editing, and it was 82% of every recorded
 /// edit. `2>/dev/null` is a write redirect whose target is a device, and
-/// reading it as a change filed `ls -la x 2>/dev/null` on the timeline as an
+/// reading it as a change filed `ls -la x 2>/dev/null` as an
 /// edit. [`shell_ops::resolve`] has always refused `/dev/*`, so the file layer
 /// recorded nothing while this layer called it work — two dimensions
 /// disagreeing about one command.
@@ -64,7 +64,7 @@ fn discarding_output_down_a_device_is_not_an_edit() {
     assert_eq!(doing("cat src/main.rs 2>/dev/null"), ["inspect"]);
     assert_eq!(doing("grep -r needle src 2>/dev/null"), ["search"]);
     // `ls` is navigation by this vocabulary's own decision, so the fix takes
-    // it off the timeline entirely rather than renaming it — which is right,
+    // it out of the work entirely rather than renaming it — which is right,
     // and is why the corpus diff shows `navigate` rising with the rest.
     assert_eq!(doing("ls -la src 2>/dev/null"), ["navigate"]);
     // A real write beside a discarded stream is still a write. The rule

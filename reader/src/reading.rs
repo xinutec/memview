@@ -69,7 +69,7 @@ pub struct Row<'a> {
     /// Absence is `Unknown`, never success. A corpus written before
     /// outcomes were recorded has no such field, and reading that silence as
     /// `Ok` would attribute every file use in it to somebody.
-    pub ran: crate::doing::Verdict,
+    pub ran: crate::outcome::Verdict,
 }
 
 /// Everything the survey accumulates.
@@ -377,8 +377,8 @@ impl Reading {
                         .collect()
                 })
                 .unwrap_or_default();
-            let ran: crate::doing::Verdict = match row.get("ran") {
-                None | Some(serde_json::Value::Null) => crate::doing::Verdict::Unknown,
+            let ran: crate::outcome::Verdict = match row.get("ran") {
+                None | Some(serde_json::Value::Null) => crate::outcome::Verdict::Unknown,
                 Some(outcome) => serde_json::from_value(outcome.clone())
                     .map_err(|_| anyhow::anyhow!("unreadable outcome in the corpus: {outcome}"))?,
             };

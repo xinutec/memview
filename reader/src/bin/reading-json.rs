@@ -10,9 +10,8 @@
 //!
 //! It carries counts and command NAMES, never a command line. The busiest
 //! paths and the unread command names are in it; the text that named them is
-//! not. `effects.json` is where verbatim command text lives, and the split is
-//! deliberate — this file is small enough to be embedded in a page, so it is
-//! held to what a page may safely carry.
+//! not: this file is small enough to be embedded in a page, so it is held to what a
+//! page may safely carry.
 
 use clap::Parser;
 use reader::reading::Reading;

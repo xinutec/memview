@@ -3,7 +3,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::couse::CoUse;
 use crate::store::{
     Corpus, MEMORY_TYPES, RELATIONS, has_section, index_links, reachable_without, split_relation,
 };
@@ -233,13 +232,6 @@ const RULES: &[(&str, Severity, &str)] = &[
         "quotes a figure another memory declares retracted, without linking the memory that retracted it",
     ),
     (
-        "unlinked-co-use",
-        // Advisory, and never promoted: evidence, not a rule. Reported only when
-        // asked (`memory-lint --co-use`): a suggestion is not a defect.
-        Severity::Warning,
-        "used together in separate turns but neither links the other — a link the corpus is missing",
-    ),
-    (
         "dead-repo-path",
         Severity::Error,
         "names a `~/Code/<repo>` that does not exist, and does not say where it went",
@@ -313,16 +305,6 @@ pub fn newly_unjudged(
         .collect()
 }
 
-/// Run every rule over the corpus, findings by severity then memory. Without
-/// `roles`, `unjudged-role` is skipped.
-pub fn check(
-    corpus: &Corpus,
-    couse: Option<&CoUse>,
-    roles: Option<&serde_json::Value>,
-) -> Vec<Finding> {
-    check_judged(corpus, couse, roles, None)
-}
-
 /// The tripwire labels judged and kept — a frozen baseline: anything else is new.
 #[derive(Debug, Default, serde::Deserialize)]
 pub struct Accepted {
@@ -341,10 +323,10 @@ impl Accepted {
     }
 }
 
-/// [`check`], with the record of accepted one-word tripwires.
-pub fn check_judged(
+/// Run every rule over the corpus, findings by severity then memory. Without
+/// `roles`, `unjudged-role` is skipped.
+pub fn check(
     corpus: &Corpus,
-    couse: Option<&CoUse>,
     roles: Option<&serde_json::Value>,
     accepted: Option<&Accepted>,
 ) -> Vec<Finding> {
@@ -394,9 +376,6 @@ pub fn check_judged(
     }
 
     let mut linked: BTreeSet<String> = BTreeSet::new();
-    // Unordered pairs, for the co-use comparison: a link in either direction
-    // means the two memories already know about each other.
-    let mut pairs: BTreeSet<(String, String)> = BTreeSet::new();
     // Every resolved outbound target and every governs-edge, collected here because
     // reciprocity can only be asked once the whole corpus has been walked.
     let mut outbound: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
@@ -527,12 +506,6 @@ pub fn check_judged(
                 }
                 linked.insert(link.target.clone());
                 linked.insert(name.clone());
-                let (x, y) = if *name < link.target {
-                    (name.clone(), link.target.clone())
-                } else {
-                    (link.target.clone(), name.clone())
-                };
-                pairs.insert((x, y));
             } else {
                 push("dangling-link", name, format!("[[{}]]", link.target));
             }
@@ -687,42 +660,6 @@ pub fn check_judged(
                 "quotes-a-retracted-figure",
                 name,
                 format!("quotes `{figure}` — retracted by {declarer}, which it does not link"),
-            );
-        }
-    }
-
-    // What the transcripts say belongs together and the corpus does not.
-    if let Some(couse) = couse {
-        // Undirected, built from the linked pairs: a backlink walks as well as a link.
-        let mut adjacency: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-        for (a, b) in &pairs {
-            adjacency.entry(a.clone()).or_default().insert(b.clone());
-            adjacency.entry(b.clone()).or_default().insert(a.clone());
-        }
-        let (missing, connected) = couse.unlinked(&adjacency);
-        // Capped, and the cap is reported: 500 suggestions is a wall, and a list that
-        // quietly stops reads as "that is all".
-        const SHOWN: usize = 20;
-        for pair in missing.iter().take(SHOWN) {
-            push(
-                "unlinked-co-use",
-                &pair.a,
-                format!(
-                    "{} with {} ({} sessions, {} turns, npmi {:.2})",
-                    "used together", pair.b, pair.sessions, pair.turns, pair.npmi
-                ),
-            );
-        }
-        if missing.len() > SHOWN {
-            push(
-                "unlinked-co-use",
-                "(corpus)",
-                format!(
-                    "{} more unlinked pairs seen in >= {} sessions; showing the {SHOWN} strongest \
-                     ({connected} further pairs are held back: some memory already links both)",
-                    missing.len() - SHOWN,
-                    crate::couse::MIN_SESSIONS
-                ),
             );
         }
     }

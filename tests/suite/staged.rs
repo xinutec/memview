@@ -2,37 +2,14 @@
 
 use memview::last_writer::LastWriter;
 use memview::staged::foreign;
-use reader::effects::{Did, Effect, Effects, Log};
-use reader::shell::Reached;
 
-/// The last-writer fold over an effects artefact in which `who` wrote `path` at
-/// `minute`.
-///
-/// Built from EFFECT ROWS rather than by hand, so these exercise the real path
-/// from evidence to verdict. A fixture that constructed the fold directly would
-/// agree with whatever the fold happened to do.
-fn wrote(rows: &[(&str, &str, i64, Did)]) -> LastWriter {
+/// The record of these writes: who, which path, at which minute.
+fn wrote(rows: &[(&str, &str, i64)]) -> LastWriter {
     let mut last = LastWriter::default();
-    last.absorb(&effects(rows));
-    last
-}
-
-fn effects(rows: &[(&str, &str, i64, Did)]) -> Effects {
-    let mut log = Log::default();
-    for (who, path, minute, did) in rows {
-        log.push(Effect {
-            call: &format!("c{minute}"),
-            agent: who,
-            minute: *minute,
-            did: *did,
-            path: Some(path),
-            pattern: None,
-            host: None,
-            command: "sed -i s/a/b/",
-            reached: Reached::Always,
-        });
+    for (who, path, minute) in rows {
+        last.note(path, who, *minute);
     }
-    log.finish("2026-08-30T00:00:00Z")
+    last
 }
 
 #[test]
@@ -41,7 +18,6 @@ fn a_path_another_session_wrote_last_is_named() {
         "hardware",
         "/Users/example/Code/memview/plan/mirror.dhall",
         100,
-        Did::Wrote,
     )]);
     let got = foreign(
         &fx,
@@ -55,12 +31,7 @@ fn a_path_another_session_wrote_last_is_named() {
 
 #[test]
 fn a_path_i_wrote_last_is_mine() {
-    let fx = wrote(&[(
-        "memview",
-        "/Users/example/Code/memview/src/lib.rs",
-        100,
-        Did::Wrote,
-    )]);
+    let fx = wrote(&[("memview", "/Users/example/Code/memview/src/lib.rs", 100)]);
     let got = foreign(
         &fx,
         "/Users/example/Code/memview",
@@ -76,18 +47,8 @@ fn a_path_i_wrote_last_is_mine() {
 #[test]
 fn the_most_recent_writer_is_the_one_that_counts() {
     let fx = wrote(&[
-        (
-            "hardware",
-            "/Users/example/Code/memview/src/lib.rs",
-            100,
-            Did::Wrote,
-        ),
-        (
-            "memview",
-            "/Users/example/Code/memview/src/lib.rs",
-            200,
-            Did::Wrote,
-        ),
+        ("hardware", "/Users/example/Code/memview/src/lib.rs", 100),
+        ("memview", "/Users/example/Code/memview/src/lib.rs", 200),
     ]);
     let got = foreign(
         &fx,
@@ -103,12 +64,7 @@ fn the_most_recent_writer_is_the_one_that_counts() {
 /// prevent, not to reproduce.
 #[test]
 fn a_path_nothing_recorded_is_not_reported() {
-    let fx = wrote(&[(
-        "hardware",
-        "/Users/example/Code/memview/src/other.rs",
-        100,
-        Did::Wrote,
-    )]);
+    let fx = wrote(&[("hardware", "/Users/example/Code/memview/src/other.rs", 100)]);
     let got = foreign(
         &fx,
         "/Users/example/Code/memview",
@@ -118,25 +74,6 @@ fn a_path_nothing_recorded_is_not_reported() {
     assert!(got.is_empty(), "{got:?}");
 }
 
-/// A read is not a write. Every session reads everything; only a write
-/// says whose work is sitting in the index.
-#[test]
-fn merely_reading_a_file_does_not_claim_it() {
-    let fx = wrote(&[(
-        "hardware",
-        "/Users/example/Code/memview/src/lib.rs",
-        100,
-        Did::Read,
-    )]);
-    let got = foreign(
-        &fx,
-        "/Users/example/Code/memview",
-        &["src/lib.rs".to_string()],
-        "memview",
-    );
-    assert!(got.is_empty(), "a read claimed the file: {got:?}");
-}
-
 // ── The fold itself: carried state is the bug family this repo has paid for.
 
 /// A resumed mine absorbs the tail onto what it carried. The tail alone
@@ -144,18 +81,12 @@ fn merely_reading_a_file_does_not_claim_it() {
 /// it" would clear exactly the files most likely to be somebody else's.
 #[test]
 fn absorbing_a_tail_keeps_what_the_carried_map_already_knew() {
-    let mut last = wrote(&[(
-        "hardware",
-        "/Users/example/Code/memview/src/old.rs",
-        100,
-        Did::Wrote,
-    )]);
+    let mut last = wrote(&[("hardware", "/Users/example/Code/memview/src/old.rs", 100)]);
     // A later scan that mentions a different file entirely.
-    last.absorb(&effects(&[(
+    last.absorb(&wrote(&[(
         "memview",
         "/Users/example/Code/memview/src/new.rs",
         200,
-        Did::Wrote,
     )]));
     assert_eq!(last.len(), 2, "the tail replaced the carried map: {last:?}");
     assert_eq!(
@@ -169,17 +100,11 @@ fn absorbing_a_tail_keeps_what_the_carried_map_already_knew() {
 /// keeps blaming whoever touched a file first this week.
 #[test]
 fn a_later_write_in_the_tail_replaces_the_carried_writer() {
-    let mut last = wrote(&[(
-        "hardware",
-        "/Users/example/Code/memview/src/lib.rs",
-        100,
-        Did::Wrote,
-    )]);
-    last.absorb(&effects(&[(
+    let mut last = wrote(&[("hardware", "/Users/example/Code/memview/src/lib.rs", 100)]);
+    last.absorb(&wrote(&[(
         "memview",
         "/Users/example/Code/memview/src/lib.rs",
         200,
-        Did::Wrote,
     )]));
     let got = foreign(
         &last,
@@ -195,17 +120,11 @@ fn a_later_write_in_the_tail_replaces_the_carried_writer() {
 /// taking it would walk the answer backwards.
 #[test]
 fn an_older_write_does_not_displace_a_newer_one() {
-    let mut last = wrote(&[(
-        "memview",
-        "/Users/example/Code/memview/src/lib.rs",
-        200,
-        Did::Wrote,
-    )]);
-    last.absorb(&effects(&[(
+    let mut last = wrote(&[("memview", "/Users/example/Code/memview/src/lib.rs", 200)]);
+    last.absorb(&wrote(&[(
         "hardware",
         "/Users/example/Code/memview/src/lib.rs",
         100,
-        Did::Wrote,
     )]));
     assert_eq!(
         last.who_wrote("/Users/example/Code/memview/src/lib.rs")
@@ -228,16 +147,19 @@ fn a_missing_artefact_is_none_rather_than_an_empty_map() {
 fn what_is_written_is_what_is_read_back() {
     let dir = tempfile::tempdir().expect("tempdir");
     let at = dir.path().join("last-writer.json");
-    let last = wrote(&[(
-        "hardware",
-        "/Users/example/Code/memview/src/lib.rs",
-        100,
-        Did::Wrote,
-    )]);
+    let last = wrote(&[("hardware", "/Users/example/Code/memview/src/lib.rs", 100)]);
     last.save(&at).expect("save");
     let back = LastWriter::load(&at).expect("load").expect("present");
     assert_eq!(back, last);
     assert!(!back.is_empty(), "a round trip of nothing proves nothing");
+}
+
+/// Two sessions in one minute: the same one is named in whatever order their
+/// transcripts are read, or a resumed mine would differ from a whole one.
+#[test]
+fn a_tie_does_not_depend_on_the_order() {
+    let (a, b) = (("coach", "/code/a.rs", 100), ("life", "/code/a.rs", 100));
+    assert_eq!(wrote(&[a, b]), wrote(&[b, a]));
 }
 
 /// An empty path is not a path. The real artefact grew one on its first
@@ -245,7 +167,7 @@ fn what_is_written_is_what_is_read_back() {
 /// nothing can address is one a reader has to re-explain every time.
 #[test]
 fn an_empty_path_is_not_recorded() {
-    let last = wrote(&[("hardware", "", 100, Did::Wrote)]);
+    let last = wrote(&[("hardware", "", 100)]);
     assert!(last.is_empty(), "{last:?}");
 }
 
@@ -256,32 +178,12 @@ fn a_resolved_symlink_is_reported_rather_than_read_as_clean() {
     // The shape the record actually holds, plus TWO stragglers under the
     // resolved spelling — which is what the live artefact looks like, and what
     // defeated an existence check.
-    let mut rows: Vec<(&str, &str, i64, Did)> = vec![
-        (
-            "hardware",
-            "/Users/example/Code/memview/src/a.rs",
-            100,
-            Did::Wrote,
-        ),
-        (
-            "hardware",
-            "/Users/example/Code/memview/src/b.rs",
-            100,
-            Did::Wrote,
-        ),
-        (
-            "hardware",
-            "/Users/example/Code/memview/src/c.rs",
-            100,
-            Did::Wrote,
-        ),
+    let mut rows: Vec<(&str, &str, i64)> = vec![
+        ("hardware", "/Users/example/Code/memview/src/a.rs", 100),
+        ("hardware", "/Users/example/Code/memview/src/b.rs", 100),
+        ("hardware", "/Users/example/Code/memview/src/c.rs", 100),
     ];
-    rows.push((
-        "hardware",
-        "/Volumes/Backup/code/memview/src/z.rs",
-        100,
-        Did::Wrote,
-    ));
+    rows.push(("hardware", "/Volumes/Backup/code/memview/src/z.rs", 100));
     let last = wrote(&rows);
 
     let shape = memview::staged::wrong_shape(&last, "/Volumes/Backup/code/memview", &[])
@@ -304,12 +206,7 @@ fn a_resolved_symlink_is_reported_rather_than_read_as_clean() {
 /// silently cleared.
 #[test]
 fn a_repo_with_no_entries_at_all_is_reported() {
-    let last = wrote(&[(
-        "hardware",
-        "/Users/example/Code/memview/src/a.rs",
-        100,
-        Did::Wrote,
-    )]);
+    let last = wrote(&[("hardware", "/Users/example/Code/memview/src/a.rs", 100)]);
     assert!(memview::staged::wrong_shape(&last, "/elsewhere/memview", &[]).is_some());
 }
 
@@ -321,7 +218,6 @@ fn a_sibling_repo_is_not_mistaken_for_this_one() {
         "hardware",
         "/Users/example/Code/memview-web/src/lib.rs",
         100,
-        Did::Wrote,
     )]);
     // `memview-web` is a different repository; nothing here is a better
     // spelling of `memview`, so there is nothing to report and also nothing
@@ -357,7 +253,7 @@ fn two_spellings_with_different_basenames_are_still_one_repository() {
     // The record holds the DOTTED spelling; the caller hands over the resolved
     // one, which is what `pwd -P` and `git rev-parse --show-toplevel` produce.
     let key = format!("{}/projects/x.md", dotted.display());
-    let last = wrote(&[("hardware", &key, 100, Did::Wrote)]);
+    let last = wrote(&[("hardware", &key, 100)]);
 
     let shape = memview::staged::wrong_shape(
         &last,

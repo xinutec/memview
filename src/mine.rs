@@ -1,8 +1,8 @@
 //! What a resumed mine has to carry, and why the artefacts cannot supply it.
 //!
 //! The fold state a resumed mine starts from, which the artefacts do not hold: a
-//! session's name (in its transcript's head), each commit's first sighting, and
-//! each agent's day sets. A cache — one full mine reproduces it.
+//! session's name (in its transcript's head) and each agent's day sets. A cache — one
+//! full mine reproduces it.
 //!
 //! Never resume from `transcript-drift.json`: that tool moves its own floor, and
 //! a miner reading it would silently skip what was written in between.
@@ -14,9 +14,9 @@ use std::collections::BTreeMap;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
-use reader::watermark::Resume;
+use reader::watermark::Watermark;
 
-use crate::agents::{DaysSeen, FirstSeen};
+use crate::agents::DaysSeen;
 
 /// Where the miner's own resume state lives, under the cache directory.
 pub const FILE: &str = "mine-resume.json";
@@ -27,15 +27,12 @@ pub struct Carried {
     /// The stamp of the run that wrote this, for reading a stale file's age.
     #[serde(default)]
     pub generated: String,
-    /// How far each transcript was read, and the fold state open at that point.
+    /// How far each transcript was read.
     #[serde(default)]
-    pub marks: BTreeMap<String, Resume>,
+    pub marks: BTreeMap<String, Watermark>,
     /// Session id to the name its agent settled on.
     #[serde(default)]
     pub resolved: BTreeMap<String, String>,
-    /// Earliest sighting of each commit hash.
-    #[serde(default)]
-    pub first_seen: FirstSeen,
     /// Per-agent day sets, keyed by agent name.
     #[serde(default)]
     pub days: BTreeMap<String, DaysSeen>,

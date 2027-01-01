@@ -19,10 +19,6 @@
       <mat-icon>menu_book</mat-icon>
       <span>What a session starts with</span>
     </a>
-    <a mat-menu-item routerLink="/reader">
-      <mat-icon>data_object</mat-icon>
-      <span>Reader</span>
-    </a>
     <!-- Without auth (local dev) there is nothing to sign out of. -->
     @if (me()?.auth_enabled) {
       <button mat-menu-item (click)="signOut()">

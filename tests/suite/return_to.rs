@@ -138,9 +138,6 @@ mod retry {
 
     pub(super) fn app() -> axum::Router {
         let cfg = Config {
-            doing_file: None,
-            effects_file: None,
-            reading_file: None,
             memory_dir: String::new(),
             bind_addr: "127.0.0.1:0".into(),
             auth: Some(AuthConfig {
@@ -153,7 +150,6 @@ mod retry {
                 allowed_users: vec!["user".into()],
             }),
             static_dir: None,
-            couse_file: None,
             agents_file: None,
             subjects_file: None,
         };

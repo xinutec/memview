@@ -243,7 +243,7 @@ fn assert_sound(predicted: &[Claim], actually: &[Ran]) -> Aside {
         // fixture is asserted to exit 0, and exit 0 at the end of an `&&` chain
         // means every link in it ran. Only `Sometimes` survives that, which is
         // exactly the bucket the report never counts as certain either.
-        if !reader::doing::Verdict::Ok.admits(*reached) {
+        if !reader::outcome::Verdict::Ok.admits(*reached) {
             aside.uncertain += 1;
             continue;
         }

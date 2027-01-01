@@ -25,7 +25,7 @@ use std::ops::Range;
 
 use regex::Regex;
 
-use crate::doing::Verdict;
+use crate::outcome::Verdict;
 use crate::shell::Reached;
 
 /// One command of a script, as it ran: a pipeline, or a loop that was not run out.

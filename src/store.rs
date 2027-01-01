@@ -10,7 +10,6 @@ use comrak::nodes::{NodeLink, NodeValue};
 use comrak::{Arena, Options, format_html, parse_document};
 use serde::Deserialize;
 
-use crate::couse::Usage;
 use crate::rank;
 
 #[derive(Debug, Deserialize, Default)]
@@ -223,7 +222,7 @@ impl Corpus {
                     description: &d.meta.description,
                     plain: beside.plain,
                     body: &d.body,
-                    usage: beside.usage,
+                    readers: beside.readers,
                 }
             })
             .collect();
@@ -467,7 +466,7 @@ pub struct Beside<'a> {
     /// As [`rank::Doc`] has them.
     pub title: &'a str,
     pub plain: &'a str,
-    pub usage: Option<&'a Usage>,
+    pub readers: usize,
 }
 
 /// A memory a search found.

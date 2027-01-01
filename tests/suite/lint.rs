@@ -1,6 +1,6 @@
 //! The document-graph rules: whether the corpus is navigable at all.
 
-use memview::lint::{Accepted, Severity, Wrote, check, check_judged, passed_for_session, wrote_by};
+use memview::lint::{Accepted, Severity, Wrote, check, passed_for_session, wrote_by};
 use memview::store::Corpus;
 
 /// A corpus of an index plus `(name, body)` memories.
@@ -716,7 +716,7 @@ fn an_indexed_memory_needs_a_role_from_either_source() {
     let corpus = Corpus::load(d).expect("loads");
 
     let roles = serde_json::json!({ "roles": { "in_record": "pointer" } });
-    let flagged: Vec<String> = check(&corpus, None, Some(&roles))
+    let flagged: Vec<String> = check(&corpus, Some(&roles), None)
         .into_iter()
         .filter(|f| f.rule == "unjudged-role")
         .map(|f| f.memory)
@@ -805,7 +805,7 @@ fn a_tripwire_whose_line_states_no_claim_is_reported_and_a_pointers_is_not() {
         "wordy_trip": "tripwire", "short_trip": "tripwire",
         "relation_trip": "tripwire", "mute_pointer": "pointer",
     }});
-    let flagged: Vec<String> = check(&corpus, None, Some(&roles))
+    let flagged: Vec<String> = check(&corpus, Some(&roles), None)
         .into_iter()
         .filter(|f| f.rule == "mute-tripwire")
         .map(|f| f.memory)
@@ -850,7 +850,7 @@ fn a_pointer_whose_line_states_a_claim_is_reported_and_a_tripwires_is_not() {
         "bare_pointer": "pointer", "loud_pointer": "pointer",
         "bold_pointer": "pointer", "loud_trip": "tripwire",
     }});
-    let flagged: Vec<String> = check(&corpus, None, Some(&roles))
+    let flagged: Vec<String> = check(&corpus, Some(&roles), None)
         .into_iter()
         .filter(|f| f.rule == "loud-pointer")
         .map(|f| f.memory)
@@ -958,7 +958,7 @@ fn an_accepted_one_word_tripwire_is_quiet_and_a_new_one_is_not() {
     }))
     .expect("parses");
 
-    let findings = check_judged(&corpus, None, Some(&roles), Some(&accepted));
+    let findings = check(&corpus, Some(&roles), Some(&accepted));
     let named = |rule: &str| -> Vec<String> {
         findings
             .iter()
@@ -976,7 +976,7 @@ fn an_accepted_one_word_tripwire_is_quiet_and_a_new_one_is_not() {
     );
 
     // The control: without the record every one-word tripwire is reported.
-    let unrecorded: Vec<String> = check(&corpus, None, Some(&roles))
+    let unrecorded: Vec<String> = check(&corpus, Some(&roles), None)
         .into_iter()
         .filter(|f| f.rule == "mute-tripwire")
         .map(|f| f.memory)

@@ -34,7 +34,12 @@ fn nothing_else_in_the_directory_counts() {
     // Project directories accumulate other things, and a reader that took
     // everything would hand each of them to a JSON parser and file the silence
     // as an empty conversation.
-    for other in ["notes.md", "couse.json", "agents.json", "shell-snapshot.sh"] {
+    for other in [
+        "notes.md",
+        "last-writer.json",
+        "agents.json",
+        "shell-snapshot.sh",
+    ] {
         assert!(
             !is_transcript(Path::new(other)),
             "{other} is not a conversation"

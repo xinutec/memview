@@ -12,7 +12,7 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
-use crate::doing::refused_dirs;
+use crate::outcome::refused_dirs;
 use crate::predict::{Files, predict};
 use crate::shell::{Place, Reached};
 use crate::shell_files::Step;

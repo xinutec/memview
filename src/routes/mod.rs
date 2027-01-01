@@ -87,9 +87,6 @@ pub fn router(state: AppState) -> Router {
         .route("/memory/{name}", get(api::memory))
         .route("/search", get(api::search))
         .route("/work", get(api::work))
-        .route("/doing", get(api::doing))
-        .route("/effects", get(api::effects))
-        .route("/reading", get(api::reading))
         .route("/telemetry", post(telemetry::record))
         // Every route here is the owner's, by being here: a handler that forgets to
         // ask for `Owner` is still guarded.

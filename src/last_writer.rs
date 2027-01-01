@@ -1,8 +1,8 @@
-//! Who last wrote each file — the one question `staged-check` asks, kept small
-//! enough to live on this machine.
+//! Who last wrote each file — the one question `staged-check` asks.
 //!
-//! One row per path, where `effects.json` is too big to keep. A full mine builds
-//! from empty; only a resumed mine absorbs onto the carried map.
+//! By a tool or by a command, and a command that may not have got that far counts: for
+//! a warning, somebody who probably wrote it is better than who certainly did before.
+//! A full mine builds from empty; only a resumed mine absorbs onto the carried map.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -26,39 +26,30 @@ pub struct Wrote {
 pub struct LastWriter(pub BTreeMap<String, Wrote>);
 
 impl LastWriter {
-    /// Fold a scan's write rows on top of what is known; `>=`, so the last of
-    /// several writes in one minute wins.
-    pub fn absorb(&mut self, effects: &reader::effects::Effects) {
-        for row in &effects.rows {
-            if !matches!(row.k, reader::effects::Did::Wrote) {
-                continue;
+    /// One write. The later one stands, and of two sessions in one minute always the
+    /// same, in whatever order the transcripts are read.
+    pub fn note(&mut self, path: &str, who: &str, minute: i64) {
+        // An empty path is not a path.
+        if path.is_empty() {
+            return;
+        }
+        match self.0.get_mut(path) {
+            Some(seen) if (minute, who) <= (seen.minute, seen.who.as_str()) => {}
+            Some(seen) => {
+                seen.who = who.to_string();
+                seen.minute = minute;
             }
-            let (Some(path), Some(who)) = (
-                row.p.and_then(|p| effects.paths.get(p as usize)),
-                effects.agents.get(row.a as usize),
-            ) else {
-                continue;
-            };
-            // An empty path is not a path.
-            if path.is_empty() {
-                continue;
+            None => {
+                let who = who.to_string();
+                self.0.insert(path.to_string(), Wrote { who, minute });
             }
-            match self.0.get_mut(path.as_str()) {
-                Some(seen) if row.t >= seen.minute => {
-                    seen.who = who.clone();
-                    seen.minute = row.t;
-                }
-                Some(_) => {}
-                None => {
-                    self.0.insert(
-                        path.clone(),
-                        Wrote {
-                            who: who.clone(),
-                            minute: row.t,
-                        },
-                    );
-                }
-            }
+        }
+    }
+
+    /// Fold the writes of a later scan on top of what is known.
+    pub fn absorb(&mut self, tail: &LastWriter) {
+        for (path, wrote) in &tail.0 {
+            self.note(path, &wrote.who, wrote.minute);
         }
     }
 

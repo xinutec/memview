@@ -3,8 +3,6 @@
 //! BM25 saturates term frequency, normalises for length, and lets the rare word decide.
 use std::collections::HashMap;
 
-use crate::couse::Usage;
-
 /// Saturation: how fast extra occurrences stop helping. The standard 1.2.
 const K1: f64 = 1.2;
 /// Length normalisation, 0 = off, 1 = full. The standard 0.75.
@@ -30,9 +28,12 @@ const PHRASE_BOOST: f64 = 1.8;
 /// find "backups" but not "background" as eagerly.
 const PREFIX_WEIGHT: f64 = 0.45;
 
-/// Most-used memories get at most this multiplier over never-used ones. Mild: a
-/// tiebreaker, or a search becomes a list of favourites.
+/// A memory many sessions read gets at most this much more than one nobody does. Mild:
+/// a tiebreaker, or a search becomes a list of favourites.
 const PRIOR_MAX: f64 = 0.35;
+
+/// From so many readers on it is the most.
+const WIDELY: f64 = 13.0;
 
 /// A term as searched: lowercase, alphanumeric, plus the joined form of a
 /// hyphenated compound (`one-way` finds `oneway`).
@@ -114,8 +115,8 @@ pub struct Doc<'a> {
     /// the user remembers.
     pub plain: &'a str,
     pub body: &'a str,
-    /// How much the work actually uses it, when a co-use artefact was mined.
-    pub usage: Option<&'a Usage>,
+    /// How many sessions read it.
+    pub readers: usize,
 }
 
 impl Doc<'_> {
@@ -149,11 +150,9 @@ pub struct Scored {
     pub score: f64,
 }
 
-/// How much the usage prior lifts one memory, in `[1, 1 + PRIOR_MAX]`. Breadth
-/// of sessions rather than raw mentions.
-fn prior(usage: Option<&Usage>) -> f64 {
-    let Some(u) = usage else { return 1.0 };
-    1.0 + PRIOR_MAX * (u.sessions as f64).sqrt().min(3.6) / 3.6
+/// How much its readers lift one memory, in `[1, 1 + PRIOR_MAX]`.
+fn prior(readers: usize) -> f64 {
+    1.0 + PRIOR_MAX * (readers as f64 / WIDELY).min(1.0).sqrt()
 }
 
 /// Score every memory against `query`, best first. Empty when nothing carries
@@ -272,7 +271,7 @@ pub fn rank(docs: &[Doc<'_>], query: &str, require_all: bool) -> Vec<Scored> {
             score *= PHRASE_BOOST;
         }
 
-        score *= prior(doc.usage);
+        score *= prior(doc.readers);
         out.push(Scored { index: i, score });
     }
 

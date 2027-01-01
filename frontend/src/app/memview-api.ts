@@ -1,10 +1,8 @@
-import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 
 import {
-  CorpusRead,
-  Evidence,
   Found,
   FrontPage,
   IndexPage,
@@ -12,7 +10,6 @@ import {
   MemoryPage,
   SessionPage,
   SubjectPage,
-  Timeline,
   WorkMatch,
 } from './models';
 
@@ -64,49 +61,5 @@ export class MemviewApi {
   /** Who has been changing the files a query names. */
   work(q: string): Observable<WorkMatch[]> {
     return this.http.get<WorkMatch[]>('/api/work', { params: { q } });
-  }
-
-  /**
-   * What the sessions did, newest first. Owner-only.
-   *
-   * Every filter is optional and they compose. A filter naming something the
-   * corpus has never seen matches NOTHING rather than everything — the server
-   * decides that, and the page must not "helpfully" drop an unmatched filter,
-   * or "no such agent" would render as the whole history.
-   */
-  doing(filter: {
-    agent?: string;
-    project?: string;
-    kind?: string;
-    before?: number;
-  }): Observable<Timeline> {
-    let params = new HttpParams();
-    for (const [key, value] of Object.entries(filter)) {
-      if (value !== undefined && value !== '') params = params.set(key, String(value));
-    }
-    return this.http.get<Timeline>('/api/doing', { params });
-  }
-
-  /**
-   * What one turn did, keyed by the `(agent, at)` its timeline row carries.
-   *
-   * A filter, not a join: the row already holds both halves of the key, so
-   * opening it costs one request and no lookup table.
-   */
-  effects(agent: string, at: number): Observable<Evidence> {
-    return this.http.get<Evidence>('/api/effects', {
-      params: new HttpParams().set('agent', agent).set('at', String(at)),
-    });
-  }
-
-  /**
-   * What the reader makes of every shell command the fleet has run.
-   *
-   * One request, ~7 kB, and no parameters: the artefact is already the summary.
-   * A 404 means nothing has been mined yet, which the view says out loud rather
-   * than drawing as zeroes.
-   */
-  reading(): Observable<CorpusRead> {
-    return this.http.get<CorpusRead>('/api/reading');
   }
 }

@@ -69,10 +69,9 @@ Each stage's authoritative explanation is its module doc-comment.
 | `reader/src/activity.rs`                       | what kind of work — test, build, edit, deploy?                                                                                                                     |
 | `reader/src/checks.rs`                         | which checks a call runs, and what its output, its status or its silence says of each ([what the phone draws of it](agent-console.md#what-was-done-for-a-message)) |
 | `reader/src/outside.rs`                        | what a step did that no file here shows                                                                                                                            |
-| `reader/src/doing.rs`                          | timeline: agent · minute · repo · kind · count · verdict                                                                                                           |
-| `src/commits.rs`                               | what the repositories recorded, renames followed                                                                                                                   |
+| `reader/src/outcome.rs`                        | how a call turned out, as its result says: the verdict, a refused directory, the minute                                                                            |
+| `src/renames.rs`                               | which names are one file, from git                                                                                                                                 |
 | `src/agents.rs`                                | who works where and reads what — the roster                                                                                                                        |
-| `src/couse.rs`                                 | which memories are used together in one turn                                                                                                                       |
 
 **The crate split is a boundary, not tidying.** _What does this text mean_ lives
 in `reader/`; _whose work was it_ stays in the viewer. That lets the console —
@@ -80,9 +79,8 @@ which spawns processes on the root-of-truth Mac — read a command without linki
 a viewer carrying routes, auth and configuration. `reader/src/lib.rs` has the
 reasoning.
 
-**Derived, never verbatim.** No command line, prompt or output text reaches any
-artefact — typed structure and counts only. The rule and its one lifted half
-(timelines, 2026-08-02) are in `doing.rs`.
+**Derived, never verbatim.** No command line, prompt or output text reaches the
+roster or the survey — typed structure and counts only.
 
 ## One path through the chain
 
@@ -199,22 +197,20 @@ read, and a census mislabelling what it counted (both `reader/src/bin/opacity.rs
 Mining is offline; `scripts/sync.sh` pushes the artefacts to the pod.
 
 ```sh
-cargo run --release --bin agents        # → ~/.claude/memview/cache/agents.json + doing.json + effects.json
-cargo run --release --bin couse         # → ~/.claude/projects/-Users-user-Code/couse.json
+cargo run --release --bin agents        # → ~/.claude/memview/cache/agents.json + last-writer.json + memory-days.json
 cargo run --release --bin bash-corpus > ~/.claude/memview/cache/bash-corpus.jsonl   # rows carry session + turn, the episode
 cargo run --release -p reader --bin reading-json   # → ~/.claude/memview/cache/reading.json
 ```
 
 **`reading-json` is the survey, mined rather than computed on request.** It
 takes ~13 seconds over 146k commands — fine for a report somebody waits on,
-wrong for a page — and the artefact is 8 kB, so both servers hold it in memory
-and answer instantly. `claude-sync.sh` runs it in the nightly, **after the corpus
+wrong for a page — and the artefact is 8 kB, so the console answers instantly. `claude-sync.sh` runs it in the nightly, **after the corpus
 is mined**, because it reads what that step writes: running it first would
 describe last night's corpus and stamp it with tonight's mtime, a staleness
 nothing downstream could detect.
 
-It carries counts and command NAMES, never a command line — `effects.json` is
-where verbatim text lives, and this file is small enough to embed in a page.
+It carries counts and command NAMES, never a command line: it is small enough to
+embed in a page, and holds what a page may safely carry.
 
 The reports take any corpus file, and default to
 `~/.claude/memview/cache/bash-corpus.jsonl`. ⚠ **That file is re-mined nightly**, so two
@@ -976,10 +972,10 @@ the quoting `Simple` discards** — `"$A" logcat` genuinely makes bash look for 
 program of that whole name and fail — so the split belongs in `syntax/` and the
 503 stay visible until then.
 
-⚠ **`continue` there drops the timeline row.** The activity is pushed at the end
-of that loop, so short-circuiting after recording the count removed every
-variable-named call from `doing.rs` while every total still balanced. Caught by
-an existing test, not by the new ones.
+⚠ **`continue` there drops the activity.** It is pushed at the end of that loop, so
+short-circuiting after recording the count removed every variable-named call from the
+activities while every total still balanced. Caught by an existing test, not by the
+new ones.
 
 ⚠ **`local` short-circuits too and is RIGHT to** — measured rather than assumed.
 A declared function has a BODY, and its activities are already recorded at the
@@ -1088,10 +1084,10 @@ this corpus, `deno eval`/`deno run` zero, `bun -e`/`bun run` zero. `perl script.
 is zero too — the 288 apparent cases are all `nix-shell -p perl …`, where the
 word is a package name.
 
-## One survey, three views
+## One survey, two views
 
-`reader/src/reading.rs` holds the accumulation; `--bin shell-files` prints it,
-`/api/reading` serves it to both apps, and the two views draw it.
+`reader/src/reading.rs` holds the accumulation; `--bin shell-files` prints it, and the
+console serves it at `/api/reading` and draws it.
 
 ⚠ **The extraction exists because a SECOND consumer is where a duplicated
 calculation stops being free.** The survey was thirty mutable locals inside the
@@ -1100,13 +1096,12 @@ asks, the alternative is two answers to _how much is understood_ that drift
 apart with nothing to say so. The refactor was checked by diffing the report's
 output before and against after: **byte-identical across all 209 lines.**
 
-| view       | where                               | shows                                                                     |
-| ---------- | ----------------------------------- | ------------------------------------------------------------------------- |
-| the report | `--bin shell-files`                 | everything, ranked, for somebody reading a terminal                       |
-| `/reader`  | the viewer                          | coverage, the verb histogram, files, databases, the fleet, the work queue |
-| `/reader`  | the console, behind the burger menu | the headline pair and every shape, on its own screen                      |
+| view       | where                               | shows                                                |
+| ---------- | ----------------------------------- | ---------------------------------------------------- |
+| the report | `--bin shell-files`                 | everything, ranked, for somebody reading a terminal  |
+| `/reader`  | the console, behind the burger menu | the headline pair and every shape, on its own screen |
 
-⚠ **Coverage and its ceiling are drawn together, on both.** 99.2% of commands
+⚠ **Coverage and its ceiling are drawn together.** 99.2% of commands
 understood beside 4.5% of file uses whose subject the text cannot determine —
 different denominators, commands against uses, which is exactly why neither can
 stand in for the other. A page showing the first alone is advertising. For the
@@ -1349,7 +1344,7 @@ Four reasons, in increasing order of force:
    commands — what a session touched, what an agent changed in July. Join
    anything with ⊤ and the result is ⊤. With 20,073 commands not in the table
    and 102 unparsed calls, one anywhere in a turn makes that turn's answer _may
-   have touched any file_, and the timeline becomes rows of identical nothing.
+   have touched any file_, and every answer becomes identical nothing.
 3. **The error would run in the expensive direction.** An undercount fails to
    gain; a fabrication corrupts every count downstream. ⊤ is the maximal wrong
    reading — it asserts files that were never touched.
@@ -1376,7 +1371,7 @@ Each decided from a measurement kept with the thing it decided.
 ### A redirect to a device is not an edit (2026-09-03)
 
 `2>/dev/null` is a write redirect, and `activity.rs` read it as a file change —
-so `ls -la x 2>/dev/null` was filed on the timeline as an edit. **82% of every
+so `ls -la x 2>/dev/null` was filed as an edit. **82% of every
 recorded edit was this**: `edit` 229,492 → 41,113 over that day's corpus, with
 all 188,379 reappearing under another kind or on the worklist, balanced to the
 unit.
@@ -1397,16 +1392,3 @@ second reading is for.
 same rule.** `> "$LOG"` wrote something whose name cannot be known, the same
 call `Op::Remove` makes for `rm -rf "$BUILD"`. Only the device refusal is
 shared, because only that one says _this was never a file_.
-
-The timeline takes tool calls as well as the shell since 2026-08-17 — `Read`,
-`Write`, `Edit`, `Grep`, `Agent` and the two web tools each produce a row, and
-`agents::TOOLS` is the list, **taken from the corpus rather than from the tool
-list anybody remembers**: `Task`, `MultiEdit` and `NotebookEdit` appear in it
-zero times. It records everything that happened rather than the notable part of
-it, and `doing.rs` says why.
-
-Rows group into **episodes** — the stretch of work one instruction produced,
-bracketed by user turns. The boundary is _observed_, never inferred from a gap or
-a change of subject: inference can merge two instructions into one episode, and a
-merge is unrecoverable downstream, where a duplicate bracket is only noise.
-`doing.rs` carries the rule.

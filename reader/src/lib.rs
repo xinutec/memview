@@ -2,7 +2,7 @@
 //!
 //! Four layers, each refusing to do the next one's job: [`shell`] reads the
 //! syntax, [`shell_ops`] reads the meaning, [`shell_files`] projects that onto
-//! files, and [`doing`] holds what became of it. [`python`] is a second grammar
+//! files, and [`outcome`] reads what became of it. [`python`] is a second grammar
 //! inside the first, because thousands of the corpus's `Bash` calls *are*
 //! Python and the work is invisible without it. [`activity`] names the kinds of
 //! work a call belongs to.
@@ -48,10 +48,9 @@
 
 pub mod activity;
 pub mod checks;
-pub mod doing;
-pub mod effects;
 pub mod home;
 pub mod javascript;
+pub mod outcome;
 pub mod outside;
 pub mod predict;
 pub mod program;

@@ -43,16 +43,12 @@ fn app(dir: &std::path::Path) -> AppState {
         std::fs::write(static_dir.join(name), "x").expect("file");
     }
     let cfg = Config {
-        doing_file: None,
-        effects_file: None,
-        reading_file: None,
         memory_dir: dir.join("corpus").to_string_lossy().into_owned(),
         bind_addr: "127.0.0.1:0".into(),
         // Auth OFF: every request is the local owner, which is what lets these
         // reach the static service instead of a login redirect.
         auth: None,
         static_dir: Some(static_dir.to_string_lossy().into_owned()),
-        couse_file: None,
         agents_file: None,
         subjects_file: None,
     };

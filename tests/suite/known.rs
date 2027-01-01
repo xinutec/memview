@@ -37,7 +37,7 @@ fn known(memories: &[(&str, &str)], agents: Vec<Agent>, subjects: serde_json::Va
         agents,
         ..Default::default()
     };
-    Known::new(corpus(memories), &roster, record(subjects), BTreeMap::new())
+    Known::new(corpus(memories), &roster, record(subjects))
 }
 
 /// The subject a memory is under, as its page says.
@@ -373,7 +373,6 @@ fn what_was_learned_lately_is_the_newest_written_first() {
         Corpus::load(dir.path()).expect("loads"),
         &Agents::default(),
         Record::default(),
-        BTreeMap::new(),
     );
     let latest: Vec<String> = known
         .overview()
@@ -397,12 +396,8 @@ fn a_missing_record_is_empty_and_a_broken_one_is_an_error() {
         bind_addr: String::new(),
         auth: None,
         static_dir: None,
-        couse_file: None,
         agents_file: None,
         subjects_file: Some(record.to_string_lossy().into_owned()),
-        doing_file: None,
-        effects_file: None,
-        reading_file: None,
     };
     let absent = Known::load(&cfg).expect("loads without one");
     assert_eq!(subject(&absent, "project_river"), "project");

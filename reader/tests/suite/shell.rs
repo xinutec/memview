@@ -486,7 +486,7 @@ fn a_condition_reaches_inside_what_it_guards() {
 
 #[test]
 fn a_verdict_and_a_condition_together_decide_what_certainly_ran() {
-    use reader::doing::Verdict;
+    use reader::outcome::Verdict;
     // The one that carries the corpus: unconditional commands survive any
     // outcome, which is why `a; b; c` keeps all three even when the call failed.
     assert!(Verdict::Failed.admits(Reached::Always));

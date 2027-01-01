@@ -62,11 +62,7 @@ fn main() -> Result<()> {
 
     let corpus = Corpus::load(&memory_dir)?;
     // Brought up to date first: a stale mine reads unseen memories as unused.
-    let mined = memview::fresh::mined(
-        &memview::fresh::Where::from_env(),
-        memview::agents::Needs::MEMORIES,
-    )
-    .with_context(|| {
+    let mined = memview::fresh::mined(&memview::fresh::Where::from_env()).with_context(|| {
         format!(
             "refreshing {}",
             reader::home::cache("agents.json").display()
@@ -82,12 +78,7 @@ fn main() -> Result<()> {
     );
 
     // The wall clock: an age is a fact about the corpus and the calendar.
-    let now = memview::couse::stamp(
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .unwrap_or(0),
-    );
+    let now = memview::agents::now();
     let today = day_number(&now).unwrap_or(0);
     let index = corpus.index_md.clone().unwrap_or_default();
     // The line a reader actually meets, by memory. Read once here rather than in

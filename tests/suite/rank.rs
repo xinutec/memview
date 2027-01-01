@@ -3,7 +3,6 @@
 //! Every case here is one the substring search this replaced got wrong on the
 //! live corpus — measured before the change, not imagined afterwards.
 
-use memview::couse::Usage;
 use memview::rank::{Doc, rank, stem, tokenize};
 
 fn doc<'a>(name: &'a str, description: &'a str, body: &'a str) -> Doc<'a> {
@@ -14,7 +13,7 @@ fn doc<'a>(name: &'a str, description: &'a str, body: &'a str) -> Doc<'a> {
         description,
         plain: "",
         body,
-        usage: None,
+        readers: 0,
     }
 }
 
@@ -158,12 +157,11 @@ fn a_name_is_not_drowned_by_a_text_that_says_it_often() {
 }
 
 #[test]
-fn usage_separates_comparable_answers_without_overriding_them() {
+fn readers_separate_comparable_answers_without_overriding_them() {
     // The prior is a tiebreaker. Between two memories that match identically,
     // the one the work actually leans on comes first...
-    let used = Usage { sessions: 20 };
     let a = Doc {
-        usage: Some(&used),
+        readers: 20,
         ..doc("well_used", "", "restic")
     };
     let b = doc("never_used", "", "restic");
@@ -173,7 +171,7 @@ fn usage_separates_comparable_answers_without_overriding_them() {
     // ...but it must never lift a weak match over a strong one, or the search
     // stops being a search and becomes a list of favourites.
     let weak = Doc {
-        usage: Some(&used),
+        readers: 20,
         ..doc(
             "popular_but_vague",
             "",

@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use memview::agents::{Agents, Needs, Roots, scan_resumed};
+use memview::agents::{Agents, Roots, scan_resumed};
 
 pub(crate) fn scan(
     projects: &Path,
@@ -19,5 +19,6 @@ pub(crate) fn scan(
         memory_root,
         home,
     };
-    Ok(scan_resumed(roots, generated, None, Needs::EVERYTHING)?.0)
+    let renames = memview::renames::of(Path::new(code_root))?;
+    Ok(scan_resumed(roots, generated, None, renames)?.0)
 }

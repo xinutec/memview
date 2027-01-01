@@ -7,7 +7,7 @@
 
 use anyhow::Result;
 
-use crate::agents::{Agents, Needs, Resumed};
+use crate::agents::Agents;
 
 /// Where the miner reads and writes, defaulted from the environment, in one place.
 pub struct Where {
@@ -37,20 +37,10 @@ impl Where {
 
 /// The mined view a reader needs, current as of now, in memory: only what grew,
 /// unless an append cannot be proved. Writes nothing.
-pub fn mined(at: &Where, needs: Needs) -> Result<Agents> {
-    let generated = crate::couse::stamp(
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .unwrap_or(0),
-    );
+pub fn mined(at: &Where) -> Result<Agents> {
+    let generated = crate::agents::now();
     let resume_file = reader::home::cache(crate::mine::FILE);
-    // Not the timeline and evidence: a reader needs only what `Carried` holds.
-    let from = crate::mine::Carried::load(&resume_file)?.map(|carried| Resumed {
-        carried,
-        doing: reader::doing::Doing::default(),
-        effects: reader::effects::Effects::default(),
-    });
+    let from = crate::mine::Carried::load(&resume_file)?;
 
     let (found, _resume_state) = crate::agents::scan_resumed(
         crate::agents::Roots {
@@ -62,7 +52,7 @@ pub fn mined(at: &Where, needs: Needs) -> Result<Agents> {
         },
         &generated,
         from,
-        needs,
+        Default::default(),
     )?;
 
     Ok(found)
@@ -75,14 +65,14 @@ pub fn last_writer(at: &Where) -> Result<(crate::last_writer::LastWriter, Agents
     let mut known = crate::last_writer::LastWriter::load(&file)?.ok_or_else(|| {
         anyhow::anyhow!(
             "no {} on this machine — the miner writes it. Build it with: \
-             cargo run --release --bin agents -- --exports none",
+             cargo run --release --bin agents",
             file.display()
         )
     })?;
-    let tail = mined(at, Needs::MEMORIES)?;
-    // Only what grew since the last mine: `mined` carries no effects, so these
-    // rows ARE the tail and folding them is the catch-up.
-    known.absorb(&tail.effects);
+    let tail = mined(at)?;
+    // Only what grew since the last mine: `mined` carries no earlier writes, so these
+    // ARE the tail and folding them is the catch-up.
+    known.absorb(&tail.wrote);
     // The roster too, so the caller knows who it is — never from the repo's name.
     Ok((known, tail))
 }

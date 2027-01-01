@@ -25,8 +25,6 @@ snippet was reported as a link. Do not add a fourth.
 | `/search?q=` | the memories that have a word, and which sessions work on files of that name |
 | `/m/<name>` | one memory: what it says, who reads it, what it is connected to, and its text |
 | `/index` | MEMORY.md, as a session is given it |
-| `/doing` | what the fleet's sessions did, turn by turn, and which files each touched (⚠ below) |
-| `/reader` | what the reader makes of every shell command the fleet has run |
 
 The first five are one component's (`library.ts`): the map, a list of memories and a
 memory each lead to the next, and as many as fit stand side by side — one on a phone,
@@ -44,10 +42,6 @@ word is in hundreds.
 file alone, two words read on a card found that memory in half of the tries. And the
 name counts once more apart from the text (`rank::NAME`), or the texts that say a word
 often come before the memory named for it.
-
-⚠ **`/doing` is not in the menu: opening it takes the site down.** It and `/api/effects`
-hold the nightly mine's two exports whole, over 300 MB where the pod may have 256, and
-the kernel stops the server.
 
 ## Subjects, titles and reads
 
@@ -117,8 +111,6 @@ secretKeyRefs: a pod refusing to start beats one starting unguarded.
 | `STATIC_DIR` | unset | built SPA to serve; unset = API-only |
 | `AGENTS_FILE` | unset | mined roster; unset = nobody reads or works on anything |
 | `SUBJECTS_FILE` | unset | what each memory is about; unset = pages go by type |
-| `DOING_FILE` | unset | mined timeline; held until the file changes |
-| `COUSE_FILE` | unset | mined co-use counts |
 | `SESSION_SECRET` | unset | enables auth; HMAC key for cookies |
 | `NC_BASE_URL` / `NC_CLIENT_ID` / `NC_CLIENT_SECRET` / `NC_REDIRECT_URI` | — | NC OAuth2 client, required once auth is on |
 | `NC_INTERNAL_URL` | unset | server-side NC base (cluster Service DNS, sends `Host:` of `NC_BASE_URL`) — the isis hairpin fix |

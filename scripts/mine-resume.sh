@@ -48,6 +48,4 @@ trap 'rm -rf "$LOCK" 2>/dev/null || true' EXIT
 
 cd "$MEMVIEW"
 # Not `exec`: it would skip the EXIT trap and leak the lock on every success.
-# `--exports none`: the console's files are left to the nightly full mine, as a
-# resumed run would build a timeline of the tail alone.
-nix develop --no-warn-dirty -c cargo run --release --quiet --bin agents -- --resume --exports none
+nix develop --no-warn-dirty -c cargo run --release --quiet --bin agents -- --resume

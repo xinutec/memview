@@ -5,7 +5,7 @@
 //! the files that go through `atomic::write` parses JSON, so a reader arriving
 //! in that window gets a parse error rather than either version — and a crash in
 //! the window leaves it truncated for good. Each caller then degrades QUIETLY:
-//! `couse.json` / `agents.json` read as absent.
+//! `memory-days.json` / `agents.json` read as absent.
 //!
 //! Through the public API only, so what is pinned is the behaviour a caller can
 //! rely on and not the temp file's spelling. That the temp is a SIBLING of the
@@ -64,7 +64,7 @@ fn a_replacement_is_visible_whole_or_not_at_all() {
 #[test]
 fn a_shorter_document_does_not_leave_the_tail_of_the_longer_one() {
     let dir = scratch("shorter");
-    let path = dir.join("couse.json");
+    let path = dir.join("memory-days.json");
 
     atomic::write(&path, br#"[{"name":"a"},{"name":"b"},{"name":"c"}]"#).unwrap();
     atomic::write(&path, b"[]").unwrap();
@@ -165,7 +165,7 @@ fn a_replacement_is_a_new_file_and_not_the_old_one_rewritten() {
 #[test]
 fn a_reader_alongside_a_writer_never_sees_half_a_document() {
     let dir = scratch("concurrent");
-    let path = dir.join("couse.json");
+    let path = dir.join("memory-days.json");
 
     let small = format!("[{}]", vec!["\"a\""; 64].join(","));
     let large = format!("[{}]", vec!["\"bbbbbbbbbbbbbbbb\""; 40_000].join(","));

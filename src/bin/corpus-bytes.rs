@@ -202,12 +202,7 @@ fn main() -> Result<()> {
         100.0 * rest as f64 / (top + rest).max(1) as f64,
     );
     if write_json {
-        census.at = memview::couse::stamp(
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_secs())
-                .unwrap_or(0),
-        );
+        census.at = memview::agents::now();
         census.lines = all.lines;
         census.messages = all.messages;
         census.what_bytes = all.stable();

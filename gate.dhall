@@ -45,12 +45,6 @@ serves that better. An up-to-date `--frozen-lockfile` install measured 455 ms.
 **The `&&` chain is gone.** One `nix develop -c bash -c '…'` with eleven
 commands in it reported one name when eleven things could be wrong.
 
-Not changed, deliberately: the co-use artefact is still not regenerated here.
-`couse` reads every byte of every session transcript (~3 GB, about two minutes);
-`memory-lint` uses whatever is already on disk, and the mining is run by hand:
-
-    nix develop -c cargo run --release --bin couse
-
 The generated `gate.json` is committed; `the table matches its Dhall` re-renders
 and diffs it, so running the gate needs no `dhall`.
 

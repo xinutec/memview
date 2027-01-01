@@ -10,7 +10,7 @@ use std::path::Path;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
-use crate::couse::{field, find_at, last_at};
+use crate::last_writer::LastWriter;
 
 /// One named session, and where its work actually landed.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -41,17 +41,10 @@ pub struct Agent {
     /// [`paths`](Self::paths) at query time.
     #[serde(default)]
     pub shell_paths: BTreeMap<String, MemoryUse>,
-    /// Lines committed, per repo-relative path — size, not operations. Attributed
-    /// by [`crate::commits`].
-    #[serde(default)]
-    pub commit_lines: BTreeMap<String, LineDelta>,
     /// Files used on other machines, keyed `host:/absolute/path`, from `ssh` and
     /// `kubectl exec` payloads.
     #[serde(default)]
     pub remote_paths: BTreeMap<String, MemoryUse>,
-    /// Commits attributed to this agent, across every repository.
-    #[serde(default)]
-    pub commits: usize,
     /// Which memories this agent works with, keyed by memory name — what it has
     /// CONSULTED, where `reads`/`writes` say where it is responsible.
     #[serde(default)]
@@ -63,10 +56,8 @@ pub struct Agent {
     /// The same, over the last [`RETURN_WINDOW`] days.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub returned: BTreeMap<String, usize>,
-    /// Recency-weighted days present, per project — the ordering signal. See
-    /// [`recency`] for why this is days rather than files.
-    #[serde(default)]
-    pub recent_reads: BTreeMap<String, f64>,
+    /// Recency-weighted days on which it changed files, per project: where it works.
+    /// See [`recency`] for why this is days rather than files.
     #[serde(default)]
     pub recent_writes: BTreeMap<String, f64>,
     /// First and last activity, ISO-8601.
@@ -106,17 +97,6 @@ pub struct MemoryUse {
 /// the file is read over a VPN.
 fn is_zero(n: &usize) -> bool {
     *n == 0
-}
-
-/// What one agent's commits did to one file. Added and deleted stay apart: a
-/// rewrite that removes 181 lines and adds 594 is not writing 413 from nothing.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
-pub struct LineDelta {
-    pub added: usize,
-    pub deleted: usize,
-    /// Commits touching this path — so a thousand lines in one sitting reads
-    /// differently from a thousand across twenty.
-    pub commits: usize,
 }
 
 /// One agent's answer to "who works on this", with the evidence attached.
@@ -159,20 +139,9 @@ pub struct Agents {
     /// derivation.
     #[serde(default)]
     pub generated: String,
-    /// Commits found under the code root, and how many no transcript mentions.
-    /// Reported: plenty of this history predates the corpus.
-    #[serde(default)]
-    pub commits: usize,
-    #[serde(default)]
-    pub unattributed: usize,
-    /// The timeline, mined in the same pass and written to its own file. Never
-    /// serialised with the roster: a hundred times the size.
+    /// Who last wrote each path, kept in its own file. See [`crate::last_writer`].
     #[serde(skip)]
-    pub doing: reader::doing::Doing,
-    /// What each turn did to which file, with the command that did it. Never
-    /// serialised with the roster, like [`Self::doing`].
-    #[serde(skip)]
-    pub effects: reader::effects::Effects,
+    pub wrote: LastWriter,
     /// Where each renamed file ended up, old name to current — kept so a query for
     /// a file's old name still finds it.
     #[serde(default)]
@@ -426,7 +395,7 @@ impl Agents {
         Ok(())
     }
 
-    /// The agent a session id belongs to; `None` when the transcript predates the archive.
+    /// Every session that used a file whose path, or a path it once had, holds `query`.
     pub fn who_works_on(&self, query: &str) -> Vec<WorkMatch> {
         let needle = query.trim().to_lowercase();
         if needle.is_empty() {
@@ -515,6 +484,16 @@ impl Agents {
         out
     }
 
+    /// How many sessions read each memory.
+    pub fn readers(&self) -> BTreeMap<&str, usize> {
+        let mut out = BTreeMap::new();
+        for memory in self.agents.iter().flat_map(|agent| agent.opened.keys()) {
+            *out.entry(memory.as_str()).or_default() += 1;
+        }
+        out
+    }
+
+    /// The agent a session id belongs to; `None` when the transcript predates the archive.
     pub fn name_of_session(&self, session: &str) -> Option<&str> {
         self.agents
             .iter()
@@ -523,17 +502,8 @@ impl Agents {
     }
 }
 
-/// The tool calls worth finding: `Some(false)` reads a file, `Some(true)` changes
-/// one, `None` touches no path. All produce a timeline row.
-const TOOLS: [(&str, Option<bool>); 7] = [
-    ("Read", Some(false)),
-    ("Write", Some(true)),
-    ("Edit", Some(true)),
-    ("Grep", None),
-    ("Agent", None),
-    ("WebFetch", None),
-    ("WebSearch", None),
-];
+/// The tool calls that name a file, and whether they change it.
+const TOOLS: [(&str, bool); 3] = [("Read", false), ("Write", true), ("Edit", true)];
 
 /// How long until a day's presence counts half as much; halving it moved nothing.
 pub const HALF_LIFE_DAYS: f64 = 14.0;
@@ -624,7 +594,6 @@ pub fn carry_forward(
 /// [`crate::mine::Carried`].
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct DaysSeen {
-    reads: BTreeMap<String, std::collections::BTreeSet<i64>>,
     writes: BTreeMap<String, std::collections::BTreeSet<i64>>,
     memory_reads: BTreeMap<String, std::collections::BTreeSet<i64>>,
     memory_edits: BTreeMap<String, std::collections::BTreeSet<i64>>,
@@ -877,18 +846,48 @@ pub fn bash_calls_with_ids(line: &[u8]) -> Option<BashLine> {
     })
 }
 
+/// Now, as the artefacts are stamped: ISO-8601, to the second.
+pub fn now() -> String {
+    chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+}
+
+/// Find `needle` in `hay` starting at `from`. `memmem`, not a byte-by-byte
+/// compare: the mine searches every line of every transcript this way.
+fn find_at(hay: &[u8], needle: &[u8], from: usize) -> Option<usize> {
+    if needle.is_empty() || from > hay.len() {
+        return None;
+    }
+    memchr::memmem::find(&hay[from..], needle).map(|at| at + from)
+}
+
+/// Find the LAST `needle` in `hay`, searched from the end: the line the CLI
+/// re-appends sits a few kilobytes from the end of a file that can be gigabytes.
+fn last_at(hay: &[u8], needle: &[u8]) -> Option<usize> {
+    if needle.is_empty() {
+        return None;
+    }
+    memchr::memmem::rfind(hay, needle)
+}
+
+/// The value of a `"key":"…"` field, as bytes, without parsing the line.
+fn field<'a>(line: &'a [u8], key: &str) -> Option<&'a [u8]> {
+    let needle = format!("\"{key}\":\"");
+    let start = find_at(line, needle.as_bytes(), 0)? + needle.len();
+    let end = find_at(line, b"\"", start)?;
+    Some(&line[start..end])
+}
+
 /// The harness's own words for a call the user would not allow, anchored to the
-/// front — see [`reader::doing::Verdict`].
+/// front — see [`reader::outcome::Verdict`].
 const REFUSED: &[u8] = b"\"content\":\"The user doesn't want to proceed with this tool use";
 
-/// What became of every call in one transcript, by id. `Ok` is kept: absent means
-/// no result came back at all ([`reader::doing::Verdict::Unknown`]).
+/// How often a result printed a line of each memory back with the memory's name in
+/// front, as a search over the corpus does.
 fn grep_matched_memories(text: &[u8], memory_root: &str) -> BTreeMap<String, usize> {
     // Built from `memory_root`, never a hardcoded `/memory/`, which silently
     // matches nothing in a test.
     let needle = format!("{}/", memory_root.trim_end_matches('/'));
     let needle = needle.as_bytes();
-    const _: () = ();
     let mut out = BTreeMap::new();
     for line in text.split(|c| *c == b'\n') {
         if find_at(line, b"\"type\":\"tool_result\"", 0).is_none()
@@ -907,7 +906,7 @@ fn grep_matched_memories(text: &[u8], memory_root: &str) -> BTreeMap<String, usi
                 break;
             };
             at = start + end;
-            // The stem must be followed by exactly `.md:` — see above.
+            // The stem must be followed by exactly `.md:`.
             if !rest[end..].starts_with(b".md:") {
                 continue;
             }
@@ -930,7 +929,9 @@ fn is_name_byte(c: u8) -> bool {
     c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_'
 }
 
-fn outcomes(text: &[u8]) -> std::collections::HashMap<String, reader::doing::Verdict> {
+/// What became of every call in one transcript, by id. `Ok` is kept: absent means
+/// no result came back at all ([`reader::outcome::Verdict::Unknown`]).
+fn outcomes(text: &[u8]) -> std::collections::HashMap<String, reader::outcome::Verdict> {
     let mut out = std::collections::HashMap::new();
     for line in text.split(|c| *c == b'\n') {
         if let Some((call, verdict)) = tool_result(line) {
@@ -947,7 +948,7 @@ pub fn refusals(text: &[u8]) -> std::collections::HashMap<String, Vec<String>> {
     for line in text.split(|c| *c == b'\n') {
         // The gate comes from the parser, not from here: a private needle hid zsh's
         // lower-cased wording and bash's `Not a directory`.
-        if !reader::doing::may_hold_refusal(line)
+        if !reader::outcome::may_hold_refusal(line)
             || find_at(line, b"\"type\":\"tool_result\"", 0).is_none()
         {
             continue;
@@ -973,7 +974,7 @@ pub fn refusals(text: &[u8]) -> std::collections::HashMap<String, Vec<String>> {
                     .join("\n"),
                 _ => continue,
             };
-            let refused = reader::doing::refused_dirs(&said);
+            let refused = reader::outcome::refused_dirs(&said);
             if !refused.is_empty() {
                 out.insert(call.to_string(), refused);
             }
@@ -998,7 +999,7 @@ fn titling(text: &[u8]) -> bool {
 fn call_completed(
     line: &[u8],
     at: usize,
-    outcomes: &std::collections::HashMap<String, reader::doing::Verdict>,
+    outcomes: &std::collections::HashMap<String, reader::outcome::Verdict>,
 ) -> bool {
     let Some(id) = call_id(line, at) else {
         return true;
@@ -1006,7 +1007,7 @@ fn call_completed(
     outcomes
         .get(id)
         .copied()
-        .unwrap_or(reader::doing::Verdict::Unknown)
+        .unwrap_or(reader::outcome::Verdict::Unknown)
         .completed()
 }
 
@@ -1025,67 +1026,27 @@ fn path_in(line: &[u8], input: usize, limit: usize) -> Option<&str> {
 /// [`call_completed`] so the two cannot disagree.
 fn call_id(line: &[u8], at: usize) -> Option<&str> {
     const ID: &[u8] = b"\"id\":\"";
-    let start = crate::couse::last_at(&line[..at], ID).map(|pos| pos + ID.len())?;
+    let start = last_at(&line[..at], ID).map(|pos| pos + ID.len())?;
     let end = find_at(line, b"\"", start)?;
     std::str::from_utf8(&line[start..end]).ok()
 }
 
 /// The call a `tool_result` line answers, and what became of it. Needles rather
 /// than a parse: a result carries the command's whole output.
-pub fn tool_result(line: &[u8]) -> Option<(String, reader::doing::Verdict)> {
+pub fn tool_result(line: &[u8]) -> Option<(String, reader::outcome::Verdict)> {
     find_at(line, b"\"type\":\"tool_result\"", 0)?;
     const ID: &[u8] = b"\"tool_use_id\":\"";
     let start = find_at(line, ID, 0)? + ID.len();
     let end = start + line[start..].iter().position(|c| *c == b'"')?;
     let id = std::str::from_utf8(&line[start..end]).ok()?.to_string();
     let verdict = if find_at(line, REFUSED, 0).is_some() {
-        reader::doing::Verdict::Rejected
+        reader::outcome::Verdict::Rejected
     } else if find_at(line, b"\"is_error\":true", 0).is_some() {
-        reader::doing::Verdict::Failed
+        reader::outcome::Verdict::Failed
     } else {
-        reader::doing::Verdict::Ok
+        reader::outcome::Verdict::Ok
     };
     Some((id, verdict))
-}
-
-/// The first time each commit hash was mentioned, and by whom — earliest by
-/// timestamp, so a resumed scan goes on from the last one's ([`note_earliest`]).
-pub type FirstSeen = BTreeMap<String, (String, String)>;
-
-/// Record one sighting, keeping whichever is earlier — the single copy of the
-/// comparison.
-pub fn note_earliest(first: &mut FirstSeen, sha: &str, stamp: &str, who: &str) {
-    match first.get(sha) {
-        Some((seen, _)) if seen.as_str() <= stamp => {}
-        _ => {
-            first.insert(sha.to_string(), (stamp.to_string(), who.to_string()));
-        }
-    }
-}
-
-/// Full hashes by their seven-character prefix, for recognising a mention.
-type ShaIndex = BTreeMap<String, Vec<String>>;
-
-/// Note any commit hash this line mentions, keeping the earliest sighting.
-fn note_hashes(
-    line: &[u8],
-    stamp: Option<&str>,
-    index: &ShaIndex,
-    name: &str,
-    first: &mut FirstSeen,
-) {
-    let Some(stamp) = stamp else {
-        return;
-    };
-    for candidate in crate::commits::hash_candidates(line) {
-        let Some(shas) = index.get(&candidate[..crate::commits::SHORT]) else {
-            continue;
-        };
-        // The whole candidate must prefix the hash, not just its first seven characters.
-        for sha in shas.iter().filter(|sha| sha.starts_with(candidate)) {
-            note_earliest(first, sha, stamp, name);
-        }
-    }
 }
 
 /// Whether a transcript line is somebody typing, not a tool result — matched on
@@ -1094,29 +1055,20 @@ pub fn is_prompt(line: &[u8]) -> bool {
     field(line, "type") == Some(b"user") && find_at(line, b"\"type\":\"tool_result\"", 0).is_none()
 }
 
-/// A prompt's own id, so a re-appended prompt is the same instruction, not a new
-/// episode.
+/// A prompt's own id, so a re-appended prompt is the same instruction, not a new one.
 pub fn prompt_id(line: &[u8]) -> Option<String> {
     field(line, "uuid").and_then(|id| std::str::from_utf8(id).ok().map(str::to_string))
 }
 
 /// Count one transcript's tool calls into `agent`, and note the days.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "one transcript's counters, threaded through rather than boxed"
-)]
 fn scan_transcript(
     text: &[u8],
     code_root: &str,
     memory_root: &str,
     home: &str,
-    index: &ShaIndex,
-    first: &mut FirstSeen,
     agent: &mut Agent,
     seen: &mut DaysSeen,
-    log: &mut reader::doing::Log,
-    effects: &mut reader::effects::Log,
-    resume: Option<&reader::watermark::Resume>,
+    wrote: &mut LastWriter,
 ) {
     // Borrowed field by field: the compiler cannot see the two counters are disjoint.
     let Agent {
@@ -1144,21 +1096,13 @@ fn scan_transcript(
     let refusals = refusals(text);
     // Built once per transcript rather than once per line — the needles are
     // fixed and the corpus is millions of lines.
-    let needles: Vec<(String, &str, Option<bool>)> = TOOLS
+    let needles: Vec<(String, bool)> = TOOLS
         .iter()
-        .map(|(tool, role)| (format!("\"name\":\"{tool}\",\"input\":{{"), *tool, *role))
+        .map(|(tool, is_write)| (format!("\"name\":\"{tool}\",\"input\":{{"), *is_write))
         .collect();
-    // Per transcript — but a resumed read must keep its carried episode.
-    match resume {
-        None => log.open_transcript(),
-        Some(open) => log.reopen(open.episode, open.prompt.clone()),
-    }
     for line in text.split(|&c| c == b'\n') {
         if line.is_empty() {
             continue;
-        }
-        if is_prompt(line) {
-            log.begin_episode(agent_name);
         }
         let mut day = None;
         let stamp = field(line, "timestamp").and_then(|t| std::str::from_utf8(t).ok());
@@ -1171,16 +1115,7 @@ fn scan_transcript(
             }
             day = day_number(stamp);
         }
-        // Attribution happens after every transcript has been read: "first" is a
-        // claim about all of them.
-        if !index.is_empty() {
-            note_hashes(line, stamp, index, agent_name, first);
-        }
-        // What the shell did, beside what the tools did.
-        if let Some((call, verdict)) = tool_result(line) {
-            log.resolve(&call, verdict);
-            effects.resolve(&call, verdict);
-        }
+        let minute = stamp.and_then(reader::outcome::minute);
         // The miner takes its time from the row it is already walking, so the
         // call's own stamp is not needed here.
         if let Some(BashLine { cwd, calls, .. }) = bash_calls_with_ids(line) {
@@ -1193,117 +1128,27 @@ fn scan_transcript(
                 let Ok(parsed) = reader::project::read(&command) else {
                     continue;
                 };
-                // Traced, because the effects artefact shows the command a claim rests on and
-                // only a `Step` carries it.
-                let found = reader::shell_files::trace_knowing(
+                let found = reader::shell_files::extract_knowing(
                     &parsed,
                     cwd.as_deref(),
                     home,
                     refusals.get(&call).map_or(&[][..], Vec::as_slice),
                 );
-                // The timeline row always; a path counts only if its command certainly ran.
+                // A path counts only if its command certainly ran.
                 let verdict = outcomes
                     .get(&call)
                     .copied()
-                    .unwrap_or(reader::doing::Verdict::Unknown);
-                // One row per kind of work in the turn: `sed` over four files is one edit.
-                let mut kinds: BTreeMap<&str, u32> = BTreeMap::new();
-                for activity in &found.activities {
-                    if activity.is_work() {
-                        *kinds.entry(activity.label()).or_default() += 1;
-                    }
-                }
-                if let Some(minute) = stamp.and_then(reader::doing::minute) {
-                    let project = cwd.as_deref().and_then(|dir| project_of(dir, code_root));
-                    // The first host only.
-                    let host = found.remote.first().map(|use_| use_.host.clone());
-                    for (kind, n) in kinds {
-                        log.push(reader::doing::Work {
-                            call: &call,
-                            agent: agent_name,
-                            project: project.as_deref(),
-                            host: host.as_deref(),
-                            kind,
-                            n,
-                            minute,
-                        });
-                    }
-                }
-                // Each command's file effects, keyed like the timeline row.
-                if let Some(minute) = stamp.and_then(reader::doing::minute) {
-                    for step in &found.steps {
-                        let command = step.argv.join(" ");
-                        if command.is_empty() {
-                            continue;
-                        }
-                        let searched = match &step.op {
-                            Some(reader::shell_ops::Op::Search { pattern, .. })
-                                if !pattern.is_empty() =>
-                            {
-                                Some(pattern.as_str())
-                            }
-                            _ => None,
-                        };
-                        let mut effect = |did, path, pattern, host| {
-                            effects.push(reader::effects::Effect {
-                                call: &call,
-                                agent: agent_name,
-                                minute,
-                                did,
-                                path,
-                                pattern,
-                                host,
-                                command: &command,
-                                reached: step.reached,
-                            });
-                        };
-                        for used in &step.files {
-                            let did = match (used.write, searched) {
-                                (true, _) => reader::effects::Did::Wrote,
-                                (false, Some(_)) => reader::effects::Did::Searched,
-                                (false, None) => reader::effects::Did::Read,
-                            };
-                            effect(did, Some(used.path.as_str()), searched, None);
-                        }
-                        for used in &step.away {
-                            let did = if used.write {
-                                reader::effects::Did::Wrote
-                            } else {
-                                reader::effects::Did::Read
-                            };
-                            effect(did, Some(used.path.as_str()), searched, Some(&used.host));
-                        }
-                        // The admissions travel too: a turn that used a file nobody can name is not a
-                        // turn that used none.
-                        for pattern in &step.bounded {
-                            effect(
-                                reader::effects::Did::Unnamed,
-                                Some(pattern.as_str()),
-                                None,
-                                None,
-                            );
-                        }
-                        for _ in &step.unnamed {
-                            effect(reader::effects::Did::Unnamed, None, None, None);
-                        }
-                        // A third vector, and skipping it lost 1,019 rows in silence (memview#1458).
-                        for locus in &step.located {
-                            effect(
-                                reader::effects::Did::Located,
-                                Some(locus.as_str()),
-                                None,
-                                None,
-                            );
-                        }
-                    }
-                }
+                    .unwrap_or(reader::outcome::Verdict::Unknown);
                 // A refusal drops the whole call; everything else is recorded under one of two
                 // claims, never thrown away for being unsure.
                 for used in found
                     .files
                     .into_iter()
-                    .filter(|_| verdict != reader::doing::Verdict::Rejected)
+                    .filter(|_| verdict != reader::outcome::Verdict::Rejected)
                 {
+                    if let (true, Some(minute)) = (used.write, minute) {
+                        wrote.note(&used.path, agent_name, minute);
+                    }
                     let certain = verdict.admits(used.reached);
                     let Some(rel) = relative_to(&used.path, code_root).filter(|p| attributable(p))
                     else {
@@ -1330,13 +1175,10 @@ fn scan_transcript(
                     };
                     // The day counts, even though the count does not: recency decides which project
                     // an agent is listed under, and a session editing through `sed` was present.
-                    if let (Some(project), Some(day)) = (project_of(&used.path, code_root), day) {
-                        let days = if used.write {
-                            &mut seen.writes
-                        } else {
-                            &mut seen.reads
-                        };
-                        days.entry(project).or_default().insert(day);
+                    if let (true, Some(project), Some(day)) =
+                        (used.write, project_of(&used.path, code_root), day)
+                    {
+                        seen.writes.entry(project).or_default().insert(day);
                     }
                     let use_ = shell_paths.entry(rel).or_default();
                     match (certain, used.write) {
@@ -1350,7 +1192,7 @@ fn scan_transcript(
                 for used in found
                     .remote
                     .into_iter()
-                    .filter(|_| verdict != reader::doing::Verdict::Rejected)
+                    .filter(|_| verdict != reader::outcome::Verdict::Rejected)
                 {
                     if !remotely_attributable(&used.path) {
                         continue;
@@ -1368,7 +1210,8 @@ fn scan_transcript(
         }
         // A line can carry more than one tool call; a batched turn that opens six files
         // is six reads.
-        for (head, tool, role) in &needles {
+        for (head, is_write) in &needles {
+            let is_write = *is_write;
             let mut from = 0;
             while let Some(at) = find_at(line, head.as_bytes(), from) {
                 let input = at + head.len();
@@ -1376,72 +1219,51 @@ fn scan_transcript(
                 // Bounded by the next tool call so a call carrying no path cannot borrow the
                 // following call's. A payload cannot forge the marker: its quotes are escaped.
                 let limit = find_at(line, b"\"name\":\"", input).unwrap_or(line.len());
-                // The timeline row always — a `Grep` has no path and is still work.
-                if let Some(minute) = stamp.and_then(reader::doing::minute)
-                    && let Some(activity) = reader::activity::Activity::of_tool(tool)
-                    && let Some(call) = call_id(line, at)
-                {
-                    let project =
-                        path_in(line, input, limit).and_then(|p| project_of(p, code_root));
-                    log.push(reader::doing::Work {
-                        call,
-                        agent: agent_name,
-                        project: project.as_deref(),
-                        host: None,
-                        kind: activity.label(),
-                        n: 1,
-                        minute,
-                    });
-                }
-                let Some(is_write) = role else {
-                    continue; // no path of its own to attribute
-                };
-                let is_write = *is_write;
-                let (counter, days) = if is_write {
-                    (&mut *agent_writes, &mut seen.writes)
-                } else {
-                    (&mut *agent_reads, &mut seen.reads)
-                };
+                // A tool call that failed did nothing: 990 failed `Edit`s and 289 `Write`s were
+                // counted as changes to files they never altered.
                 if !call_completed(line, at, &outcomes) {
                     continue;
                 }
-                // A tool call that failed did nothing: 990 failed `Edit`s and 289 `Write`s were
-                // counted as changes to files they never altered.
                 let Some(path) = path_in(line, input, limit) else {
                     continue;
                 };
-                {
-                    if let Some(project) = project_of(path, code_root) {
-                        *counter.entry(project.clone()).or_insert(0) += 1;
-                        if let Some(day) = day {
-                            days.entry(project).or_default().insert(day);
-                        }
-                        if let Some(rel) = relative_to(path, code_root).filter(|p| attributable(p))
-                        {
-                            let use_ = paths.entry(rel).or_default();
-                            if is_write {
-                                use_.edits += 1;
-                            } else {
-                                use_.reads += 1;
-                            }
-                        }
-                    } else if let Some(memory) = memory_of(path, memory_root) {
-                        // The day, beside the count: a memory opened forty times in one afternoon
-                        // outranks one opened daily for a fortnight, on counts alone.
-                        if let Some(day) = day {
-                            let days = if is_write {
-                                &mut seen.memory_edits
-                            } else {
-                                &mut seen.memory_reads
-                            };
-                            days.entry(memory.clone()).or_default().insert(day);
-                        }
-                        let use_ = memories.entry(memory).or_default();
+                if let (true, Some(minute)) = (is_write, minute) {
+                    wrote.note(path, agent_name, minute);
+                }
+                if let Some(project) = project_of(path, code_root) {
+                    let counter = if is_write {
+                        &mut *agent_writes
+                    } else {
+                        &mut *agent_reads
+                    };
+                    *counter.entry(project.clone()).or_insert(0) += 1;
+                    if let (true, Some(day)) = (is_write, day) {
+                        seen.writes.entry(project).or_default().insert(day);
+                    }
+                    if let Some(rel) = relative_to(path, code_root).filter(|p| attributable(p)) {
+                        let use_ = paths.entry(rel).or_default();
                         if is_write {
                             use_.edits += 1;
                         } else {
                             use_.reads += 1;
                         }
+                    }
+                } else if let Some(memory) = memory_of(path, memory_root) {
+                    // The day, beside the count: a memory opened forty times in one afternoon
+                    // outranks one opened daily for a fortnight, on counts alone.
+                    if let Some(day) = day {
+                        let days = if is_write {
+                            &mut seen.memory_edits
+                        } else {
+                            &mut seen.memory_reads
+                        };
+                        days.entry(memory.clone()).or_default().insert(day);
+                    }
+                    let use_ = memories.entry(memory).or_default();
+                    if is_write {
+                        use_.edits += 1;
+                    } else {
+                        use_.reads += 1;
                     }
                 }
             }
@@ -1460,40 +1282,14 @@ pub struct Roots<'a> {
     pub home: &'a str,
 }
 
-/// What a caller actually wants out of a scan: `memory-rank` referenced commit
-/// data zero times and paid 4.4s of git walk for it on every run.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Needs {
-    /// Attribute commits from every repository's log. Off leaves the commit fields
-    /// empty — never written to `agents.json`.
-    pub commits: bool,
-}
-
-impl Needs {
-    /// Everything the artefacts hold. What the miner asks for.
-    pub const EVERYTHING: Self = Self { commits: true };
-    /// The roster and the day sets — what the memory tools read.
-    pub const MEMORIES: Self = Self { commits: false };
-}
-
-/// The artefacts a previous run wrote, plus the fold state they could not carry.
-/// See [`crate::mine::Carried`].
-pub struct Resumed {
-    /// Watermarks and fold state the artefacts cannot hold, including the raw roster.
-    pub carried: crate::mine::Carried,
-    /// The timeline as last written.
-    pub doing: reader::doing::Doing,
-    /// The evidence under the timeline, as last written.
-    pub effects: reader::effects::Effects,
-}
-
 /// Read only what changed since `from` and return the next run's state. One
-/// unprovable append forces a full re-read.
+/// unprovable append forces a full re-read. `renames` is [`crate::renames::of`] the
+/// code root, or empty for a caller that asks nothing about files: git takes seconds.
 pub fn scan_resumed(
     at: Roots<'_>,
     generated: &str,
-    from: Option<Resumed>,
-    needs: Needs,
+    from: Option<crate::mine::Carried>,
+    renames: BTreeMap<String, String>,
 ) -> Result<(Agents, crate::mine::Carried)> {
     let Roots {
         projects: projects_root,
@@ -1503,43 +1299,17 @@ pub fn scan_resumed(
         home,
     } = at;
     let names = registry_names(sessions_dir);
-    let held = from.unwrap_or_else(|| Resumed {
-        carried: crate::mine::Carried::default(),
-        doing: reader::doing::Doing::default(),
-        effects: reader::effects::Effects::default(),
-    });
+    let held = from.unwrap_or_default();
     // Seeded from the CARRIED raw roster, never `agents.json` — the rename map is
     // not idempotent. See [`crate::mine::Carried::agents`].
     let mut by_name: BTreeMap<String, Agent> = held
-        .carried
         .agents
         .iter()
         .cloned()
         .map(|a| (a.name.clone(), a))
         .collect();
-    // The timeline, built across every transcript and frozen at the end.
-    let mut log = reader::doing::Log::resume(held.doing);
-    // The evidence under the timeline, built in the same pass and written to its
-    // own file for the same reasons.
-    let mut effects = reader::effects::Log::resume(held.effects);
-    let mut days: BTreeMap<String, DaysSeen> = held.carried.days;
-    // Read before the transcripts, since recognising a hash needs the set to look
-    // for. Empty when the caller does not need attribution — see [`Needs`].
-    let history = if needs.commits {
-        crate::commits::all(Path::new(code_root))?
-    } else {
-        Vec::new()
-    };
-    let mut index: ShaIndex = BTreeMap::new();
-    for commit in &history {
-        if commit.sha.len() >= crate::commits::SHORT {
-            index
-                .entry(commit.sha[..crate::commits::SHORT].to_string())
-                .or_default()
-                .push(commit.sha.clone());
-        }
-    }
-    let mut first_seen: FirstSeen = held.carried.first_seen;
+    let mut wrote = LastWriter::default();
+    let mut days: BTreeMap<String, DaysSeen> = held.days;
     // "Now" is the mine's own stamp, so the weights are a property of the artefact.
     let today = day_number(generated).unwrap_or(0);
 
@@ -1547,28 +1317,25 @@ pub fn scan_resumed(
         .with_context(|| format!("reading {}", projects_root.display()))?;
     // The name an owner settled on, carried because a session is named in the HEAD
     // of its transcript and a resumed run reads only the tail.
-    let mut resolved: BTreeMap<String, String> = held.carried.resolved;
+    let mut resolved: BTreeMap<String, String> = held.resolved;
 
     let found = transcripts_under(projects_root);
     let present: Vec<std::path::PathBuf> = found.iter().map(|t| t.path.clone()).collect();
-    let plan = reader::watermark::plan(&held.carried.marks, &present);
+    let plan = reader::watermark::plan(&held.marks, &present);
     // A full re-read discards what was carried, or everything doubles.
-    let incoherent = held.carried.marks.is_empty() && !held.carried.agents.is_empty();
+    let incoherent = held.marks.is_empty() && !held.agents.is_empty();
     if incoherent {
         eprintln!(
             "⚠ resume state has no watermarks but a roster of {} — re-reading everything",
-            held.carried.agents.len()
+            held.agents.len()
         );
     }
     if incoherent || matches!(plan, reader::watermark::Plan::Full { .. }) {
         by_name.clear();
-        log = reader::doing::Log::default();
-        effects = reader::effects::Log::default();
         days.clear();
-        first_seen.clear();
         resolved.clear();
     }
-    let mut marks: BTreeMap<String, reader::watermark::Resume> = BTreeMap::new();
+    let mut marks: BTreeMap<String, reader::watermark::Watermark> = BTreeMap::new();
 
     for transcript in &found {
         let key = transcript.path.to_string_lossy().into_owned();
@@ -1578,7 +1345,7 @@ pub fn scan_resumed(
             reader::watermark::Plan::Full { .. } => None,
             reader::watermark::Plan::Resume { tails, .. } => match tails.get(&key) {
                 Some(held) => Some(held.clone()),
-                None => match held.carried.marks.get(&key) {
+                None => match held.marks.get(&key) {
                     // Unchanged since the last run: nothing to read, but its
                     // watermark has to survive into the next run's state.
                     Some(unchanged) => {
@@ -1590,7 +1357,7 @@ pub fn scan_resumed(
                 },
             },
         };
-        let start = resume.as_ref().map(|r| r.mark.read_to).unwrap_or(0);
+        let start = resume.as_ref().map_or(0, |mark| mark.read_to);
         let Ok(text) = read_from(&transcript.path, start) else {
             continue;
         };
@@ -1598,7 +1365,6 @@ pub fn scan_resumed(
         if start == 0 && titling(&text) {
             continue;
         }
-        // The open episode is handed to `scan_transcript`, which opens the log itself.
         // The name it goes by now, then the registry, then the reminder, then the id:
         // the registry now holds a CLI-invented name (`code-c4`), so it cannot come
         // first — see [`titled_in_transcript`]. An unnamed session shows its id rather
@@ -1639,26 +1405,13 @@ pub fn scan_resumed(
             code_root,
             memory_root,
             home,
-            &index,
-            &mut first_seen,
             agent,
             days.entry(agent.name.clone()).or_default(),
-            &mut log,
-            &mut effects,
-            resume.as_ref(),
+            &mut wrote,
         );
-        // Taken AFTER the read, at the length consumed, with whatever episode is still
-        // open: the two must describe the same instant.
+        // Taken AFTER the read, at the length consumed.
         if let Some(mark) = reader::watermark::observe(&transcript.path) {
-            let (episode, prompt) = log.open_episode();
-            marks.insert(
-                key,
-                reader::watermark::Resume {
-                    mark,
-                    episode,
-                    prompt,
-                },
-            );
+            marks.insert(key, mark);
         }
     }
 
@@ -1691,11 +1444,6 @@ pub fn scan_resumed(
         let Some(agent) = by_name.get_mut(name) else {
             continue;
         };
-        for (project, when) in &seen.reads {
-            agent
-                .recent_reads
-                .insert(project.clone(), recency(when, today));
-        }
         for (project, when) in &seen.writes {
             agent
                 .recent_writes
@@ -1719,46 +1467,14 @@ pub fn scan_resumed(
         agent.returned = since(today - RETURN_WINDOW + 1);
     }
 
-    // Every transcript has been read, so "who saw this hash first" has an answer;
-    // a commit nobody mentioned goes to nobody. Cleared first, because attribution
-    // is RECOMPUTED from the whole git log: without the reset a resumed mine
-    // reported exactly double, and the fixtures carry no git history to show it.
-    for agent in by_name.values_mut() {
-        agent.commits = 0;
-        agent.commit_lines.clear();
-    }
-    let mut unattributed = 0usize;
-    for commit in &history {
-        let Some((_, who)) = first_seen.get(&commit.sha) else {
-            unattributed += 1;
-            continue;
-        };
-        let Some(agent) = by_name.get_mut(who) else {
-            unattributed += 1;
-            continue;
-        };
-        agent.commits += 1;
-        for file in &commit.files {
-            if !attributable(&file.path) {
-                continue;
-            }
-            let delta = agent.commit_lines.entry(file.path.clone()).or_default();
-            delta.added += file.added;
-            delta.deleted += file.deleted;
-            delta.commits += 1;
-        }
-    }
-
-    // A renamed file has been filed under both names by tools, shell and git; git
-    // alone knows they are one file, so its answer is applied here, at the end.
-    let renames = renames(&history);
+    // A renamed file has been filed under both names by tools and shell; git alone
+    // knows they are one file, so its answer is applied here, at the end.
     let mut agents: Vec<Agent> = by_name.into_values().collect();
     // Taken BEFORE `rename_keys`: what is carried is the raw accumulation.
     let raw_roster = agents.clone();
     for agent in &mut agents {
         agent.paths = rename_keys(std::mem::take(&mut agent.paths), &renames);
         agent.shell_paths = rename_keys(std::mem::take(&mut agent.shell_paths), &renames);
-        agent.commit_lines = rename_keys(std::mem::take(&mut agent.commit_lines), &renames);
     }
     agents.sort_by_key(|a| {
         let total: usize = a.reads.values().sum::<usize>() + a.writes.values().sum::<usize>();
@@ -1784,28 +1500,17 @@ pub fn scan_resumed(
         })
         .collect();
 
-    // Finished BEFORE the resume state is built, because finishing renumbers the
-    // episodes; saved unremapped, every carried mark would name a different
-    // instruction and read as a plausible timeline.
-    let (doing, episodes) = log.finish_canonical(generated);
-    for mark in marks.values_mut() {
-        mark.episode = mark.episode.and_then(|old| episodes.get(&old).copied());
-    }
     let carried = crate::mine::Carried {
         generated: generated.to_string(),
         marks,
         resolved,
-        first_seen,
         days,
         agents: raw_roster,
     };
     Ok((
         Agents {
-            doing,
-            effects: effects.finish(generated),
             generated: generated.to_string(),
-            commits: history.len(),
-            unattributed,
+            wrote,
             renames,
             memory_days,
             agents,
@@ -1825,36 +1530,6 @@ fn read_from(path: &Path, start: u64) -> std::io::Result<Vec<u8>> {
     let mut buf = Vec::new();
     file.read_to_end(&mut buf)?;
     Ok(buf)
-}
-
-/// Where each old path ended up, following a chain of renames. Newest-first
-/// history, so the chain is walked forward from each entry; bounded, since git
-/// will record a rename cycle.
-fn renames(history: &[crate::commits::Commit]) -> BTreeMap<String, String> {
-    let mut step: BTreeMap<String, String> = BTreeMap::new();
-    for commit in history {
-        for file in &commit.files {
-            if let Some(was) = &file.was
-                && was != &file.path
-            {
-                // Newest first, so an earlier commit's rename is the older fact.
-                step.entry(was.clone()).or_insert_with(|| file.path.clone());
-            }
-        }
-    }
-    step.keys()
-        .map(|from| {
-            let mut to = from;
-            for _ in 0..8 {
-                match step.get(to) {
-                    Some(next) if next != from => to = next,
-                    _ => break,
-                }
-            }
-            (from.clone(), to.clone())
-        })
-        .filter(|(from, to)| from != to)
-        .collect()
 }
 
 /// Re-key a path map onto the names those files now have.
@@ -1891,13 +1566,5 @@ impl Merge for MemoryUse {
         self.maybe_reads += maybe_reads;
         self.maybe_edits += maybe_edits;
         self.grep_matches += grep_matches;
-    }
-}
-
-impl Merge for LineDelta {
-    fn merge(&mut self, other: Self) {
-        self.added += other.added;
-        self.deleted += other.deleted;
-        self.commits += other.commits;
     }
 }

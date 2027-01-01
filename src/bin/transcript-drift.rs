@@ -80,13 +80,9 @@ fn main() -> Result<()> {
     // every carried artefact — so the question that decides whether resuming is
     // worth anything is how often that fires in practice, and the only honest
     // way to answer it is against this corpus, nightly, over time.
-    let marks: BTreeMap<String, reader::watermark::Resume> = previous
-        .iter()
-        .map(|(k, m)| (k.clone(), reader::watermark::Resume::fresh(m.clone())))
-        .collect();
     let files: Vec<std::path::PathBuf> = memview::blame::transcripts(&reader::home::projects_dir());
-    if !marks.is_empty() {
-        match reader::watermark::plan(&marks, &files) {
+    if !previous.is_empty() {
+        match reader::watermark::plan(&previous, &files) {
             reader::watermark::Plan::Full { because } => {
                 println!("a mine could NOT resume tonight: {because}");
             }

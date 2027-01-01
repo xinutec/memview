@@ -661,22 +661,12 @@ pub fn extract(ran: &Ran, cwd: Option<&str>, home: &str) -> Extract {
 /// reads `x` in the directory it was already in, and nothing in the text says so —
 /// the parser applies the move, and every relative path after it is filed under a
 /// directory the command never entered. The shell reports the refusal in its output;
-/// [`crate::doing::refused_dirs`] reads it out.
+/// [`crate::outcome::refused_dirs`] reads it out.
 ///
 /// A caller with the call's output should use this. `extract` remains for the callers
 /// that have none.
 pub fn extract_knowing(ran: &Ran, cwd: Option<&str>, home: &str, refused: &[String]) -> Extract {
     extract_nested(ran, cwd, home, None, 0, false, refused)
-}
-
-/// As [`extract_knowing`], but recording the walk.
-///
-/// The combination the effects artefact needs and neither of the others gives:
-/// a row shows the *command* that produced a file use, which only a [`Step`]
-/// carries, and it must resolve against the directory the shell actually reached,
-/// which only the refusals say.
-pub fn trace_knowing(ran: &Ran, cwd: Option<&str>, home: &str, refused: &[String]) -> Extract {
-    extract_nested(ran, cwd, home, None, 0, true, refused)
 }
 
 /// Whether this `cd` is one the shell reported it could not carry out.
@@ -1087,7 +1077,7 @@ fn extract_nested(
                 // A move the shell refused is not a move. Everything after `cd nope` ran
                 // where it already was, so applying this would file each of its relative paths
                 // under a directory that does not exist. Only ever known from the call's own
-                // output; see [`crate::doing::refused_dirs`].
+                // output; see [`crate::outcome::refused_dirs`].
                 //
                 // And a move into where the line already is is not a move either — see
                 // [`already_there`], which holds under both readings of a field that carries both.
@@ -1116,7 +1106,7 @@ fn extract_nested(
                 // Recorded WITHOUT skipping the rest of the loop, because the activity is pushed at
                 // the end of it: a call named by a variable is still work that ran, and
                 // `activity::of` answers with the variable's own name. Short-circuiting here
-                // dropped that row from the timeline.
+                // dropped that one from the activities.
                 if name.starts_with('$') {
                     *out.from_a_variable.entry(name.clone()).or_insert(0) += 1;
                 } else {

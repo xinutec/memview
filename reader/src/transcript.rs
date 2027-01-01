@@ -206,9 +206,8 @@ pub const MESSAGE_TYPES: [&str; 2] = ["user", "assistant"];
 /// The only type that ever carries a `promptId`.
 ///
 /// It is NOT required even there — a handful of `user` lines lack it, so only
-/// the converse is a rule. `couse` inherits this field down the parent chain
-/// precisely because it is sparse, which is what makes link integrity load
-/// bearing for a published number rather than merely tidy.
+/// the converse is a rule. As it is sparse, which instruction a line belongs to is
+/// found up its parent chain, and that is what makes an intact link matter.
 pub const PROMPT_ID_TYPE: &str = "user";
 
 /// The only two types ever observed starting a chain.

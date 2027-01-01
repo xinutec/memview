@@ -79,11 +79,8 @@ fn main() -> Result<()> {
     let corpus = Corpus::load(&memory_dir)?;
     // Brought up to date before it is read: catching up now costs about 9 seconds
     // — see `memview::fresh`.
-    let mined = memview::fresh::mined(
-        &memview::fresh::Where::from_env(),
-        memview::agents::Needs::MEMORIES,
-    )
-    .with_context(|| format!("refreshing {artefact}"))?;
+    let mined = memview::fresh::mined(&memview::fresh::Where::from_env())
+        .with_context(|| format!("refreshing {artefact}"))?;
 
     // Beside the roster, which the viewer holds and this is no part of.
     let days_file = std::path::Path::new(&artefact).with_file_name("memory-days.json");

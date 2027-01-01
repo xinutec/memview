@@ -39,7 +39,7 @@
 //! more, but that ours reads programs that could not execute and records their
 //! file operations as fact. 0.4% is too little to put a C toolchain in the
 //! product for — and the transcripts already carry the cheaper answer, since a
-//! failed command says so in its result and `doing::Verdict` already reads it.
+//! failed command says so in its result and `outcome::Verdict` already reads it.
 
 use std::collections::BTreeMap;
 

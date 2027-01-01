@@ -14,7 +14,7 @@
 
 use anyhow::Result;
 use clap::Parser;
-use memview::couse::CoUse;
+use memview::agents::Agents;
 use memview::store::{Beside, Corpus};
 
 #[derive(Parser)]
@@ -37,17 +37,12 @@ fn main() -> Result<()> {
         .dir
         .unwrap_or_else(|| reader::home::memory_dir().to_string_lossy().into_owned());
     let corpus = Corpus::load(&dir)?;
-    // The co-use prior, when it has been mined. Absent changes only the order
-    // among comparable answers.
-    let usage = std::path::Path::new(&dir)
-        .parent()
-        .map(|p| p.join("couse.json"))
-        .and_then(|p| CoUse::load(&p))
-        .map(|c| c.usage)
-        .unwrap_or_default();
+    // Nothing mined changes only the order among comparable answers.
+    let roster = Agents::load(&reader::home::cache("agents.json")).unwrap_or_default();
+    let readers = roster.readers();
     let query = cli.query.join(" ");
     let found = corpus.search(&query, |name| Beside {
-        usage: usage.get(name),
+        readers: readers.get(name).copied().unwrap_or_default(),
         ..Default::default()
     });
     if found.hits.is_empty() {

@@ -70,14 +70,8 @@ push_json() {
   gzip -c "$from" | remote sh -c "'gzip -dc > $to.new && mv $to.new $to'"
 }
 
-# Co-use counts, if mined. To /state, not /corpus: the prune deletes anything in
-# /corpus that is not a memory.
-COUSE="${COUSE_FILE:-$(dirname "$MEMORY_DIR")/couse.json}"
-if [[ -f $COUSE ]]; then
-  push_json co-use "$COUSE" /state/couse.json
-else
-  echo "no co-use artefact at $COUSE — skipping (mine it with: cargo run --release --bin couse)"
-fi
+# What is mined goes to /state, not /corpus: the prune deletes anything in /corpus that
+# is not a memory.
 
 # Which named session works in which project directory.
 AGENTS="${AGENTS_FILE:-$HOME/.claude/memview/cache/agents.json}"
@@ -95,20 +89,6 @@ if [[ -f $SUBJECTS ]]; then
 else
   echo "no record of subjects at $SUBJECTS — skipping; the pages go by the memories' types"
 fi
-
-# What each session did, in order, and how it turned out (typed fields only, no
-# command, prompt or output text); and what each turn did to which file, with the
-# command that did it. Only the nightly full mine has them whole, in a folder of its
-# own, and says where: a pair found lying about is older than what isis has.
-if [[ -n ${DOING_FILE:-} ]]; then
-  push_json timeline "$DOING_FILE" /state/doing.json
-  push_json effects "$EFFECTS_FILE" /state/effects.json
-fi
-
-# Command lines travel (isis is trusted with everything); prompts, replies and
-# output are not mined at all. effects.json stays derived, keyed to the timeline
-# with no session id or conversation order, because memview distils the
-# transcripts rather than serving them.
 
 echo "verifying…"
 remote sh -c "'ls /corpus | wc -l'" | tr -d '\r' | while read -r n; do
